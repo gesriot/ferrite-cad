@@ -83,7 +83,7 @@ impl Inputs {
                 }
                 CadError::Context {
                     kind: error.kind(),
-                    message: format!("{} failed because {error}", label(id, c, objects)),
+                    message: format!("{} failed because {error}", label(id, c, objects)).into(),
                     source: Box::new(error),
                 }
             })?;

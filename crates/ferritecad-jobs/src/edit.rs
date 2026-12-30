@@ -384,7 +384,7 @@ pub(crate) fn describe_rebuild_refusal(document: &Document, error: CadError) -> 
     }
     CadError::Context {
         kind: error.kind(),
-        message: format!("{}: {error}", names.join(", ")),
+        message: format!("{}: {error}", names.join(", ")).into(),
         source: Box::new(error),
     }
 }

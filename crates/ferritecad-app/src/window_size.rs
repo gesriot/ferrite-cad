@@ -217,7 +217,16 @@ pub(crate) fn create(
         .map(Screen::from)
         .collect();
     let normal = restore(Folder::default_place().ok().as_ref(), &screens, ctx);
-    let mut attrs = Window::default_attributes()
+    let icon = winit::window::Icon::from_rgba(ferritecad_ui::WINDOW_ICON.to_vec(), 64, 64)
+        .expect("64 px window icon");
+    let attrs = Window::default_attributes();
+    #[cfg(target_os = "windows")]
+    let attrs = {
+        use winit::platform::windows::WindowAttributesExtWindows;
+        attrs.with_taskbar_icon(Some(icon.clone()))
+    };
+    let mut attrs = attrs
+        .with_window_icon(Some(icon))
         .with_inner_size(normal.size)
         .with_title(title);
     if let Some(at) = normal.position {

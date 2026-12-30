@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+use ferritecad_types::{Refusal, Spelling};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
@@ -40,7 +41,13 @@ fn visit(
     let mut check = |slot, e: &Expression| {
         Formula::parse(&e.source)
             .and_then(|formula| run(slot, e, formula))
-            .map_err(|error| CadError::input_because(format!("object {id} {slot}: {error}"), error))
+            .map_err(|error| CadError::Input {
+                message: Refusal::new("object ")
+                    .object(id, None)
+                    .then(format!(" {slot}: "))
+                    .followed_by(&error),
+                source: Some(Box::new(error)),
+            })
     };
     if let ObjectPayload::Parameter(p) = payload {
         return check(Slot::Parameter(&p.name, p.dimension), &p.expression);
@@ -187,12 +194,12 @@ impl ParameterValues {
         &self,
         id: ObjectId,
         payload: &ObjectPayload,
-        mut receive: impl FnMut(&Expression, f64) -> Result<()>,
+        mut receive: impl FnMut(&Expression, f64, Dimension) -> Result<()>,
     ) -> Result<()> {
         visit(id, payload, |slot, expression, formula| {
             let dimension = slot.dimension();
             let value = formula.value(dimension, |name| self.0.get(name).copied())?;
-            receive(expression, value)
+            receive(expression, value, dimension)
         })
     }
 
@@ -205,12 +212,19 @@ impl ParameterValues {
     }
 
     pub fn verify(&self, id: ObjectId, payload: &ObjectPayload) -> Result<()> {
-        self.evaluate(id, payload, |expr, value| {
+        self.evaluate(id, payload, |expr, value, dimension| {
             if value.to_bits() != expr.value().to_bits() {
-                return Err(CadError::input(format!(
-                    "stored value {} differs from the evaluated value {value}",
-                    expr.value()
-                )));
+                let spelling = match dimension {
+                    Dimension::Length => Spelling::ImplicitMillimeters,
+                    Dimension::Angle => Spelling::ImplicitRadians,
+                    _ => Spelling::Scalar,
+                };
+                return Err(CadError::invalid(
+                    Refusal::new("stored value ")
+                        .number(expr.value(), spelling)
+                        .then(" differs from the evaluated value ")
+                        .number(value, spelling),
+                ));
             }
             Ok(())
         })?;
@@ -219,7 +233,7 @@ impl ParameterValues {
 
     pub(crate) fn update(&mut self, id: ObjectId, payload: &mut ObjectPayload) -> Result<()> {
         let mut values = Vec::new();
-        self.evaluate(id, payload, |_, value| {
+        self.evaluate(id, payload, |_, value, _| {
             values.push(value);
             Ok(())
         })?;

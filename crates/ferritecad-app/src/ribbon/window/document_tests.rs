@@ -147,6 +147,7 @@ fn command_buttons_route_one_press_and_stay_put_when_busy() {
         can_redo_document: true,
         can_export: true,
         can_export_stl: true,
+        dxf_sources: &["Profile"],
         can_frame_selection: true,
         can_frame_scene: true,
         can_hide: true,

@@ -137,6 +137,7 @@ pub struct Snapshot {
     model: ContentHash,
     /// §30N: the model with the checkpoint catalog set aside: what is drawn.
     drawn: ContentHash,
+    units: ferritecad_document::SketchUnits,
     /// §30N: this version's checkpoints, or why they cannot be listed. Read once
     /// here, on the worker that made the version, so the window never runs SQL
     /// to show them; a damaged list does not stop the model from opening.
@@ -184,6 +185,7 @@ impl Snapshot {
         };
         let model = document.model_version()?;
         let drawn = document.model_without_checkpoints()?;
+        let units = document.meta().into();
         let checkpoints = document.checkpoints().map_err(|error| error.to_string());
         let contents = describe_contents(&document);
         document.close()?;
@@ -198,10 +200,15 @@ impl Snapshot {
             disk,
             model,
             drawn,
+            units,
             checkpoints,
             bytes,
             _directory: directory,
         }))
+    }
+
+    pub fn units(&self) -> ferritecad_document::SketchUnits {
+        self.units
     }
 
     pub fn rebuild_facts(&self) -> Option<&ferritecad_eval::RebuildFacts> {

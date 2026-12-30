@@ -37,6 +37,7 @@
 
 pub mod basic_shapes;
 mod checkpoint;
+pub mod drawing;
 pub use checkpoint::{
     CheckpointCopy, CheckpointListing, CreateCheckpointRequest, DeleteCheckpointRequest,
     ExtractCheckpointRequest, create_checkpoint_copy, delete_checkpoint_copy, extract_checkpoint,
@@ -60,6 +61,8 @@ mod recovery;
 mod save;
 mod session;
 pub use live::{LiveDocument, LiveEvaluator, PendingRevision};
+mod dxf;
+pub use dxf::{DXF_EXPORT_SOURCE_IS_DESTINATION, DxfExport, DxfSource, export_document_as_dxf};
 mod step;
 mod stl;
 pub use step::{

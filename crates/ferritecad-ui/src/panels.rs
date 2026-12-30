@@ -66,6 +66,8 @@ pub struct Chosen {
     pub export: bool,
     /// Request an exact STEP file of the accepted model.
     pub export_step: bool,
+    pub export_dxf: Option<usize>,
+    pub drawing: bool,
     /// The user has stopped waiting for the document being read.
     pub cancel: bool,
     /// The user has stopped waiting for the export being written.
@@ -1297,6 +1299,7 @@ pub struct Activity<'a> {
     /// failed or was given up on leaves nothing to export.
     pub can_export: bool,
     pub can_export_stl: bool,
+    pub dxf_sources: &'a [&'a str],
     /// Whether an export is running and has not already been told to stop.
     pub can_cancel_export: bool,
     /// Whether the picture can say where what is chosen actually is.

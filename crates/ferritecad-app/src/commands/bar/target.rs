@@ -27,7 +27,7 @@ impl Tool {
             Boss => "Click a sketch with boss centres.",
             Rib => "Click an open sketch between walls.",
             Fillet | Chamfer => "Click edges on one body.",
-            Shell | Draft => "Click faces on one body.",
+            Shell | Draft | DeleteFaces | MoveFaces => "Click faces on one body.",
             NewSketch => "Click a planar face.",
             _ if self.sketch() => "Click a sketch.",
             _ => "Click a body.",
@@ -58,6 +58,8 @@ impl<'a> Context<'_, 'a> {
                         | Chamfer
                         | Shell
                         | Draft
+                        | DeleteFaces
+                        | MoveFaces
                         | Cut
                         | Move
                         | Copy
@@ -132,8 +134,8 @@ impl Target {
             Input::Picture => {
                 match (self.tool, scene.pick) {
                     (Fillet | Chamfer, Pick::Edge(..))
-                    | (Shell | Draft | NewSketch, Pick::Face(..)) => {}
-                    (Fillet | Chamfer | Shell | Draft | NewSketch, _)
+                    | (Shell | Draft | DeleteFaces | MoveFaces | NewSketch, Pick::Face(..)) => {}
+                    (Fillet | Chamfer | Shell | Draft | DeleteFaces | MoveFaces | NewSketch, _)
                     | (_, Pick::None | Pick::Other) => return Err(self.tool.hint().into()),
                     _ => {}
                 }
@@ -179,7 +181,7 @@ impl Target {
     fn accepts(&self, hit: Hovered) -> bool {
         match self.tool {
             Fillet | Chamfer => matches!(hit, Hovered::Edge(_)),
-            Shell | Draft | NewSketch => matches!(hit, Hovered::Face(_)),
+            Shell | Draft | DeleteFaces | MoveFaces | NewSketch => matches!(hit, Hovered::Face(_)),
             _ => !self.sketch() && hit != Hovered::Nothing,
         }
     }
@@ -197,7 +199,9 @@ impl Editor {
                 Hovered::Edge(e) if matches!(t.tool, Fillet | Chamfer) => {
                     scene.edges.of(e, snapshot).len() == 1
                 }
-                Hovered::Face(f) if matches!(t.tool, Shell | Draft | NewSketch) => {
+                Hovered::Face(f)
+                    if matches!(t.tool, Shell | Draft | DeleteFaces | MoveFaces | NewSketch) =>
+                {
                     scene.faces.of(f, snapshot).len() == 1
                 }
                 _ => true,

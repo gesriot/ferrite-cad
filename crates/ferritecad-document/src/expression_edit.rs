@@ -506,6 +506,12 @@ pub enum EditChange {
         sketch: ObjectId,
         constraint: crate::SketchConstraint,
     },
+    /// Change mode at the currently solved value, preserving identity.
+    SetReference {
+        sketch: ObjectId,
+        constraint: StableEntityId,
+        reference: bool,
+    },
     RemoveConstraint {
         sketch: ObjectId,
         constraint: StableEntityId,
@@ -928,6 +934,7 @@ impl EditChange {
             | Self::SetConstruction { .. }
             | Self::SetCurveGeometry { .. }
             | Self::AddConstraint { .. }
+            | Self::SetReference { .. }
             | Self::RemoveConstraint { .. } => None,
         }
     }
@@ -1004,6 +1011,7 @@ impl EditChange {
             | Self::SetConstruction { sketch, .. }
             | Self::SetCurveGeometry { sketch, .. }
             | Self::AddConstraint { sketch, .. }
+            | Self::SetReference { sketch, .. }
             | Self::RemoveConstraint { sketch, .. } => *sketch,
         }
     }
@@ -1385,6 +1393,7 @@ impl EditChange {
             | Self::SetConstruction { .. }
             | Self::SetCurveGeometry { .. }
             | Self::AddConstraint { .. }
+            | Self::SetReference { .. }
             | Self::RemoveConstraint { .. } => {}
         }
         let ObjectPayload::Sketch(sketch) = payload else {
@@ -1485,6 +1494,18 @@ impl EditChange {
                     )));
                 }
                 sketch.constraints.push(constraint.clone());
+            }
+            Self::SetReference {
+                constraint,
+                reference,
+                ..
+            } => {
+                let saved = sketch
+                    .constraints
+                    .iter_mut()
+                    .find(|c| c.id == *constraint)
+                    .ok_or_else(|| CadError::input("Select an existing dimension"))?;
+                saved.rule = saved.rule.convert(*reference, &sketch.curves)?;
             }
             Self::RemoveConstraint { constraint, .. } => {
                 let index = sketch
@@ -1877,7 +1898,10 @@ impl Document {
                 let id = change.object();
                 let cannot_edit = |source: CadError| CadError::Context {
                     kind: source.kind(),
-                    message: format!("cannot edit object {id}: {source}"),
+                    message: ferritecad_types::Refusal::new("cannot edit object ")
+                        .object(id, None)
+                        .then(": ")
+                        .followed_by(&source),
                     source: Box::new(source),
                 };
                 match change {
@@ -2035,11 +2059,41 @@ impl Document {
                             )
                             .map_err(|source| CadError::Context {
                                 kind: source.kind(),
-                                message: format!("Sketch {name:?}: {source}"),
+                                message: ferritecad_types::Refusal::new(format!(
+                                    "Sketch {name:?}: "
+                                ))
+                                .followed_by(&source),
                                 source: Box::new(source),
                             })?;
                         reports.push(outcome);
                         *sketch = edited;
+                    }
+                    EditChange::SetReference {
+                        constraint,
+                        reference,
+                        ..
+                    } => {
+                        candidate.prepare_edits(tolerance.linear())?;
+                        let (_, sketch) = candidate.edit_sketch(id)?;
+                        let index = sketch
+                            .constraints
+                            .iter()
+                            .position(|c| c.id == *constraint)
+                            .ok_or_else(|| CadError::input("Select an existing dimension"))?;
+                        // When releasing the last driving value, the visible
+                        // position becomes the new free position.
+                        let solved = solve(id, sketch)?;
+                        let visible = solved.as_ref().map_or(&sketch.curves, |(s, _)| &s.curves);
+                        sketch.constraints[index].rule = sketch.constraints[index]
+                            .rule
+                            .convert(*reference, visible)?;
+                        if *reference && let Some((shown, _)) = solved {
+                            for (stored, drawn) in sketch.curves.iter_mut().zip(shown.curves) {
+                                if stored.projection.is_none() {
+                                    stored.geometry = drawn.geometry;
+                                }
+                            }
+                        }
                     }
                     EditChange::AddCurve { .. }
                     | EditChange::ReplaceProjection { .. }

@@ -144,7 +144,7 @@ pub(super) fn cut(
             if error.kind() == ErrorKind::Kernel {
                 CadError::Context {
                     kind: ErrorKind::Kernel,
-                    message: format!("Hole {id}: {error}"),
+                    message: format!("Hole {id}: {error}").into(),
                     source: Box::new(error),
                 }
             } else {

@@ -36,6 +36,7 @@
 //! runs on a thread that owns its own kernel session, reports back as one more
 //! event, and is cancelled — and joined — before this process ends.
 
+pub(crate) mod drawing;
 mod stl;
 pub(crate) use stl::{
     StlIntent, begin_stl_export, confirm_stl_export, finish_stl_export, run_stl_export,
@@ -222,6 +223,17 @@ pub(crate) enum ExportStatus {
         file: WroteFile,
         omissions: Vec<OmittedWords>,
     },
+    WroteDxf {
+        destination: String,
+        paths: usize,
+        unit: String,
+    },
+    WroteDrawing {
+        destination: String,
+        views: usize,
+        bytes: usize,
+        missing: usize,
+    },
     /// A published STEP file with its unit and any omitted Bodies.
     WroteStep {
         destination: String,
@@ -286,6 +298,24 @@ impl ExportStatus {
             } if omissions.is_empty() => format!("{EXPORTED} {destination}"),
             Self::Wrote { destination, .. } => {
                 format!("{EXPORTED_WITH_OMISSIONS}: {destination}")
+            }
+            Self::WroteDxf {
+                destination,
+                paths,
+                unit,
+            } => format!("Exported DXF ({paths} paths, {unit}) {destination}"),
+            Self::WroteDrawing {
+                destination,
+                views,
+                bytes,
+                missing,
+            } => {
+                let warning = if *missing == 0 {
+                    String::new()
+                } else {
+                    format!(" – {missing} missing STEP definitions")
+                };
+                format!("Exported SVG {destination} ({views} views, {bytes} bytes){warning}")
             }
             Self::WroteStep {
                 destination,
@@ -373,6 +403,7 @@ pub(crate) enum ModelFormat {
     #[default]
     Fbx,
     Step,
+    Dxf(ferritecad_jobs::DxfSource),
 }
 
 impl ModelFormat {
@@ -380,6 +411,7 @@ impl ModelFormat {
         match self {
             Self::Fbx => "fbx",
             Self::Step => "step",
+            Self::Dxf(_) => "dxf",
         }
     }
 
@@ -387,6 +419,7 @@ impl ModelFormat {
         match self {
             Self::Fbx => SOURCE_IS_DESTINATION,
             Self::Step => ferritecad_jobs::STEP_EXPORT_SOURCE_IS_DESTINATION,
+            Self::Dxf(_) => ferritecad_jobs::DXF_EXPORT_SOURCE_IS_DESTINATION,
         }
     }
 }
@@ -414,6 +447,7 @@ pub(crate) struct Exports {
     pub(crate) format: ModelFormat,
     stl_form: Option<stl::StlForm>,
     pending_stl: Option<StlIntent>,
+    pending_drawing: Option<drawing::Intent>,
     /// The working copy a waiting replace-question will read when it is answered.
     /// Held so that the file is still there then, whatever the window has done
     /// since; a running export holds its own.
@@ -462,12 +496,14 @@ impl Exports {
     fn ask(&mut self, destination: PathBuf) {
         self.stl_form = None;
         self.pending_stl = None;
+        self.pending_drawing = None;
         self.pending = Some(destination);
     }
 
     /// Takes back the question without answering it.
     fn dismiss(&mut self) -> bool {
         self.pending_stl = None;
+        self.pending_drawing = None;
         self.lease = None;
         let form = self.stl_form.take().is_some();
         self.pending.take().is_some() || form
@@ -831,6 +867,41 @@ pub(crate) fn finish_export(
     )
 }
 
+pub(crate) fn finish_dxf_export(
+    exports: &mut Exports,
+    input: &mut ViewportInput,
+    generation: ExportGeneration,
+    outcome: Result<ferritecad_jobs::DxfExport>,
+) -> bool {
+    finish_outcome(
+        exports,
+        input,
+        generation,
+        outcome.map(|f| ExportStatus::WroteDxf {
+            destination: display(&f.destination),
+            paths: f.paths,
+            unit: f.unit.symbol().to_owned(),
+        }),
+    )
+}
+
+pub(crate) fn run_dxf_export(
+    document: &Path,
+    destination: &Path,
+    replace: bool,
+    source: ferritecad_jobs::DxfSource,
+    context: &OperationContext,
+) -> Result<ferritecad_jobs::DxfExport> {
+    ferritecad_jobs::export_document_as_dxf(
+        document,
+        destination,
+        existing(replace),
+        source,
+        OcctKernel::new,
+        context,
+    )
+}
+
 pub(crate) fn finish_step_export(
     exports: &mut Exports,
     input: &mut ViewportInput,
@@ -874,7 +945,7 @@ pub(crate) fn run_step_export(
     )
 }
 
-fn finish_outcome(
+pub(crate) fn finish_outcome(
     exports: &mut Exports,
     input: &mut ViewportInput,
     generation: ExportGeneration,

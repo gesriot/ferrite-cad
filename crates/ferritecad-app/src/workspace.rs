@@ -223,7 +223,7 @@ fn width_range(
 /// Lays the whole interface out and draws it, and returns what was asked for.
 #[cfg(test)]
 pub(crate) fn compose(ui: &mut egui::Ui, view: &mut View<'_>) -> Answers {
-    compose_view(ui, view, &mut None, None)
+    compose_view(ui, view, &mut None, None, None)
 }
 
 pub(crate) fn compose_view(
@@ -231,9 +231,11 @@ pub(crate) fn compose_view(
     view: &mut View<'_>,
     section: &mut Option<ferritecad_ui::SectionView>,
     display: Option<crate::section::Display<'_>>,
+    drawing: Option<&mut crate::exports::drawing::Form>,
 ) -> Answers {
     let mut answers = Answers::default();
-    let modal = view.sections.closing_form
+    let modal = drawing.is_some()
+        || view.sections.closing_form
         || view.sections.model_confirmation.is_some()
         || view
             .sections
@@ -440,6 +442,9 @@ pub(crate) fn compose_view(
     }
     ui.ctx()
         .data_mut(|data| data.insert_temp(central_id(), answers.central));
+    if let Some(form) = drawing {
+        form.show(ui.ctx());
+    }
     if let Some(entry) = view.sections.path_entry.as_deref_mut() {
         entry.show(ui.ctx(), view.sections.dialog_failure);
     }
@@ -585,13 +590,6 @@ fn editors(
         } else {
             sections.document_outcome
         };
-        let wording = crate::quantity::Wording::new(scene.edit_source);
-        let shown = wording.refusal(outcome.text);
-        sections.sketch.preview.wording = wording;
-        let outcome = crate::sessions::Outcome {
-            text: &*shown,
-            ..outcome
-        };
         if let Some(source) = scene.edit_source
             && let Some((tab, navigation)) = &mut sections.model
         {
@@ -617,7 +615,8 @@ fn editors(
             .draw_choices(ui, sections.can_edit, scene.document, scene.edit_source);
         let running = sections.creating;
         sections.sketch.draw_with_strip(ui, strip, running, outcome);
-        answers.editing_input = sections.sketch.input_target().is_some();
+        answers.editing_input =
+            sections.sketch.input_target().is_some() || sections.sketch.step.repair().is_some();
         answers.preview = sections
             .sketch
             .take_preview(!running && !sections.closing_form);

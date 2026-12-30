@@ -11,8 +11,8 @@ STEP scene has no Body history and cannot be moved or copied.
 
 ## In the window
 
-Select a Body or some geometry on it and open **Bodies** → **Move…**.
-For a second part, choose **Bodies** → **Copy…** instead. A Body link
+Select a Body or some geometry on it and choose **Move…**.
+For a second part, choose **Copy…** instead. A Body link
 follows later edits, new operations and rollback. To stop at a particular
 operation, select that operation in the tree before starting Copy or
 while its form is open. Check the source and the explanation below it.

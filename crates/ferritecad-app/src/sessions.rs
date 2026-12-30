@@ -665,7 +665,7 @@ impl Sessions {
             Err(error) => {
                 self.resolve(address, false);
                 self.operation = None;
-                let failure = Outcome::failure(kind, &error);
+                let failure = Outcome::failure(kind, &error, self.session.as_ref());
                 self.status.clone_from(&failure.text);
                 self.refusal = failure.details.is_some().then_some(failure);
                 return Edited::Failed;

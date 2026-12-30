@@ -57,25 +57,19 @@ native_lib_dir_for() { # platform
 # The delivered files of a platform's layout that are neither an executable nor
 # a shared library.
 #
-# macOS has two and the other platforms have none. `Contents/Info.plist` is what
-# makes the staged directory an application the desktop can start rather than a
-# folder whose name ends in `.app`: two executables sit beside each other in
-# `Contents/MacOS` and nothing else in the delivery says which of them to
-# start, and `Contents/_CodeSignature/CodeResources` is the ad-hoc bundle
-# signature that the presence of the first one makes necessary: once there is
-# an Info.plist, codesign reads the directory as a bundle and a signature
-# sealing no resources stops verifying. Both are delivered files like any
-# other - one owner each, a digest in the package manifest, present in the
-# extracted archive - and this is the list that says which paths are allowed
-# to be one. Windows and Linux carry no launcher and no association in this
-# slice, so their lists are empty and a file appearing in one of those layouts
-# is still the failure it was.
+# Include the desktop resources in the viewer's delivery and manifest.
+# Windows carries its icon in the executable itself.
 native_bundle_files_for() { # platform
     case "$1" in
         macos)
             printf 'FerriteCAD.app/Contents/Info.plist\n'
+            printf 'FerriteCAD.app/Contents/Resources/FerriteCAD.icns\n'
             printf 'FerriteCAD.app/Contents/_CodeSignature/CodeResources\n' ;;
-        linux | windows) ;;
+        linux)
+            printf 'share/applications/ferritecad-viewer.desktop\n'
+            printf 'share/icons/hicolor/256x256/apps/ferritecad-viewer.png\n'
+            printf 'share/mime/packages/ferritecad.xml\n' ;;
+        windows) ;;
         *) native_die "unknown platform $1" ;;
     esac
 }

@@ -1241,6 +1241,22 @@ impl GeometryKernel for OcctKernel {
         })
     }
 
+    fn edge_polyline(
+        &mut self,
+        edge: SubShapeHandle,
+        deflection_mm: f64,
+    ) -> Result<Vec<ferritecad_types::Point3>> {
+        if edge.kind() != SubShapeKind::Edge {
+            return Err(CadError::input("select a contour edge"));
+        }
+        let shape = self.raw(edge.shape())?;
+        self.session
+            .edge_polyline(shape, edge.index(), deflection_mm)?
+            .into_iter()
+            .map(|[x, y, z]| ferritecad_types::Point3::new(x, y, z))
+            .collect()
+    }
+
     fn analytic_edge(&mut self, edge: SubShapeHandle) -> Result<ferritecad_kernel::AnalyticEdge> {
         if edge.kind() != SubShapeKind::Edge {
             return Err(CadError::input("select an edge to project"));
@@ -1400,6 +1416,26 @@ impl GeometryKernel for OcctKernel {
             shape,
             removed_volume: 0.,
         })
+    }
+
+    fn drawing(
+        &mut self,
+        shapes: &[ferritecad_kernel::DrawingPart],
+        views: &[ferritecad_kernel::DrawingView],
+        scale: f64,
+        context: &OperationContext,
+    ) -> Result<ferritecad_kernel::DrawingLines> {
+        context.check_cancelled()?;
+        let parts = shapes
+            .iter()
+            .map(|s| {
+                Ok(crate::ffi::DrawingPart {
+                    shape: self.raw(s.shape)?,
+                    rows: *s.placement.rows(),
+                })
+            })
+            .collect::<Result<Vec<_>>>()?;
+        self.session.drawing(&parts, views, scale, context.cancel())
     }
 
     fn projected_bounds(

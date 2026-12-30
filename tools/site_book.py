@@ -94,6 +94,11 @@ def stage(src, rows, sha):
         else:
             links = [f'- [{name}]({child.name})' for _, name, child in rows if child.parent == path]
             out.write_text(f'# {title}\n\n' + '\n'.join(links) + '\n')
+    for image in tracked():
+        if image.is_relative_to(DOCS / 'images') and image.suffix == '.png':
+            target = src / chapter_path(image)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(image, target)
     (src / 'SUMMARY.md').write_text('\n'.join(contents) + '\n')
 
 

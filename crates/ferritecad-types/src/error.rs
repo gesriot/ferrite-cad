@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+use crate::Refusal;
 use thiserror::Error;
 
 /// Boxed source error, used to keep the original cause reachable through
@@ -66,13 +67,13 @@ pub enum CadError {
     #[error("{message}")]
     Context {
         kind: ErrorKind,
-        message: String,
+        message: Refusal,
         #[source]
         source: BoxError,
     },
     #[error("invalid input: {message}")]
     Input {
-        message: String,
+        message: Refusal,
         #[source]
         source: Option<BoxError>,
     },
@@ -138,16 +139,31 @@ impl CadError {
         }
     }
 
+    pub fn invalid(message: Refusal) -> Self {
+        Self::Input {
+            message,
+            source: None,
+        }
+    }
+
+    pub fn description(&self) -> Refusal {
+        match self {
+            Self::Input { message, .. } => message.clone().prefixed("invalid input: "),
+            Self::Context { message, .. } => message.clone(),
+            _ => Refusal::new(self.to_string()),
+        }
+    }
+
     pub fn input(message: impl Into<String>) -> Self {
         Self::Input {
-            message: message.into(),
+            message: message.into().into(),
             source: None,
         }
     }
 
     pub fn input_because(message: impl Into<String>, source: impl Into<BoxError>) -> Self {
         Self::Input {
-            message: message.into(),
+            message: message.into().into(),
             source: Some(source.into()),
         }
     }

@@ -1247,3 +1247,25 @@ ends needs no further rules. A line tangent at one end keeps Parallel.
 Other lines use Parallel and a perpendicular distance. Sharp corners
 keep Coincident. The [same length](decisions/0036-offset-distance.md)
 drives the whole chain.
+
+## Reference dimensions
+
+Select the operands, open **Reference** and choose Distance, Radius,
+Diameter or Angle. A value in parentheses follows the drawing without
+removing a degree of freedom. Select an existing dimension and choose
+**Make reference** to release it, or **Make driving** to hold its current
+value. Conversion drops the old formula. If the solver rejects a new
+dimension as conflicting, choose **Add as reference**. For an accepted
+redundant dimension choose **Make reference** while it is selected.
+
+In an edit request, use the usual `add_constraint` with a rule such as
+`{"kind":"reference","measurement":{"kind":"radius","curve":"<UUID>"}}`.
+The other measurement kinds are `distance`, `point_line_distance`,
+`radius_difference` and `directed_angle`. Supply just the usual operands.
+Use `{"kind":"set_reference","sketch":"<UUID>","constraint":"<UUID>","reference":true}`
+to release a dimension and false to promote it. The ID stays the same.
+Use `remove_constraint` to delete it. In `inspect --json`, the reference
+rule's `value` contains a number and display unit, or null when the
+measurement is unavailable. It cannot be used in a formula.
+
+See [the storage decision](decisions/0052-reference-dimensions.md).

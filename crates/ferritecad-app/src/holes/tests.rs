@@ -172,6 +172,9 @@ fn native_sketch_requires_a_main_point_and_a_solid() -> Result<()> {
     for sketch in [id(4), id(6)] {
         select(&mut w, sketch);
         assert_eq!(ui.press(&mut w, "Hole…", false).tool_refusal, None);
+        assert!(!w.creates.sketch.holes.active() && w.creates.sketch.target.is_some());
+        let words = text(&ui.settle(&mut w));
+        assert!(words.contains(&"Click a sketch with hole centres.".to_owned()));
         // An unsuitable preselection starts the chooser. Picking it there
         // must explain the failure and leave the dimension form closed.
         let editor = &mut w.creates.sketch;
@@ -281,8 +284,12 @@ fn native_narrow_bore_shows_cli_refusal_and_can_be_corrected() -> Result<()> {
         2,
     )?;
     assert!(!apply(&mut w, req));
-    let reason = peer["error"]["message"].as_str().expect("refusal");
-    let shown = format!("Could not apply the change: {reason}");
+    let reason = "invalid input: hole head diameter must exceed the bore diameter";
+    assert_eq!(
+        peer["error"]["message"],
+        format!("Hole {}: {reason}", id(7))
+    );
+    let shown = format!("Could not apply the change: Hole: {reason}");
     assert_eq!(w.sessions.status, shown);
     assert!(text(&ui.settle(&mut w)).contains(&shown));
     assert_eq!(version(&w), old);

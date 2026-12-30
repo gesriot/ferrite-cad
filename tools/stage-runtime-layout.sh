@@ -207,7 +207,13 @@ done < "$work/carry"
 # Making it find them.
 # ---------------------------------------------------------------------------
 
+assets="$(dirname "${BASH_SOURCE[0]}")/../crates/ferritecad-ui/assets"
 stage_linux() {
+    local icons="$staging/share/icons/hicolor/256x256/apps"
+    mkdir -p "$icons" "$staging/share/applications" "$staging/share/mime/packages"
+    cp "$assets/FerriteCAD.png" "$icons/ferritecad-viewer.png"
+    cp "$assets/ferritecad-viewer.desktop" "$staging/share/applications/"
+    cp "$assets/ferritecad.xml" "$staging/share/mime/packages/"
     command -v patchelf >/dev/null 2>&1 \
         || die 'patchelf is needed to set a relative run path and is not installed'
 
@@ -237,14 +243,8 @@ stage_linux() {
 # certificate, team identifier or notarisation is claimed anywhere in this
 # delivery.
 #
-# What is deliberately absent is as much a decision as what is present.
-# There is no CFBundleDocumentTypes and no UTI: making the desktop hand a
-# double-clicked `.fcad` to this application is a separate contract that needs
-# the application to handle the event the system sends, and declaring the
-# association without handling it would put a broken open in the hands of
-# anyone who tried it. There is no LSMinimumSystemVersion either, because
-# nothing here has measured which macOS versions this delivery runs on and a
-# number written down would be a claim rather than a measurement.
+# The viewer handles application:openURLs: before the first window opens.
+# No minimum OS version is claimed without measuring one.
 readonly BUNDLE_IDENTIFIER='io.github.ferrite-cad.FerriteCAD'
 
 stage_macos() {
@@ -312,6 +312,8 @@ stage_macos() {
     # Plain text with no host in it. Nothing here is asked of the machine that
     # staged: the version is handed in, the executable is handed in, and the
     # bytes are the same on any host that stages the same product.
+    mkdir -p "$staging/FerriteCAD.app/Contents/Resources"
+    cp "$assets/FerriteCAD.icns" "$staging/FerriteCAD.app/Contents/Resources/"
     plist="$staging/FerriteCAD.app/Contents/Info.plist"
     cat > "$plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -326,6 +328,24 @@ stage_macos() {
 	<string>$BUNDLE_IDENTIFIER</string>
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
+	<key>CFBundleIconFile</key>
+	<string>FerriteCAD.icns</string>
+	<key>CFBundleDocumentTypes</key>
+	<array><dict>
+		<key>CFBundleTypeName</key><string>FerriteCAD document</string>
+		<key>CFBundleTypeRole</key><string>Editor</string>
+		<key>LSHandlerRank</key><string>Owner</string>
+		<key>LSItemContentTypes</key><array><string>io.github.ferrite-cad.fcad</string></array>
+	</dict></array>
+	<key>UTExportedTypeDeclarations</key>
+	<array><dict>
+		<key>UTTypeIdentifier</key><string>io.github.ferrite-cad.fcad</string>
+		<key>UTTypeDescription</key><string>FerriteCAD document</string>
+		<key>UTTypeConformsTo</key><array><string>public.data</string></array>
+		<key>UTTypeTagSpecification</key><dict>
+			<key>public.filename-extension</key><array><string>fcad</string></array>
+		</dict>
+	</dict></array>
 	<key>CFBundleName</key>
 	<string>FerriteCAD</string>
 	<key>CFBundlePackageType</key>
@@ -368,10 +388,9 @@ PLIST
 }
 
 stage_windows() {
-    # Nothing to rewrite. A PE image carries no run path: the loader searches
-    # the directory of the executable first, and the layout above is what makes
-    # that enough.
-    :
+    # Install into the copy that ships. Leave the build products untouched.
+    python3 "$(dirname "${BASH_SOURCE[0]}")/native/windows-icon.py" \
+        "$bin_dir/$gui_executable.exe" "$assets/FerriteCAD.ico"
 }
 
 case "$platform" in

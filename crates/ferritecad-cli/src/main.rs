@@ -14,6 +14,8 @@ mod command_reference;
 mod edit;
 mod edit_input;
 mod export;
+mod export_drawing;
+mod export_dxf;
 mod export_fbx;
 mod export_step;
 mod import;
@@ -143,6 +145,10 @@ enum Command {
     /// Write shown bodies and imported assemblies as exact STEP geometry.
     /// If any bodies are omitted, list them and exit 6 after publishing the file.
     ExportStep(ModelExportArgs),
+    /// Write one sketch or a planar face as a cutting contour in document units.
+    ExportDxf(export_dxf::Args),
+    /// Draw selected bodies as a scaled SVG sheet.
+    ExportDrawing(export_drawing::Args),
     /// Rebuild a document from scratch and report what it produced.
     Rebuild(RebuildArgs),
     /// Measure two elements using references from rebuild --cold --json.
@@ -418,6 +424,8 @@ fn run(cli: Cli) -> Result<ExitCode> {
         )),
         Command::ExportFbx(args) => export_fbx::export_fbx(args),
         Command::ExportStep(args) => export_step::run(args),
+        Command::ExportDxf(args) => export_dxf::run(args),
+        Command::ExportDrawing(args) => export_drawing::run(args),
         Command::Measure(args) => measure::run(args),
         Command::Rebuild(args) if args.json => {
             Ok(json::emit(json::Operation::Rebuild, rebuild::json(args)))

@@ -252,6 +252,62 @@ A single Body can be selected implicitly. For multiple selections, choose
 `--separate` with an existing folder or `--combined` with a file path.
 See [STL export](import-export.md#export-stl) for examples and file names.
 
+### Export DXF
+
+`ferritecad export-dxf SOURCE --sketch UUID -o CONTOUR.dxf [--force] [--json]`
+
+`ferritecad export-dxf SOURCE --feature UUID --face DIGEST -o FACE.dxf [--force] [--json]`
+
+Use a sketch ID from `inspect --json`. For a face, run
+`ferritecad print-topology SOURCE`. Take the UUID from the feature heading
+and the digest of a `kind=face` entry with `entities=1` under that heading.
+The entry's producer may be an earlier feature that created the face.
+In the window, open **File** → **Export DXF** and choose a
+sketch or the selected face. Pick the face in the viewport first.
+
+The DXF uses the document length unit. Coordinates are local to the solved
+sketch or the outward-facing plane of the selected face. The face frame
+uses the projection of the world origin onto that plane and the projected
+world X direction (Y when X is normal to the plane). Holes are included.
+Construction geometry and isolated points are skipped.
+
+Each chain is one lightweight polyline with a shared vertex at each join,
+including the closing segment. Circular arcs keep their signed bulge.
+Full circles use circle entities. Open sketch paths stay open. At a branch
+each arm ends at the joint. Face boundaries must close.
+
+Splines use chords within 0.01 mm for cutters that accept lines and arcs.
+Sketch subdivision bounds each cubic by its control hull. Trimmed face
+edges use deflection-controlled sampling on each smooth interval. Both
+reserve half the tolerance for joining endpoints. The output is independent
+of display zoom and mesh quality.
+
+### Export a drawing
+
+`ferritecad export-drawing SOURCE -o SHEET.svg [--body ID] [--view front,top,right,isometric] [--scale 1:2] [--sheet A4] [--no-hidden] [--no-smooth] [--force] [--json]`
+
+For a half-size print of a plate, run
+`ferritecad export-drawing plate.fcad -o plate.svg --view top --scale 1:2`.
+Print at 100% to keep the size. A 60 × 40 mm plate measures 30 × 20 mm
+on the sheet.
+
+The defaults are all four views, all available bodies and remaining STEP
+imports, a 1:1 scale and landscape A4. Repeat `--body` with IDs from
+`inspect --json` to draw a subset. Repeat `--view` or use a comma-separated
+list. Use A3 or A2 for larger drawings. If the drawing does not fit, choose
+a smaller scale or fewer views. The command keeps your chosen scale.
+
+Solid strokes show visible edges and dashed strokes show hidden edges.
+Use `--no-hidden` to hide the latter or `--no-smooth` to omit tangent
+edges on blends. Long and short dashes mark cylinder axes. Curves use
+short straight segments. See [drawing views](decisions/0053-drawing-views.md)
+for precision and placement. Use `--force` to replace an existing SVG.
+The JSON result reports destination, bytes, sheet_mm, scale, view count,
+`complete` and `omissions`. If a STEP definition has an incomplete mesh,
+its occurrences are omitted. The command marks the sheet as incomplete,
+lists the missing definitions and exits with code 6. If no geometry
+remains or a native body fails, no sheet is written.
+
 ### Export STEP
 
 `ferritecad export-step SOURCE -o MODEL [--force] [--json]`

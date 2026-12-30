@@ -13,6 +13,8 @@ pub(crate) enum Icon {
     Step,
     Fbx,
     Stl,
+    Dxf,
+    Drawing,
     Sketch,
     Edit,
     Plane,
@@ -33,6 +35,8 @@ pub(crate) enum Icon {
     Chamfer,
     Shell,
     Draft,
+    MoveFaces,
+    DeleteFaces,
     Cut,
     Pattern,
     Mirror,
@@ -219,15 +223,34 @@ impl Icon {
                 }
             }
             Undo | Redo => arrow(self == Redo),
-            Step | Fbx | Stl => {
+            Step | Fbx | Stl | Dxf => {
                 line(&[(3, 6), (3, 18), (17, 18), (17, 12)]);
                 mark(&[(10, 9), (17, 2)]);
                 mark(&[(11, 2), (17, 2), (17, 8)]);
                 match self {
                     Step => line(&[(5, 14), (5, 11), (8, 11), (8, 8)]),
                     Fbx => line(&[(5, 8), (5, 14), (11, 14)]),
+                    Dxf => line(&[(5, 15), (5, 11), (9, 11), (9, 15), (5, 15)]),
                     _ => line(&[(5, 15), (8, 10), (11, 15), (5, 15)]),
                 }
+            }
+            Drawing => {
+                line(&[(2, 3), (18, 3), (18, 17), (2, 17), (2, 3)]);
+                mark(&[(5, 6), (10, 6), (10, 10), (5, 10), (5, 6)]);
+                line(&[(13, 6), (15, 6), (15, 10), (13, 10), (13, 6)]);
+                line(&[(5, 13), (10, 13)]);
+                line(&[(12, 17), (12, 14), (18, 14)]);
+            }
+            MoveFaces => {
+                line(&[(3, 8), (3, 18), (14, 18), (14, 8), (3, 8)]);
+                mark(&[(8, 8), (8, 1)]);
+                mark(&[(5, 4), (8, 1), (11, 4)]);
+            }
+            DeleteFaces => {
+                line(&[(2, 5), (2, 18), (18, 18), (18, 5), (13, 5)]);
+                line(&[(2, 5), (7, 5)]);
+                mark(&[(7, 7), (13, 13)]);
+                mark(&[(13, 7), (7, 13)]);
             }
             Sketch | Edit => {
                 if self == Sketch {

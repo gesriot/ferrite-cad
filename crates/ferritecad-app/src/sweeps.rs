@@ -449,7 +449,7 @@ impl Editor {
                 {
                     ui.label(format!(
                         "Preview unavailable: {}",
-                        crate::quantity::refusal(&error.to_string(), form.draft.inputs.units)
+                        form.draft.inputs.units.error(error)
                     ));
                 }
                 message(ui, problem, Some(&outcome));
@@ -467,10 +467,7 @@ impl Editor {
                         destination: PathBuf::new(),
                     });
                 }
-                Err(error) => {
-                    form.problem =
-                        crate::quantity::refusal(&error.to_string(), form.draft.inputs.units)
-                }
+                Err(error) => form.problem = form.draft.inputs.units.error(&error),
             },
             Action::Cancel => *self = Self::default(),
             Action::None => {}

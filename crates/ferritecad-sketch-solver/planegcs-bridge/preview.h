@@ -10,6 +10,7 @@ namespace {
 // equations. Limit local deformation smoothly to a fraction of its shortest
 // joint span. The projection still has to reach the original pointer.
 struct Preview {
+  std::vector<FcGcsCircle> circles;
   std::vector<FcGcsArc> arcs;
   std::vector<FcGcsConstraint> rules;
   std::vector<double> reference;
@@ -27,7 +28,19 @@ struct Preview {
       }
     };
     for (const auto &arc : arcs) link(arc.points);
-    for (const auto &rule : rules) link(rule.points);
+    const Supports support{circles.data(), static_cast<int>(circles.size()), arcs.data(),
+                           static_cast<int>(points * 2), reference.data()};
+    for (const auto &rule : rules) {
+      link(rule.points);
+      if (rule.kind == FC_GCS_TANGENT_LINE || rule.kind == FC_GCS_POINT_ON_CIRCLE ||
+          rule.kind == FC_GCS_TANGENT_CIRCLES) {
+        const int from = support.centre(rule.circles[0]);
+        const int to = rule.kind == FC_GCS_TANGENT_CIRCLES
+            ? support.centre(rule.circles[1]) : rule.points[0];
+        adjacent[from].push_back(to);
+        adjacent[to].push_back(from);
+      }
+    }
     std::vector<bool> reached(points);
     carried.push_back(rules[pin].points[0]);
     reached[carried.front()] = true;
@@ -49,7 +62,9 @@ struct Preview {
         carried.clear();
         return;
       }
-      if (rule.kind == FC_GCS_JOINT_PERPENDICULAR || rule.kind == FC_GCS_JOINT_PARALLEL) {
+      if (rule.kind == FC_GCS_JOINT_PERPENDICULAR || rule.kind == FC_GCS_JOINT_PARALLEL ||
+          rule.kind == FC_GCS_EQUAL_LENGTH || rule.kind == FC_GCS_DIRECTED_ANGLE ||
+          rule.kind == FC_GCS_PERPENDICULAR) {
         span = std::min(span, std::max(length(p[0],p[1]), length(p[2],p[3])));
       }
     }

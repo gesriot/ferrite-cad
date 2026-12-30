@@ -338,3 +338,78 @@ cases! {
     translation: EditMove, MoveX, 6.35;
     copy: EditCopy, MoveX, 6.35;
 }
+
+#[test]
+fn refused_dimensions_reach_apply_in_document_units() -> Result<()> {
+    use ExpressionSlot::*;
+    use ModelEdit::*;
+    if !native() {
+        return Ok(());
+    }
+    for (length, angle) in [(Unit::Inch, Unit::Degree), (Unit::Millimeter, Unit::Radian)] {
+        let amount = if length == Unit::Inch {
+            "-0.25 in"
+        } else {
+            "-6.35 mm"
+        };
+        let quarter = if angle == Unit::Degree {
+            "90 degrees"
+        } else {
+            "1.5707963267948966 rad"
+        };
+        let turn = if angle == Unit::Degree {
+            "360 degrees"
+        } else {
+            "6.283185307179586 rad"
+        };
+        for (edit, slot, expected) in [
+            (Cut, ExtrudeDistance, amount),
+            (EditExtrude, ExtrudeDistance, amount),
+            (EditHelix, HelixPitch, amount),
+            (Fillet, FilletRadius, amount),
+            (Chamfer, ChamferDistance, amount),
+            (EditShell, ShellThickness, amount),
+            (EditDraft, DraftAngle, quarter),
+            (EditPattern, PatternAngle, turn),
+            (EditPattern, PatternSpacing, "spacing must be positive"),
+            (EditHole, HoleDiameter, "diameter must be positive"),
+            (EditRevolve, RevolveAngle, "angle is not positive"),
+        ] {
+            let dir = tempfile::tempdir()?;
+            let path = dir.path().join("before.fcad");
+            let object = model(&path, length, angle, slot, edit)?;
+            if slot == DraftAngle {
+                let mut doc = Document::open(&path)?;
+                doc.write_changes(&[EditChange::RenameObject {
+                    object,
+                    name: "Plate 25 mm".into(),
+                }])?;
+                doc.close()?;
+            }
+            let bytes = std::fs::read(&path)?;
+            let mut w = open(&path, Drawn::Native);
+            let request = ferritecad_jobs::EditRequest {
+                source: path.clone(),
+                expected: crate::sketch_mode::tests::window::version(&w),
+                destination: Default::default(),
+                changes: vec![EditChange::constant(object, slot, -6.35)?],
+            };
+            assert!(!apply(&mut w, request));
+            assert!(
+                w.sessions.status.contains(expected),
+                "{edit:?} {slot:?} {length}: {}",
+                w.sessions.status
+            );
+            if slot == DraftAngle {
+                assert!(
+                    w.sessions.status.contains("Plate 25 mm"),
+                    "{}",
+                    w.sessions.status
+                );
+            }
+            assert!(!w.sessions.dirty());
+            assert_eq!(std::fs::read(&path)?, bytes);
+        }
+    }
+    Ok(())
+}

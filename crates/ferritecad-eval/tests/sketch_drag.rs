@@ -287,3 +287,103 @@ fn a_round_trip_on_a_dense_contour_reaches_the_handle_then_calls_the_native_solv
         }
     }
 }
+
+#[test]
+fn polygon_vertices_and_mirror_pairs_move_beside_a_fillet_loop() {
+    if !native() {
+        return;
+    }
+    use SketchPointSelector::{Center, End, Start};
+    use ferritecad_document::{Expression, SketchProfile, SketchSegmentRef};
+    for n in [43, 83] {
+        let mut sketch = rounded_loop(n);
+        let ring =
+            SketchProfile::polygon(point(10., 10.), point(25., 15.), 7, true).expect("polygon");
+        let first = sketch.curves.len();
+        sketch.curves.extend(ring.curves);
+        sketch.constraints.extend(ring.constraints);
+        let axis = StableEntityId::new();
+        let left = StableEntityId::new();
+        let right = StableEntityId::new();
+        let mid = |id| SketchPointRef::new(id, Center);
+        for (id, x) in [(left, -40.), (right, 40.)] {
+            sketch.curves.push(SketchCurve {
+                id,
+                construction: false,
+                projection: None,
+                geometry: SketchGeometry::Circle {
+                    center: point(x, 60.),
+                    radius: 2.,
+                },
+            });
+        }
+        sketch.curves.push(SketchCurve {
+            id: axis,
+            construction: true,
+            projection: None,
+            geometry: SketchGeometry::Line {
+                start: point(0., 0.),
+                end: point(0., 100.),
+            },
+        });
+        for rule in [
+            Rule::Symmetric {
+                a: mid(left),
+                b: mid(right),
+                axis: SketchSegmentRef::new(
+                    SketchPointRef::new(axis, Start),
+                    SketchPointRef::new(axis, End),
+                ),
+            },
+            Rule::Fixed {
+                point: SketchPointRef::new(axis, Start),
+                x: Expression::constant(0.).expect("x"),
+                y: Expression::constant(0.).expect("y"),
+            },
+            Rule::Fixed {
+                point: SketchPointRef::new(axis, End),
+                x: Expression::constant(0.).expect("x"),
+                y: Expression::constant(100.).expect("y"),
+            },
+        ] {
+            sketch.constraints.push(SketchConstraint {
+                id: StableEntityId::new(),
+                rule,
+            });
+        }
+        for (handle, target) in [
+            (
+                SketchPointRef::new(sketch.curves[0].id, Start),
+                point(303., 5.),
+            ),
+            (
+                SketchPointRef::new(sketch.curves[first].id, Start),
+                point(500., -6.),
+            ),
+            (mid(left), point(25., 30.)),
+        ] {
+            let drag = SketchDrag::begin(sketch.clone(), sketch.plane, handle).expect("drag");
+            let shown = drag
+                .preview(target)
+                .expect("all components support preview");
+            let confirmed = drag
+                .confirm(&shown.curves, target, Default::default())
+                .expect("confirm");
+            for sample in [&shown, &confirmed] {
+                for j in 0..7 {
+                    let [a, b] = ends(&sample.curves[first + j]);
+                    let [c, d] = ends(&sample.curves[first + (j + 1) % 7]);
+                    near(b, c, 1e-6);
+                    assert!((b.x - a.x) * (d.y - c.y) > (b.y - a.y) * (d.x - c.x));
+                }
+                if handle == mid(left) {
+                    let SketchGeometry::Circle { center, .. } = sample.curves[first + 9].geometry
+                    else {
+                        unreachable!()
+                    };
+                    near(center, point(-25., 30.), 1e-6);
+                }
+            }
+        }
+    }
+}

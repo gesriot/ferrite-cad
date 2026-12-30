@@ -4,6 +4,7 @@
 //! when building the model.
 use crate::Point2;
 use ferritecad_kernel::ExtrudeExtent;
+use ferritecad_types::Refusal;
 use ferritecad_types::{CadError, Result};
 
 /// Shared UI/CLI validity policy, in mm. Closure is implicit last -> first;
@@ -51,10 +52,13 @@ pub(crate) fn simple_line_polygon(
     // keeps orientation arithmetic away from overflow; it is not a kernel limit.
     if height.is_some_and(|h| h > 1e6) || points.iter().any(|p| p.x.abs() > 1e6 || p.y.abs() > 1e6)
     {
-        return Err(CadError::input(match height {
-            Some(_) => "polygon coordinates and height must fit within 1000000 mm",
-            None => "polygon coordinates must fit within 1000000 mm",
-        }));
+        return Err(CadError::invalid(
+            Refusal::new(match height {
+                Some(_) => "polygon coordinates and height must fit within ",
+                None => "polygon coordinates must fit within ",
+            })
+            .mm(1e6),
+        ));
     }
     let eps = PolygonExtrusion::TOLERANCE_MM;
     let n = points.len();
@@ -68,8 +72,8 @@ pub(crate) fn simple_line_polygon(
         }
         let (a, b, c) = (points[i], points[(i + 1) % n], points[(i + 2) % n]);
         if cross(a, b, c).abs() <= eps * distance(a, b).max(distance(b, c)) {
-            return Err(CadError::input(
-                "polygon has a collinear or backtracking vertex within 0.000001 mm",
+            return Err(CadError::invalid(
+                Refusal::new("polygon has a collinear or backtracking vertex within ").mm(eps),
             ));
         }
     }
@@ -85,8 +89,8 @@ pub(crate) fn simple_line_polygon(
                 points[(j + 1) % n],
             );
             if intersects(a, b, c, d, eps) {
-                return Err(CadError::input(
-                    "polygon edges intersect or touch within 0.000001 mm",
+                return Err(CadError::invalid(
+                    Refusal::new("polygon edges intersect or touch within ").mm(eps),
                 ));
             }
         }
@@ -193,8 +197,8 @@ impl CircleExtrusion {
         let height = ExtrudeExtent::blind(height)?.total_length();
         let center = Point2::new(center[0], center[1])?;
         if !radius.is_finite() || radius <= 0. {
-            return Err(CadError::input(
-                "circle radius must be finite and positive in mm",
+            return Err(CadError::invalid(
+                Refusal::new("circle radius must be finite and positive").in_length_unit(),
             ));
         }
         if height > Self::MAX_MM
@@ -202,8 +206,8 @@ impl CircleExtrusion {
             || center.x.abs() > Self::MAX_MM
             || center.y.abs() > Self::MAX_MM
         {
-            return Err(CadError::input(
-                "circle centre, radius and height must fit within 1000000 mm",
+            return Err(CadError::invalid(
+                Refusal::new("circle centre, radius and height must fit within ").mm(1e6),
             ));
         }
         Ok(Self {
@@ -271,8 +275,8 @@ impl AnnularExtrusion {
         // heights, finiteness or the 1e6 bound.
         let outer = CircleExtrusion::new(center, outer_radius, height)?;
         if !inner_radius.is_finite() || inner_radius <= 0. {
-            return Err(CadError::input(
-                "inner radius must be finite and positive in mm",
+            return Err(CadError::invalid(
+                Refusal::new("inner radius must be finite and positive").in_length_unit(),
             ));
         }
         if inner_radius >= outer.radius_mm() {
@@ -284,11 +288,12 @@ impl AnnularExtrusion {
         // 9.999 are not rejected by cancellation in their difference. Rounding
         // here is at most one radius ULP (far below the kernel tolerance).
         if outer.radius_mm() < inner_radius + Self::MIN_WALL_MM {
-            return Err(CadError::input(format!(
-                "the wall between the two radii is {} mm, and this slice publishes at least {} mm",
-                outer.radius_mm() - inner_radius,
-                Self::MIN_WALL_MM
-            )));
+            return Err(CadError::invalid(
+                Refusal::new("the wall between the two radii is ")
+                    .mm(outer.radius_mm() - inner_radius)
+                    .then(", and this slice publishes at least ")
+                    .mm(Self::MIN_WALL_MM),
+            ));
         }
         Ok(Self {
             center: outer.center(),

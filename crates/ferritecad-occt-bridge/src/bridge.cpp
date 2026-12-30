@@ -18,6 +18,10 @@
 #include "face_plane.hpp"
 #include "next_boundary.hpp"
 #include "spline_mesh.hpp"
+#include <HLRBRep_PolyAlgo.hxx>
+#include <HLRAlgo_EdgeIterator.hxx>
+#include <HLRAlgo_EdgeStatus.hxx>
+#include <gp_Cylinder.hxx>
 #include "mitres.hpp"
 #include "pcurve_knots.hpp"
 
@@ -54,6 +58,7 @@
 #include <BRepBuilderAPI_MakeWire.hxx>
 #include <BRepExtrema_DistShapeShape.hxx>
 #include <BRepAdaptor_Curve.hxx>
+#include <GCPnts_UniformDeflection.hxx>
 #include <BRepBuilderAPI_Transform.hxx>
 #include <ElCLib.hxx>
 #include <gp_Lin.hxx>
@@ -1192,6 +1197,7 @@ void put_validation_diagnostic(std::vector<uint8_t> &out, uint32_t &count,
 }  // namespace
 
 #include "between.hpp"
+#include "drawing.hpp"
 
 extern "C" {
 
@@ -2515,6 +2521,58 @@ FcOcctStatus fc_occt_analytic_edge(FcOcctSession *session, uint64_t shape,
   });
 }
 
+FcOcctStatus fc_occt_edge_polyline(FcOcctSession *session, uint64_t shape,
+    uint64_t edge, double deflection, double *points, size_t capacity,
+    size_t *count, FcOcctError *error) noexcept {
+  return guarded(error, [&]() -> FcOcctStatus {
+    if (!session || !count || !std::isfinite(deflection) || deflection <= 0.)
+      return FC_OCCT_INVALID_INPUT;
+    const auto found = session->shapes.find(shape);
+    if (found == session->shapes.end()) return FC_OCCT_UNKNOWN_HANDLE;
+    naming_inventory(found->second);
+    const auto &subs = found->second.sub_shapes;
+    if (edge >= subs.size() || subs[edge].ShapeType() != TopAbs_EDGE)
+      return FC_OCCT_INVALID_INPUT;
+    const auto &e = TopoDS::Edge(subs[edge]);
+    const BRepAdaptor_Curve curve(e);
+    // UniformDeflection requires C2 continuity. Preserve internal corners.
+    const int n = curve.NbIntervals(GeomAbs_C2);
+    NCollection_Array1<double> knots(1, n + 1);
+    curve.Intervals(knots, GeomAbs_C2);
+    size_t written = 0;
+    for (int i = 1; i <= n; ++i) {
+      GCPnts_UniformDeflection span(curve, deflection, knots(i), knots(i+1), true);
+      if (!span.IsDone() || span.NbPoints() < 2) {
+        write_error(error, "could not discretize the complete edge");
+        return FC_OCCT_KERNEL;
+      }
+      for (int j = i == 1 ? 1 : 2; j <= span.NbPoints(); ++j) {
+        if (points) {
+          if (written >= capacity) return FC_OCCT_INVALID_INPUT;
+          span.Value(j).Coord(points[3*written], points[3*written+1], points[3*written+2]);
+        }
+        ++written;
+      }
+    }
+    if (written < 2) return FC_OCCT_KERNEL;
+    if (points) {
+      TopoDS_Vertex ends[2];
+      TopExp::Vertices(e, ends[0], ends[1], false);
+      for (int i = 0; i < 2; ++i) {
+        double *p = points + 3*i*(written-1);
+        const auto vertex = BRep_Tool::Pnt(ends[i]);
+        if (vertex.Distance(gp_Pnt(p[0], p[1], p[2])) > deflection) {
+          write_error(error, "the edge endpoints exceed the contour tolerance");
+          return FC_OCCT_KERNEL;
+        }
+        vertex.Coord(p[0], p[1], p[2]);
+      }
+    }
+    *count = written;
+    return FC_OCCT_OK;
+  });
+}
+
 FcOcctStatus fc_occt_vertex_point(FcOcctSession *session, uint64_t shape,
     uint64_t vertex, double *point, FcOcctError *error) noexcept {
   return guarded(error, [&]() -> FcOcctStatus {
@@ -3288,6 +3346,17 @@ FcOcctStatus fc_occt_support_plane(FcOcctSession *session, uint64_t shape,
     out_plane[0] = point.X(); out_plane[1] = point.Y(); out_plane[2] = point.Z();
     out_plane[3] = outward.X(); out_plane[4] = outward.Y(); out_plane[5] = outward.Z();
     return FC_OCCT_OK;
+  });
+}
+
+FcOcctStatus fc_occt_drawing(FcOcctSession *session, const FcOcctDrawingPart *parts,
+    size_t count, uint8_t *omitted, const int32_t *views, size_t view_count, double scale, FcOcctLineFn emit, void *output, FcOcctCancelFn cancel,
+    void *token, FcOcctError *error) noexcept {
+  return guarded(error, [&]() -> FcOcctStatus {
+    if (!session || !parts || !count || !omitted || !emit || !output || !views || !view_count ||
+        !(scale > 0) || !std::isfinite(scale))
+      return FC_OCCT_INVALID_INPUT;
+    return drawing_lines(session, parts, count, omitted, views, view_count, scale, emit, output, cancel, token, error);
   });
 }
 

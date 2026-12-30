@@ -22,7 +22,11 @@ impl Sessions {
 }
 
 impl Outcome<String> {
-    pub(super) fn failure(kind: super::Kind, error: &ferritecad_types::CadError) -> Self {
+    pub(super) fn failure(
+        kind: super::Kind,
+        error: &ferritecad_types::CadError,
+        session: Option<&ferritecad_jobs::DocumentSession>,
+    ) -> Self {
         use super::{CheckpointKind, Kind};
         use ferritecad_eval::RebuildRefusal;
         let text = match kind {
@@ -40,7 +44,10 @@ impl Outcome<String> {
             }
             _ => format!(
                 "Could not apply the change: {}",
-                RebuildRefusal::message(error)
+                RebuildRefusal::window(
+                    error,
+                    session.map(|s| s.current().units()).unwrap_or_default()
+                )
             ),
         };
         Self {

@@ -33,6 +33,7 @@ mod checkpoints;
 mod creates;
 mod cuts;
 mod dates;
+mod desktop;
 mod dialogs;
 mod entity_names;
 use entity_names::{TopologyWords, topology_name, topology_words};
@@ -267,6 +268,8 @@ fn document_argument(arguments: impl Iterator<Item = OsString>) -> Result<Option
 enum AppEvent {
     #[cfg(target_os = "macos")]
     QuitRequested,
+    #[cfg(target_os = "macos")]
+    OpenFiles(Vec<PathBuf>),
     RepaintAt(Instant),
     /// A document has finished loading, or has finished failing to.
     ///
@@ -311,9 +314,17 @@ enum AppEvent {
         generation: exports::ExportGeneration,
         result: Box<Result<ferritecad_jobs::FbxExport>>,
     },
+    DxfExported {
+        generation: exports::ExportGeneration,
+        result: Result<ferritecad_jobs::DxfExport>,
+    },
     StepExported {
         generation: exports::ExportGeneration,
         result: Box<Result<ferritecad_jobs::StepExport>>,
+    },
+    DrawingExported {
+        generation: exports::ExportGeneration,
+        result: Box<Result<exports::ExportStatus>>,
     },
     StlExported {
         generation: exports::ExportGeneration,
@@ -539,6 +550,16 @@ fn spawner(
                             replace,
                             &context,
                         )),
+                    },
+                    exports::ModelFormat::Dxf(source) => AppEvent::DxfExported {
+                        generation,
+                        result: exports::run_dxf_export(
+                            &document,
+                            &destination,
+                            replace,
+                            source,
+                            &context,
+                        ),
                     },
                     exports::ModelFormat::Step => AppEvent::StepExported {
                         generation,
@@ -2642,6 +2663,8 @@ fn identity_of(entry: &CatalogueEntry) -> String {
 }
 
 struct App {
+    drawing: Option<exports::drawing::Form>,
+    desktop: std::collections::VecDeque<desktop::File>,
     dialogs: dialogs::Dialogs,
     live: Option<Live>,
     input: ViewportInput,
@@ -2727,7 +2750,13 @@ impl ApplicationHandler<AppEvent> for App {
     /// Reads the bounds once the events have settled. Windows reports the move
     /// before it marks the window maximized, and macOS sends every step of the
     /// zoom animation, so an event alone can pass a growing window off as normal.
-    fn about_to_wait(&mut self, _event_loop: &ActiveEventLoop) {
+    fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        if !self.desktop.is_empty() && !event_loop.exiting() {
+            self.next_desktop_file();
+            if self.input.take_redraw() {
+                self.request_frame_now(event_loop);
+            }
+        }
         if let Some(live) = &mut self.live
             && std::mem::take(&mut live.bounds_changed)
         {
@@ -2744,6 +2773,7 @@ impl ApplicationHandler<AppEvent> for App {
     fn exiting(&mut self, _event_loop: &ActiveEventLoop) {
         // Signal creation before waiting for any older kernel worker: waiting
         // first could let a new document publish after the window was closed.
+        self.drawing = None;
         self.creates.stop_all();
         self.loads.stop_all();
         self.exports.stop_all();
@@ -2762,6 +2792,15 @@ impl ApplicationHandler<AppEvent> for App {
         match event {
             #[cfg(target_os = "macos")]
             AppEvent::QuitRequested => self.request_quit(event_loop),
+            #[cfg(target_os = "macos")]
+            AppEvent::OpenFiles(paths) => {
+                self.desktop
+                    .extend(paths.into_iter().filter_map(desktop::File::from_path));
+                if let Some(live) = &self.live {
+                    live.window.set_minimized(false);
+                    live.window.focus_window();
+                }
+            }
             AppEvent::RepaintAt(deadline) => self.request_frame_at(event_loop, deadline),
             AppEvent::Progress { generation } => {
                 advance_load(&mut self.loads, &mut self.input, generation);
@@ -3000,6 +3039,12 @@ impl ApplicationHandler<AppEvent> for App {
                     self.request_frame_now(event_loop);
                 }
             }
+            AppEvent::DxfExported { generation, result } => {
+                exports::finish_dxf_export(&mut self.exports, &mut self.input, generation, result);
+                if self.input.take_redraw() {
+                    self.request_frame_now(event_loop);
+                }
+            }
             AppEvent::StepExported { generation, result } => {
                 exports::finish_step_export(
                     &mut self.exports,
@@ -3007,6 +3052,12 @@ impl ApplicationHandler<AppEvent> for App {
                     generation,
                     *result,
                 );
+                if self.input.take_redraw() {
+                    self.request_frame_now(event_loop);
+                }
+            }
+            AppEvent::DrawingExported { generation, result } => {
+                exports::finish_outcome(&mut self.exports, &mut self.input, generation, *result);
                 if self.input.take_redraw() {
                     self.request_frame_now(event_loop);
                 }
@@ -3093,7 +3144,7 @@ impl ApplicationHandler<AppEvent> for App {
         {
             operation::leave_field(&live.egui);
         }
-        if self.dialogs.active()
+        if (self.dialogs.active() || self.drawing.is_some())
             && matches!(
                 event,
                 WindowEvent::KeyboardInput { .. }
@@ -3104,10 +3155,16 @@ impl ApplicationHandler<AppEvent> for App {
                     | WindowEvent::DroppedFile(_)
             )
         {
+            if self.drawing.is_some() && self.input.take_redraw() {
+                self.request_frame_now(event_loop);
+            }
             return;
         }
 
         match event {
+            WindowEvent::DroppedFile(path) => {
+                self.desktop.extend(desktop::File::from_path(path));
+            }
             WindowEvent::CloseRequested => {
                 self.request_quit(event_loop);
                 return;
@@ -3228,17 +3285,10 @@ impl ApplicationHandler<AppEvent> for App {
                 {
                     self.sessions.release_stale_draft();
                 }
-                let proxy = self.proxy.clone();
-                live.feature_input.sync(
+                live.prepare_input(
                     &mut self.creates.sketch,
                     &mut self.sessions,
-                    &live.scene,
-                    move |address, result| {
-                        let _ = proxy.send_event(AppEvent::InputReady {
-                            address,
-                            result: Box::new(result),
-                        });
-                    },
+                    self.proxy.clone(),
                 );
                 let leave = tab_availability(
                     &self.creates,
@@ -3247,6 +3297,35 @@ impl ApplicationHandler<AppEvent> for App {
                     &self.sessions,
                     &self.input,
                 );
+                let mut contours = Vec::new();
+                if let Some(source) = &live.scene.edit_source
+                    && self
+                        .sessions
+                        .export_source()
+                        .is_some_and(|s| s.version() == source.version)
+                {
+                    if let Selection::Face(face) = &live.scene.selection
+                        && let [name] = face.meanings()
+                    {
+                        contours.push((
+                            "Selected face".to_owned(),
+                            ferritecad_jobs::DxfSource::Face {
+                                feature: name.feature,
+                                digest: name.digest,
+                            },
+                        ));
+                    }
+                    for &id in &source.built_sketches {
+                        contours.push((
+                            source.object_name(id).to_owned(),
+                            ferritecad_jobs::DxfSource::Sketch(id),
+                        ));
+                    }
+                }
+                let dxf_sources = contours
+                    .iter()
+                    .map(|(name, _)| name.as_str())
+                    .collect::<Vec<_>>();
                 let activity = Activity {
                     line: &line,
                     progress: self.loads.status().fraction(),
@@ -3257,6 +3336,7 @@ impl ApplicationHandler<AppEvent> for App {
                         && !self.creates.busy()
                         && !self.sessions.busy()
                         && !self.exports.configuring_stl(),
+                    dxf_sources: &dxf_sources,
                     can_export_stl: can_export_stl(&live.scene)
                         && !self.creates.busy()
                         && !self.sessions.busy()
@@ -3495,6 +3575,7 @@ impl ApplicationHandler<AppEvent> for App {
                 );
                 sketch.preview.feedback = feedback.clone();
                 match live.draw(
+                    self.drawing.as_mut(),
                     &mut self.input,
                     &feedback,
                     activity,
@@ -3604,6 +3685,12 @@ impl ApplicationHandler<AppEvent> for App {
                             });
                         if let Some(deadline) = deadline {
                             self.request_frame_at(event_loop, deadline);
+                        }
+                        if self.drawing_frame() {
+                            if self.input.take_redraw() {
+                                self.request_frame_now(event_loop);
+                            }
+                            return;
                         }
                         if self.path_frame() {
                             return;
@@ -3793,10 +3880,16 @@ impl ApplicationHandler<AppEvent> for App {
                         // pressing Export is how a person replaces the
                         // question that is on screen with one about the file
                         // they have just chosen.
-                        if chosen.export {
+                        if chosen.drawing {
+                            self.begin_drawing();
+                        } else if chosen.export {
                             self.ask_where_to_export(exports::ModelFormat::Fbx);
                         } else if chosen.export_step {
                             self.ask_where_to_export(exports::ModelFormat::Step);
+                        } else if let Some(index) = chosen.export_dxf
+                            && let Some((_, source)) = contours.get(index)
+                        {
+                            self.ask_where_to_export(exports::ModelFormat::Dxf(*source));
                         }
                         match chosen.stl {
                             ferritecad_ui::StlChoice::Begin => self.begin_stl(),
@@ -3927,7 +4020,7 @@ impl ApplicationHandler<AppEvent> for App {
                     journal::report(format_args!("ferritecad: {error}"));
                 }
                 let editable = sketch_mode::input_editable(&self.creates, &self.sessions);
-                if !self.creates.sketch.placement.pointer(
+                if !self.creates.sketch.pointer(
                     &mut self.input,
                     &other,
                     editable && !pointer_claimed && !response.consumed,
@@ -3969,6 +4062,8 @@ impl App {
         // §30R: where the last window's list of saved files is kept.
         let restores = restores::Restores::new(last_tabs::Folder::default_place());
         Self {
+            drawing: None,
+            desktop: Default::default(),
             dialogs: dialogs::Dialogs::default(),
             live: None,
             input: ViewportInput::new(),
@@ -5077,6 +5172,9 @@ impl App {
         if self.creates.busy() {
             return;
         }
+        if self.confirm_drawing(choice) {
+            return;
+        }
         if let Some(intent) = self.exports.pending_stl().cloned() {
             exports::confirm_stl_export(
                 &mut self.exports,
@@ -5737,6 +5835,7 @@ impl Live {
     /// layout leaves; the interface is only *computed* first, and painted after.
     fn draw(
         &mut self,
+        drawing: Option<&mut exports::drawing::Form>,
         input: &mut ViewportInput,
         feedback: &sessions::preview::Feedback,
         activity: Activity<'_>,
@@ -5800,6 +5899,7 @@ impl Live {
                     },
                     interface_frame::Viewport {
                         hovered: model.hovered,
+                        drawing,
                         size: surface_size,
                         input,
                         ready: viewport_ready,

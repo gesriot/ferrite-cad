@@ -213,10 +213,7 @@ impl Editor {
             &changes,
             self.can_apply && changes.is_ok(),
             |ui| {
-                let problem = changes
-                    .as_ref()
-                    .err()
-                    .map(|e| crate::quantity::refusal(&e.to_string(), form.inputs.units));
+                let problem = changes.as_ref().err().map(|e| form.inputs.units.error(e));
                 message(ui, problem.as_deref(), Some(&outcome));
             },
         ) {

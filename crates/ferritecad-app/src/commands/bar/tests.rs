@@ -85,7 +85,7 @@ const DRAWING: &str = "Select a sketch in the model tree.";
 const SOLID: &str = "Select a body, a feature or geometry on the body.";
 const EDITING: &str = "Apply or Cancel the open form before opening another editor.";
 const BUSY: &str = "Finish the current operation, New, dialog or gesture before editing.";
-const NOTHING: [&str; 23] = [
+const NOTHING: [&str; 25] = [
     "",
     "",
     "",
@@ -97,6 +97,8 @@ const NOTHING: [&str; 23] = [
     "",
     "Select a sketch with a non-construction point.",
     "Select a sketch with a non-construction point.",
+    SOLID,
+    SOLID,
     SOLID,
     SOLID,
     SOLID,
@@ -110,15 +112,15 @@ const NOTHING: [&str; 23] = [
     SOLID,
     "",
 ];
-const BODY: [&str; 23] = [
+const BODY: [&str; 25] = [
     "", DRAWING, "", DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, "",
-    "", "", "", "", "", "", "", "", "", "", "",
+    "", "", "", "", "", "", "", "", "", "", "", "", "",
 ];
-const EMPTY: [&str; 23] = [
+const EMPTY: [&str; 25] = [
     "", DRAWING, "", DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, SOLID,
-    SOLID, SOLID, SOLID, SOLID, "", SOLID, SOLID, SOLID, SOLID, SOLID, "",
+    SOLID, SOLID, SOLID, SOLID, SOLID, SOLID, "", SOLID, SOLID, SOLID, SOLID, SOLID, "",
 ];
-const LABELS: [&str; 28] = [
+const LABELS: [&str; 30] = [
     "New sketch…",
     "Edit sketch…",
     "Plane…",
@@ -134,6 +136,8 @@ const LABELS: [&str; 28] = [
     "Chamfer…",
     "Shell…",
     "Draft…",
+    "Delete faces…",
+    "Move faces…",
     "Cut…",
     "Combine…",
     "Move…",
@@ -204,10 +208,10 @@ fn every_button_has_the_exact_answer_for_each_selection_and_owner() {
             body_row,
             Pick::None,
             Err(EDITING),
-            [EDITING; 23],
+            [EDITING; 25],
         ),
-        ("form", body_row, Pick::None, Err(EDITING), [EDITING; 23]),
-        ("task", history, Pick::None, Err(BUSY), [BUSY; 23]),
+        ("form", body_row, Pick::None, Err(EDITING), [EDITING; 25]),
+        ("task", history, Pick::None, Err(BUSY), [BUSY; 25]),
     ] {
         shown.pick = pick;
         let nav = ModelNavigation {
@@ -346,11 +350,38 @@ fn equal_names_use_document_order_even_with_equal_uuid_suffixes() {
     assert_eq!(source.object_name(second), "Plate #2");
 }
 
-fn check(name: &str, context: &Context<'_, '_>, expected: [&str; 23]) {
+fn check(name: &str, context: &Context<'_, '_>, expected: [&str; 25]) {
     let tools = [
-        NewSketch, Sketch, Plane, Extrude, Revolve, Loft, Sweep, Helix, Rib, Boss, Hole, Fillet,
-        Chamfer, Shell, Draft, Cut, Combine, Move, Copy, Split, Pattern, Mirror, Parameters, Block,
-        Cylinder, Sphere, Cone, Torus,
+        NewSketch,
+        Sketch,
+        Plane,
+        Extrude,
+        Revolve,
+        Loft,
+        Sweep,
+        Helix,
+        Rib,
+        Boss,
+        Hole,
+        Fillet,
+        Chamfer,
+        Shell,
+        Draft,
+        DeleteFaces,
+        MoveFaces,
+        Cut,
+        Combine,
+        Move,
+        Copy,
+        Split,
+        Pattern,
+        Mirror,
+        Parameters,
+        Block,
+        Cylinder,
+        Sphere,
+        Cone,
+        Torus,
     ];
     assert_eq!(tools.iter().map(|t| t.label()).collect::<Vec<_>>(), LABELS);
     let shape = match context.idle {
@@ -660,8 +691,8 @@ fn menu_and_bar_open_identical_seeded_forms_and_report_the_same_refusal() {
     let mut shown = scene(&path, source);
     let face = [meaning(producer, SubShapeKind::Face)];
     let edge = [meaning(producer, SubShapeKind::Edge)];
-    for tool in [Shell, Draft, Fillet, Chamfer] {
-        shown.pick = if matches!(tool, Shell | Draft) {
+    for tool in [Shell, Draft, DeleteFaces, MoveFaces, Fillet, Chamfer] {
+        shown.pick = if matches!(tool, Shell | Draft | DeleteFaces | MoveFaces) {
             Pick::Face(body, &face, None)
         } else {
             Pick::Edge(body, &edge)
@@ -690,7 +721,10 @@ fn menu_and_bar_open_identical_seeded_forms_and_report_the_same_refusal() {
             second.open(&shown, &mut b).expect("menu");
             assert!(a.saved_object_open() && b.saved_object_open());
             for editor in [&a, &b] {
-                assert_eq!(editor.shells.active(), matches!(tool, Shell | Draft));
+                assert_eq!(
+                    editor.shells.active(),
+                    matches!(tool, Shell | Draft | DeleteFaces | MoveFaces)
+                );
                 assert_eq!(editor.chamfers.adding(), tool == Chamfer);
                 assert_eq!(editor.fillets.adding(), tool == Fillet);
             }

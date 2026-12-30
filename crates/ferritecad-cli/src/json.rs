@@ -46,6 +46,8 @@ pub enum Operation {
     ExportStl,
     ExportFbx,
     ExportStep,
+    ExportDxf,
+    ExportDrawing,
     ImportStep,
     Validate,
     ListRecovery,
@@ -573,6 +575,8 @@ pub fn inspect(path: &Path) -> Result<Inspection> {
     // One pinned read, one catalog and one content hash. In particular, do not
     // call read_extrude_source(path) or the text renderer beside this reading.
     let source = ExtrudeEditSource::read(&document)?;
+    let objects = document.objects()?;
+    let mut measured = std::collections::BTreeMap::new();
     let mut planes = std::collections::BTreeMap::new();
     let mut feature_results = Vec::new();
     let (rebuild, rebuild_error) = if ferritecad_occt::is_available() {
@@ -594,6 +598,14 @@ pub fn inspect(path: &Path) -> Result<Inspection> {
                         "feature_id": id, "solid_count":
                         ferritecad_kernel::GeometryKernel::solid_count(&mut kernel, shape)?,
                     }));
+                }
+            }
+            for o in &objects {
+                if let ferritecad_document::ObjectPayload::Sketch(s) = &o.payload
+                    && s.constraints.iter().any(|c| c.rule.is_reference())
+                    && let Some(curves) = crate::render::measurement_curves(s, o.id, Some(&built))
+                {
+                    measured.insert(o.id, curves);
                 }
             }
             let report = built.report();
@@ -766,14 +778,16 @@ pub fn inspect(path: &Path) -> Result<Inspection> {
                 }
             })
             .collect(),
-        sketches: document
-            .objects()?
+        sketches: objects
             .into_iter()
             .filter_map(|object| {
                 let ferritecad_document::ObjectPayload::Sketch(sketch) = object.payload else {
                     return None;
                 };
                 let labels = ferritecad_document::SketchLabels::new(&sketch, source.sketch_units);
+                let shown = measured
+                    .remove(&object.id)
+                    .or_else(|| crate::render::measurement_curves(&sketch, object.id, None));
                 Some(Sketch {
                     sketch_id: object.id,
                     plane_id: sketch.plane,
@@ -789,6 +803,7 @@ pub fn inspect(path: &Path) -> Result<Inspection> {
                         .map(|c| {
                             constraints::Constraint::display(
                                 c,
+                                shown.as_deref(),
                                 labels.constraint(c.id),
                                 document.meta().display_length_unit,
                                 document.meta().display_angle_unit,

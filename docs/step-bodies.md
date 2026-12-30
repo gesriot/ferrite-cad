@@ -37,6 +37,9 @@ and preserves the assembly paths of the other occurrences. Suppressing the
 first operation or undoing the edit brings the original occurrence back.
 If a later Combine consumes the Body, its source stays hidden.
 
+To fill an old hole or change the thickness of a converted plate,
+see [Delete and move faces](direct-edits.md).
+
 ## Update the source
 
 Use `{"kind":"replace_step","object":"<import UUID>","file":"revision.step"}`
@@ -51,6 +54,11 @@ selections intact. An ambiguous or missing match does not carry the old name.
 If a later feature needs that selection, the edit fails and names the feature.
 Include its replacement selection in the same request, for example with
 `set_edges` for a fillet. See [STEP face identity](decisions/0048-imported-body.md).
+
+In the window, use **Replace source…**. Under **Lost references**, select
+the missing edge of a fillet or chamfer. Click its replacement on the
+revised part. You can also search the list by coordinates. **Apply**
+commits the source and the repaired references together.
 
 ## Drill, round and cut a pocket
 

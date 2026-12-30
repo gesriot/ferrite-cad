@@ -71,6 +71,7 @@ pub(super) fn prepare<P, R>(
 
 /// The viewport state used by layout to place the model and the sketch overlay.
 pub(super) struct Viewport<'a> {
+    pub drawing: Option<&'a mut exports::drawing::Form>,
     pub size: (u32, u32),
     pub hovered: Hovered,
     pub input: &'a mut ViewportInput,
@@ -87,6 +88,7 @@ pub(super) fn layout(
     viewport: Viewport<'_>,
 ) -> (egui::FullOutput, workspace::Answers, Result<()>) {
     let Viewport {
+        mut drawing,
         size: surface_size,
         hovered,
         input,
@@ -110,6 +112,7 @@ pub(super) fn layout(
             &mut view,
             &mut input.section,
             Some(preview.unwrap_or((snapshot, visibility))),
+            drawing.as_deref_mut(),
         );
         if let Err(reason) = view
             .sections
@@ -208,6 +211,13 @@ pub(super) fn layout(
                     );
                 }
             }
+            view.sections.sketch.shells.paint(
+                ui.ctx(),
+                input.camera(),
+                region,
+                snapshot,
+                visibility,
+            );
             view.sections
                 .sketch
                 .sweeps

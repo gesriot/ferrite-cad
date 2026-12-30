@@ -57,7 +57,7 @@ impl Action {
     }
 }
 
-fn files(a: Activity<'_>) -> [Action; 9] {
+fn files(a: Activity<'_>) -> [Action; 11] {
     use Icon::*;
     let busy = "Finish the current operation or dialog first.";
     let export = "Open a document and finish the current operation before exporting.";
@@ -148,7 +148,44 @@ fn files(a: Activity<'_>) -> [Action; 9] {
             "Open a document with a solid and finish the current operation.",
             |c| c.stl = panel::StlChoice::Begin,
         ),
+        Action {
+            command: Command::new(DXF, Dxf, "Save a sketch or a planar face as DXF.", ""),
+            denied: match a.dxf_sources.len() {
+                _ if !a.can_export => Some(export),
+                0 => Some("Select a planar face or draw a sketch first."),
+                1 => None,
+                _ => Some("Choose the sketch or face in File → Export DXF."),
+            },
+            apply: |c| c.export_dxf = Some(0),
+        },
+        action(
+            "Drawing…",
+            Drawing,
+            "Preview drawing views and save the sheet as SVG.",
+            "",
+            a.can_export,
+            export,
+            |c| c.drawing = true,
+        ),
     ]
+}
+
+const DXF: &str = "Export DXF…";
+
+/// One outline is exported at once. Several are listed by name.
+fn dxf_menu(ui: &mut Ui, a: Activity<'_>, chosen: &mut Chosen) {
+    ui.menu_button("Export DXF", |ui| {
+        egui::ScrollArea::vertical()
+            .max_height(280.)
+            .show(ui, |ui| {
+                for (i, name) in a.dxf_sources.iter().enumerate() {
+                    if ui.button(*name).clicked() {
+                        chosen.window.export_dxf = Some(i);
+                        ui.close();
+                    }
+                }
+            });
+    });
 }
 
 fn documents(ui: &mut Ui, strip: TabStrip<'_>) -> TabChoice {
@@ -523,7 +560,11 @@ pub(crate) fn top<'a>(
         ui.menu_button("File", |ui| {
             ui.set_width(340.);
             for action in &actions[5..] {
-                action.draw(ui, Tile::Menu, chosen);
+                if action.command.name == DXF && a.can_export && a.dxf_sources.len() > 1 {
+                    dxf_menu(ui, a, chosen);
+                } else {
+                    action.draw(ui, Tile::Menu, chosen);
+                }
             }
             ui.separator();
             if ui.button("Keyboard shortcuts    ?").clicked() {
@@ -727,6 +768,7 @@ mod tests {
             can_redo_document: true,
             can_export: true,
             can_export_stl: true,
+            dxf_sources: &["Profile"],
             ..Default::default()
         });
         let mut chosen = panel::Chosen::default();
@@ -739,6 +781,37 @@ mod tests {
         assert!(chosen.open && chosen.new_document && chosen.save && chosen.save_as);
         assert!(chosen.undo_document && chosen.redo_document);
         assert!(chosen.export_step && chosen.export && chosen.stl == panel::StlChoice::Begin);
+        assert!(chosen.export_dxf == Some(0) && chosen.drawing);
+    }
+
+    #[test]
+    fn several_outlines_are_chosen_by_name_in_the_file_menu() {
+        let ctx = Context::default();
+        let a = Activity {
+            can_export: true,
+            dxf_sources: &["Selected face", "Profile"],
+            ..Default::default()
+        };
+        let denied = files(a).into_iter().find(|f| f.command.name == DXF);
+        assert!(denied.is_some_and(|f| f.denied.is_some()));
+        let mut chosen = Chosen::default();
+        let mut frame = |events| {
+            let mut out = ctx.run_ui(
+                RawInput {
+                    events,
+                    ..Default::default()
+                },
+                |ui| dxf_menu(ui, a, &mut chosen),
+            );
+            out.textures_delta.clear();
+            out
+        };
+        for name in ["Export DXF", "Profile"] {
+            frame(vec![]);
+            let at = rect(&frame(vec![]), name, true).center();
+            frame(clicks(at));
+        }
+        assert_eq!(chosen.window.export_dxf, Some(1));
     }
 
     fn key(key: Key) -> Event {

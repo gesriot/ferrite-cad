@@ -101,7 +101,7 @@ pub fn solve_cancellable(
     cancel: &ferritecad_kernel::CancelToken,
 ) -> Result<Option<(Sketch, SketchSolveReport)>> {
     cancel.check()?;
-    if sketch.constraints.is_empty() {
+    if !sketch.has_driving_constraints() {
         return Ok(None);
     }
 
@@ -221,6 +221,7 @@ impl SketchDrag {
             .interpret(&self.sketch, self.id, outcome)
             .ok()
             .map(|(sketch, _)| sketch)
+            .filter(|shown| polygon::retry(&self.sketch, Some(shown)).is_none())
     }
 
     /// Confirm only a drawing from this gesture, preserving its original
@@ -733,7 +734,12 @@ impl Translation {
             constraint_ref: BTreeMap::new(),
         };
 
-        for (index, constraint) in sketch.constraints.iter().enumerate() {
+        for (index, constraint) in sketch
+            .constraints
+            .iter()
+            .filter(|c| !c.rule.is_reference())
+            .enumerate()
+        {
             let id = solver::ConstraintId(index as u64);
             if matches!(
                 constraint.rule,

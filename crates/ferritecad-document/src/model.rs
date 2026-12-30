@@ -12,6 +12,7 @@ use ferritecad_types::{
     CadError, CanonicalHasher, ContentHash, Dimension, ImportedSourceId, ObjectId, Result,
     StableEntityId, Transform, normalize_f64,
 };
+use ferritecad_types::{Refusal, Spelling};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -690,6 +691,10 @@ impl RadiusSide {
 #[serde(tag = "kind", rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum SketchConstraintRule {
+    /// A read-only dimension with no driving value or expression slot.
+    Reference {
+        measurement: crate::ReferenceDimension,
+    },
     /// The point lies on the infinite line or supporting circle of the curve.
     PointOnCurve {
         point: SketchPointRef,
@@ -807,6 +812,14 @@ impl SketchConstraintRule {
     /// Each new family must declare its point references here.
     pub fn points(&self) -> Vec<SketchPointRef> {
         match *self {
+            Self::Reference { measurement } => match measurement {
+                crate::ReferenceDimension::Distance { a, b } => vec![a, b],
+                crate::ReferenceDimension::PointLineDistance { point, .. } => vec![point],
+                crate::ReferenceDimension::DirectedAngle { a, b } => {
+                    vec![a.from, a.to, b.from, b.to]
+                }
+                _ => Vec::new(),
+            },
             Self::RadiusDifference { .. }
             | Self::Radius { .. }
             | Self::Pattern { .. }
@@ -843,6 +856,7 @@ impl SketchConstraintRule {
     /// Every new rule family must decide whether it constrains the radius here.
     pub fn holds_radius_of(&self, circle: StableEntityId) -> bool {
         match *self {
+            Self::Reference { .. } => false,
             Self::Radius { curve, .. } => curve == circle,
             // Neither radius is fixed by a difference alone.
             Self::Pattern { .. } | Self::RadiusDifference { .. } => false,
@@ -873,6 +887,12 @@ impl SketchConstraintRule {
     /// be read with a rule about which entries meant which.
     pub fn curves(&self) -> Vec<StableEntityId> {
         match *self {
+            Self::Reference { measurement } => match measurement {
+                crate::ReferenceDimension::Radius { curve } => vec![curve],
+                crate::ReferenceDimension::PointLineDistance { line, .. } => vec![line],
+                crate::ReferenceDimension::RadiusDifference { source, copy } => vec![source, copy],
+                _ => Vec::new(),
+            },
             Self::RadiusDifference { source, copy, .. } => vec![source, copy],
             Self::PointLineDistance { line, .. } => vec![line],
             Self::Radius { curve, .. } | Self::PointOnCurve { curve, .. } => vec![curve],
@@ -885,6 +905,9 @@ impl SketchConstraintRule {
     /// The segments this rule names, which is none for the point families.
     fn segments(&self) -> Vec<SketchSegmentRef> {
         match *self {
+            Self::Reference {
+                measurement: crate::ReferenceDimension::DirectedAngle { a, b },
+            } => vec![a, b],
             Self::EqualLength { a, b }
             | Self::Perpendicular { a, b }
             | Self::Parallel { a, b }
@@ -999,6 +1022,11 @@ pub struct Sketch {
 }
 
 impl Sketch {
+    /// Only driving constraints require a solver.
+    pub fn has_driving_constraints(&self) -> bool {
+        self.constraints.iter().any(|c| !c.rule.is_reference())
+    }
+
     /// Whether this drawing needs model geometry before it can be solved.
     pub fn has_projections(&self) -> bool {
         self.curves.iter().any(|curve| curve.projection.is_some())
@@ -1080,7 +1108,8 @@ impl Sketch {
                         constraint.id
                     )));
                 };
-                if let SketchConstraintRule::PointLineDistance { point, .. } = constraint.rule
+                if let Some(crate::ReferenceDimension::PointLineDistance { point, .. }) =
+                    constraint.rule.measurement()
                     && (point.curve == curve
                         || !matches!(geometry, SketchGeometry::Line { start, end } if start != end))
                 {
@@ -1102,7 +1131,8 @@ impl Sketch {
                         label()
                     )));
                 }
-                if let SketchConstraintRule::RadiusDifference { source, copy, .. } = constraint.rule
+                if let Some(crate::ReferenceDimension::RadiusDifference { source, copy }) =
+                    constraint.rule.measurement()
                     && (source == copy
                         || !matches!(
                             geometry,
@@ -1114,12 +1144,13 @@ impl Sketch {
                         label()
                     )));
                 }
-                if matches!(constraint.rule, SketchConstraintRule::Radius { .. })
-                    && !matches!(
-                        geometry,
-                        SketchGeometry::Circle { .. } | SketchGeometry::Arc { .. }
-                    )
-                {
+                if matches!(
+                    constraint.rule.measurement(),
+                    Some(crate::ReferenceDimension::Radius { .. })
+                ) && !matches!(
+                    geometry,
+                    SketchGeometry::Circle { .. } | SketchGeometry::Arc { .. }
+                ) {
                     return Err(CadError::input(format!(
                         "constraint {} gives a radius to {curve}, which is a {} and has none",
                         constraint.id,
@@ -2409,13 +2440,25 @@ impl ObjectPayload {
                 | RevolveExtent::FullTurn => Ok(()),
             },
             Self::Fillet(f) => {
-                validate_amount(f.radius_mm.value(), "a fillet radius", " mm")?;
+                validate_amount(
+                    f.radius_mm.value(),
+                    "a fillet radius",
+                    Spelling::Millimeters,
+                )?;
                 if let Some(variable) = &f.variable {
-                    validate_amount(variable.end_radius_mm.value(), "a fillet end radius", " mm")?;
+                    validate_amount(
+                        variable.end_radius_mm.value(),
+                        "a fillet end radius",
+                        Spelling::Millimeters,
+                    )?;
                 }
                 Ok(())
             }
-            Self::Chamfer(c) => validate_amount(c.distance_mm.value(), "a chamfer distance", " mm"),
+            Self::Chamfer(c) => validate_amount(
+                c.distance_mm.value(),
+                "a chamfer distance",
+                Spelling::Millimeters,
+            ),
             Self::MoveFaces(m) => {
                 let distance = m.distance_mm.value();
                 if !distance.is_finite() || distance == 0. {
@@ -2429,8 +2472,9 @@ impl ObjectPayload {
             Self::Draft(d) => {
                 let a = d.angle.value();
                 if !a.is_finite() || a <= 0. || a >= std::f64::consts::FRAC_PI_2 {
-                    return Err(CadError::input(
-                        "draft angle must be greater than 0 and less than 90 degrees",
+                    return Err(CadError::invalid(
+                        Refusal::new("draft angle must be greater than 0 and less than ")
+                            .number(90., Spelling::Degrees),
                     ));
                 }
                 Ok(())
@@ -2438,8 +2482,13 @@ impl ObjectPayload {
             Self::Sweep(_) => Ok(()),
             Self::Loft(_) => Ok(()),
             Self::Helix(h) => {
-                validate_amount(h.pitch.value(), "pitch", " mm")?;
-                validate_positive(h.turns.value(), "turns")?;
+                validate_amount(h.pitch.value(), "pitch", Spelling::Millimeters)?;
+                let turns = normalize_f64(h.turns.value())?;
+                if turns <= 0. {
+                    return Err(CadError::input(format!(
+                        "turns must be positive, found {turns}"
+                    )));
+                };
                 let limit = ferritecad_kernel::HelixRequest::MAX_TURNS;
                 if h.turns.value() > limit {
                     return Err(CadError::input(format!("turns must not exceed {limit}")));
@@ -2450,9 +2499,11 @@ impl ObjectPayload {
             Self::Rib(rib) => rib.dimensions(),
             Self::Boss(boss) => boss.dimensions(),
             Self::Pattern(p) => p.dimensions(),
-            Self::Shell(shell) => {
-                validate_amount(shell.thickness_mm.value(), "a wall thickness", " mm")
-            }
+            Self::Shell(shell) => validate_amount(
+                shell.thickness_mm.value(),
+                "a wall thickness",
+                Spelling::Millimeters,
+            ),
             Self::DatumPlane(
                 DatumPlane::Fixed { .. }
                 | DatumPlane::Normal { .. }
@@ -2653,15 +2704,15 @@ fn validate_sweep_history(operation: SolidOperation, previous: Option<ObjectId>)
 }
 
 fn validate_positive(value: f64, what: &str) -> Result<()> {
-    validate_amount(value, what, "")
+    validate_amount(value, what, Spelling::ImplicitMillimeters)
 }
 
-fn validate_amount(value: f64, what: &str, unit: &str) -> Result<()> {
+fn validate_amount(value: f64, what: &str, unit: Spelling) -> Result<()> {
     let value = normalize_f64(value)?;
     if value <= 0.0 {
-        return Err(CadError::input(format!(
-            "{what} must be positive, found {value}{unit}"
-        )));
+        return Err(CadError::invalid(
+            Refusal::new(format!("{what} must be positive, found ")).number(value, unit),
+        ));
     }
     Ok(())
 }

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 use ferritecad_types::{CadError, CanonicalHasher, Result, normalize_f64};
+use ferritecad_types::{Refusal, Spelling};
 
 use crate::handle::{ShapeHandle, SubShapeHandle};
 use crate::profile::Profile;
@@ -88,13 +89,21 @@ pub enum ExtrudeExtent {
 impl ExtrudeExtent {
     pub fn blind(distance: f64) -> Result<Self> {
         Ok(Self::Blind {
-            distance: positive(distance, "extrusion distance")?,
+            distance: positive(
+                distance,
+                "extrusion distance",
+                Spelling::ImplicitMillimeters,
+            )?,
         })
     }
 
     pub fn symmetric(half_distance: f64) -> Result<Self> {
         Ok(Self::Symmetric {
-            half_distance: positive(half_distance, "symmetric extrusion half-distance")?,
+            half_distance: positive(
+                half_distance,
+                "symmetric extrusion half-distance",
+                Spelling::ImplicitMillimeters,
+            )?,
         })
     }
 
@@ -236,9 +245,12 @@ impl PartialTurn {
         if radians.is_finite() && radians > 0.0 && radians < std::f64::consts::TAU {
             Ok(Self(radians))
         } else {
-            Err(CadError::input(format!(
-                "a partial turn needs a finite angle strictly between 0 and tau radians, got {radians}"
-            )))
+            Err(CadError::invalid(
+                Refusal::new(
+                    "a partial turn needs a finite angle strictly between 0 and tau radians, got ",
+                )
+                .number(radians, Spelling::ImplicitRadians),
+            ))
         }
     }
 
@@ -334,8 +346,16 @@ impl TessellationParams {
 
     pub fn new(linear_deflection: f64, angular_deflection: f64, relative: bool) -> Result<Self> {
         Ok(Self {
-            linear_deflection: positive(linear_deflection, "linear deflection")?,
-            angular_deflection: positive(angular_deflection, "angular deflection")?,
+            linear_deflection: positive(
+                linear_deflection,
+                "linear deflection",
+                Spelling::ImplicitMillimeters,
+            )?,
+            angular_deflection: positive(
+                angular_deflection,
+                "angular deflection",
+                Spelling::ImplicitRadians,
+            )?,
             relative,
         })
     }
@@ -373,12 +393,12 @@ impl Default for TessellationParams {
     }
 }
 
-fn positive(value: f64, what: &str) -> Result<f64> {
+fn positive(value: f64, what: &str, spelling: Spelling) -> Result<f64> {
     let value = normalize_f64(value)?;
     if value <= 0.0 {
-        return Err(CadError::input(format!(
-            "{what} must be positive, got {value}"
-        )));
+        return Err(CadError::invalid(
+            Refusal::new(format!("{what} must be positive, got ")).number(value, spelling),
+        ));
     }
     Ok(value)
 }
@@ -413,9 +433,10 @@ impl ChamferRequest {
             }
         }
         if !distance_mm.is_finite() || distance_mm <= 0.0 {
-            return Err(CadError::input(format!(
-                "a chamfer distance must be finite and positive, found {distance_mm}"
-            )));
+            return Err(CadError::invalid(
+                Refusal::new("a chamfer distance must be finite and positive, found ")
+                    .number(distance_mm, Spelling::ImplicitMillimeters),
+            ));
         }
         Ok(Self {
             target,
@@ -662,9 +683,10 @@ impl FilletRequest {
             }
         }
         if !radius_mm.is_finite() || radius_mm <= 0.0 {
-            return Err(CadError::input(format!(
-                "a fillet radius must be finite and positive, found {radius_mm}"
-            )));
+            return Err(CadError::invalid(
+                Refusal::new("a fillet radius must be finite and positive, found ")
+                    .number(radius_mm, Spelling::ImplicitMillimeters),
+            ));
         }
         Ok(Self {
             target,

@@ -145,9 +145,9 @@ impl RebuildResult {
             };
             if matches!(object.payload, ObjectPayload::Parameter(_))
                 && let Some(CadError::Input { message, .. }) = cause.downcast_ref::<CadError>()
-                && !crate::status::contains_identifier(message)
+                && !crate::status::contains_identifier(&message.to_string())
             {
-                labels.mark_failure(object.id, message.clone());
+                labels.mark_failure(object.id, message.to_string());
             }
             if let Some(reason) = cause.downcast_ref::<std::sync::Arc<CadError>>()
                 && let Some(issue) = crate::ProfileIssue::of(reason)
@@ -185,6 +185,19 @@ impl RebuildResult {
         for id in &self.order {
             match self.statuses.get(id) {
                 Some(RebuildStatus::Failed { error }) => report.failed.push(FailedFeature {
+                    reason: match error {
+                        CadError::Input { message, .. }
+                            if message.has_quantity() || message.report().is_some() =>
+                        {
+                            Some(message.clone())
+                        }
+                        CadError::Context { message, .. }
+                            if message.has_face() || message.has_quantity() =>
+                        {
+                            Some(message.clone())
+                        }
+                        _ => None,
+                    },
                     id: *id,
                     kind: error.kind().as_str().into(),
                     message: error.to_string(),
@@ -240,7 +253,7 @@ impl RebuildResult {
             .unwrap_or(ferritecad_types::ErrorKind::Topology);
         Err(CadError::Context {
             kind,
-            message,
+            message: message.into(),
             source: Box::new(refusal),
         })
     }
@@ -1025,7 +1038,8 @@ fn run<K: GeometryKernel + ?Sized>(
                                 message: format!(
                                     "STEP part ‘{}’: {reason}.",
                                     import.part_name(leaf)
-                                ),
+                                )
+                                .into(),
                                 source: Box::new(e),
                             }
                         })?;
@@ -1191,7 +1205,7 @@ fn run<K: GeometryKernel + ?Sized>(
                                 .keep_solids(target, &witnesses, &scoped)
                                 .map_err(|error| CadError::Context {
                                     kind: error.kind(),
-                                    message: format!("KeepSolids {id}: {error}"),
+                                    message: format!("KeepSolids {id}: {error}").into(),
                                     source: Box::new(error),
                                 })?;
                         state.owned.push(result.shape);
@@ -1453,7 +1467,7 @@ fn run<K: GeometryKernel + ?Sized>(
                                     }
                                     CadError::Context {
                                         kind: error.kind(),
-                                        message: format!("Draft {id}: {error}"),
+                                        message: format!("Draft {id}: {error}").into(),
                                         source: Box::new(error),
                                     }
                                 })?,
@@ -1556,7 +1570,7 @@ fn run<K: GeometryKernel + ?Sized>(
                 {
                     CadError::Context {
                         kind: error.kind(),
-                        message: format!("{kind} {id}: {error}"),
+                        message: format!("{kind} {id}: {error}").into(),
                         source: Box::new(error),
                     }
                 } else {
@@ -1779,7 +1793,7 @@ fn ensure_rebuildable(document: &Document) -> Result<()> {
     if let Err(unavailable) = ferritecad_sketch_solver::availability() {
         for object in document.objects()? {
             if let ObjectPayload::Sketch(sketch) = &object.payload
-                && !sketch.constraints.is_empty()
+                && sketch.has_driving_constraints()
             {
                 return Err(CadError::unsupported(format!(
                     "Sketch {:?} carries {} constraint(s) and {unavailable}",
@@ -1839,10 +1853,28 @@ fn loft_request(
         let count = profile.inner().len();
         let first = *holes.get_or_insert(count);
         if first != count {
-            return Err(CadError::input(format!(
-                "Loft {id} sketch {sketch} has {count} inner {}, the first section has {first}",
-                if count == 1 { "contour" } else { "contours" }
-            )));
+            use ferritecad_types::{Refusal, Spelling};
+            let counts = |prefix: Refusal| {
+                prefix
+                    .then(" has ")
+                    .number(count as f64, Spelling::Scalar)
+                    .then(if count == 1 {
+                        " inner contour, the first section has "
+                    } else {
+                        " inner contours, the first section has "
+                    })
+                    .number(first as f64, Spelling::Scalar)
+            };
+            let section = Refusal::new("").object(sketch, None);
+            return Err(CadError::invalid(
+                counts(
+                    Refusal::new("Loft ")
+                        .object(id, None)
+                        .then(" sketch ")
+                        .object(sketch, None),
+                )
+                .in_report(counts(section)),
+            ));
         }
         let plane = *profile.plane();
         if let Some((other, from)) = previous {
@@ -1878,13 +1910,24 @@ fn loft_request(
             || after.abs() <= tolerance.linear()
             || (before > 0.) == (after > 0.)
         {
-            return Err(CadError::input(format!(
-                "Loft {id} turns back at sketch {}: sketches {} and {} \
-                 are not on opposite sides of its plane",
-                loft.profiles[i],
-                loft.profiles[i - 1],
-                loft.profiles[i + 1]
-            )));
+            use ferritecad_types::Refusal;
+            let turn = loft.profiles[i];
+            return Err(CadError::invalid(
+                Refusal::new("Loft ")
+                    .object(id, None)
+                    .then(" turns back at sketch ")
+                    .object(turn, None)
+                    .then(": sketches ")
+                    .object(loft.profiles[i - 1], None)
+                    .then(" and ")
+                    .object(loft.profiles[i + 1], None)
+                    .then(" are not on opposite sides of its plane")
+                    .in_report(
+                        Refusal::new("the path turns back at ")
+                            .object(turn, None)
+                            .then(" – check the section order"),
+                    ),
+            ));
         }
     }
     Ok(ferritecad_kernel::LoftRequest {

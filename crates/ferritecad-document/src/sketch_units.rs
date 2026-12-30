@@ -28,6 +28,10 @@ impl From<&DocumentMeta> for SketchUnits {
 }
 
 impl SketchUnits {
+    pub fn error(self, error: &ferritecad_types::CadError) -> String {
+        error.description().render(self.length, self.angle)
+    }
+
     /// Display length unit shared by the drawing and geometric measurements.
     pub fn length_unit(self) -> Unit {
         self.length

@@ -7,6 +7,13 @@ use ferritecad_document::{
 };
 use ferritecad_types::{CadError, ObjectId};
 
+#[derive(Debug)]
+pub(super) struct Presentation {
+    objects: Vec<ObjectRecord>,
+    labels: ObjectLabels,
+    units: SketchUnits,
+}
+
 impl RebuildRefusal {
     pub(crate) fn new(
         document: &Document,
@@ -16,52 +23,67 @@ impl RebuildRefusal {
     ) -> Self {
         // A rejected candidate never reaches the reader. Capture its names and units
         // here, before the copy is discarded. A read failure cannot replace the error.
-        let diagnostic = presentation.as_ref().map(|(objects, labels)| {
-            // The original JSON spellings carry no topology. A direct edit
-            // needs the actual face labels, including any lost references.
-            let labels = if report.failed.iter().any(|f| direct_edit(objects, f.id)) {
-                labels.clone()
-            } else {
-                ObjectLabels::diagnostic_rows(
-                    objects
-                        .iter()
-                        .map(|o| (o.id, o.name.as_deref(), &o.payload)),
-                )
-            };
-            Candidate {
-                labels,
-                objects,
-                units: document.meta().into(),
-            }
-            .message(&report)
-        });
-        let summary = presentation.map(|(objects, labels)| {
-            Candidate {
-                labels,
-                units: document.meta().into(),
-                objects: &objects,
-            }
-            .message(&report)
-        });
         Self {
             report,
             errors,
-            summary,
-            diagnostic,
+            presentation: presentation.map(|(objects, labels)| Presentation {
+                objects,
+                labels,
+                units: document.meta().into(),
+            }),
         }
+    }
+
+    fn describe(&self, window: bool, diagnostic: bool) -> Option<String> {
+        let Presentation {
+            objects,
+            labels,
+            units,
+        } = self.presentation.as_ref()?;
+        // Only direct edits had topology labels in the original JSON envelope.
+        let labels = if diagnostic
+            && !self
+                .report
+                .failed
+                .iter()
+                .any(|f| direct_edit(objects, f.id))
+        {
+            ObjectLabels::diagnostic_rows(
+                objects
+                    .iter()
+                    .map(|o| (o.id, o.name.as_deref(), &o.payload)),
+            )
+        } else {
+            labels.clone()
+        };
+        Some(
+            Candidate {
+                objects,
+                labels,
+                units: *units,
+                window,
+            }
+            .message(&self.report),
+        )
+    }
+
+    pub fn window(error: &CadError, units: SketchUnits) -> String {
+        Self::from_error(error)
+            .and_then(|r| r.describe(true, false))
+            .unwrap_or_else(|| units.error(error))
     }
 
     /// Text for a person. Display and the source chain keep the original diagnostics.
     pub fn message(error: &CadError) -> String {
         Self::from_error(error)
-            .and_then(|r| r.summary.clone())
+            .and_then(|r| r.describe(false, false))
             .unwrap_or_else(|| error.to_string())
     }
 
     /// Stable response for clients that compare the JSON error envelope.
     pub fn diagnostic(error: &CadError) -> String {
         Self::from_error(error)
-            .and_then(|r| r.diagnostic.clone())
+            .and_then(|r| r.describe(false, true))
             .unwrap_or_else(|| error.to_string())
     }
 
@@ -94,6 +116,7 @@ impl RebuildReport {
         labels: ObjectLabels,
     ) -> String {
         Candidate {
+            window: false,
             objects,
             units,
             labels,
@@ -114,6 +137,32 @@ fn direct_edit(objects: &[ObjectRecord], id: ObjectId) -> bool {
 }
 
 impl FailedFeature {
+    fn in_document(
+        &self,
+        objects: &[ObjectRecord],
+        labels: &ObjectLabels,
+        units: SketchUnits,
+    ) -> Option<String> {
+        let reason = self.reason.as_ref()?;
+        let reason = reason.report().unwrap_or(reason);
+        let inputs = objects
+            .iter()
+            .find(|o| o.id == self.id)?
+            .payload
+            .model_inputs();
+        Some(reason.with_labels(
+            units.length_unit(),
+            units.angle_unit(),
+            |id| Some(labels.get(id).to_owned()),
+            |id| {
+                inputs
+                    .iter()
+                    .find(|(_, r)| r.id == id)
+                    .map(|(_, r)| labels.reference(*r))
+            },
+        ))
+    }
+
     /// Keep concise diagnostics verbatim unless a reference needs translating.
     pub fn display_reason(
         &self,
@@ -130,8 +179,12 @@ impl FailedFeature {
         if let Some(note) = labels.failure(self.id) {
             return note.to_owned();
         }
+        if let Some(reason) = self.in_document(objects, labels, units) {
+            return reason;
+        }
         if contains_identifier(&self.message) || direct_edit(objects, self.id) {
             return Candidate {
+                window: true,
                 objects,
                 units,
                 labels: labels.clone(),
@@ -143,6 +196,7 @@ impl FailedFeature {
 }
 
 struct Candidate<'a> {
+    window: bool,
     labels: ObjectLabels,
     objects: &'a [ObjectRecord],
     units: SketchUnits,
@@ -226,6 +280,11 @@ impl Candidate<'_> {
         let missing = self.labels.missing_inputs(&o.payload);
         let why = if let Some(note) = self.labels.failure(o.id) {
             note.trim_end_matches('.').to_owned()
+        } else if (self.window || f.reason.as_ref().is_some_and(|r| r.report().is_some()))
+            && missing.is_empty()
+            && let Some(reason) = f.in_document(self.objects, &self.labels, self.units)
+        {
+            reason
         } else if missing.is_empty() {
             self.reason(o, &f.message)
         } else {
@@ -306,15 +365,6 @@ impl Candidate<'_> {
         }
         if m.ends_with("result is empty and contains no solid") {
             return "the result would contain no solid".into();
-        }
-        if let Payload::Loft(loft) = &o.payload
-            && m.contains(", the first section has ")
-        {
-            for &sketch in &loft.profiles {
-                if let Some((_, counts)) = m.split_once(&format!("sketch {sketch} has ")) {
-                    return format!("{} has {counts}", self.name(sketch));
-                }
-            }
         }
         if m.contains("gives no profile") || m.contains("has multiple regions") {
             let why = if m.contains("has multiple regions") {
@@ -409,19 +459,6 @@ impl Candidate<'_> {
             }
             Payload::Loft(_) if m.ends_with("solid volume must be finite and positive") => {
                 "the sections do not enclose a solid of positive volume"
-            }
-            Payload::Loft(l) if m.contains("turns back at sketch") => {
-                if let Some(id) = l
-                    .profiles
-                    .iter()
-                    .find(|id| m.contains(&format!("turns back at sketch {id}")))
-                {
-                    return format!(
-                        "the path turns back at {} – check the section order",
-                        self.name(*id)
-                    );
-                }
-                "the section order doubles back"
             }
             Payload::Loft(_) if m.contains("lie in the same plane") => {
                 "two adjacent sections lie in the same plane"

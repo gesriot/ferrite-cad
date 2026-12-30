@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: MIT -->
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-ferritecad">
+    <comment>FerriteCAD document</comment>
+    <glob pattern="*.fcad"/>
+    <icon name="ferritecad-viewer"/>
+  </mime-type>
+</mime-info>

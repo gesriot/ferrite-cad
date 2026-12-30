@@ -15,8 +15,10 @@ pub(crate) enum Action {
     SaveAs,
     ExportFbx,
     ExportStep,
+    ExportDxf,
     ExportStl,
     StlFolder,
+    Drawing,
 }
 
 impl Action {
@@ -27,8 +29,10 @@ impl Action {
             Self::SaveAs => "Save As",
             Self::ExportFbx => "Export FBX",
             Self::ExportStep => "Export STEP",
+            Self::ExportDxf => "Export DXF",
             Self::ExportStl => "Export STL",
             Self::StlFolder => "Choose STL folder",
+            Self::Drawing => "Export drawing",
         }
     }
 
@@ -254,6 +258,7 @@ mod tests {
             Action::ExportFbx,
             Action::ExportStep,
             Action::ExportStl,
+            Action::Drawing,
         ] {
             assert_eq!(
                 invoke(action, || std::panic::panic_any(action.null_constructor())),
@@ -305,6 +310,7 @@ mod tests {
             Action::ExportFbx,
             Action::ExportStep,
             Action::ExportStl,
+            Action::Drawing,
         ] {
             assert_eq!(
                 dialogs.receive(action, invoke(action, || None), &mut input, None),

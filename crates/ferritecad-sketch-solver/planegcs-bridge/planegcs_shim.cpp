@@ -527,14 +527,17 @@ extern "C" FcGcsSession *fc_gcs_session_create(
     }
     if (dragging && unknowns >= 64) {
       auto &preview = session->preview;
+      if (circle_count) preview.circles.assign(circles, circles + circle_count);
       if (arc_count) preview.arcs.assign(arcs, arcs + arc_count);
       preview.rules.assign(constraints, constraints + constraint_count);
       preview.reference.assign(state.begin(), state.begin() + unknowns);
       preview.component(point_count, session->drag_index);
     }
     session->system.declareUnknowns(session->parameters);
+    const Supports support{circles, static_cast<int>(circle_count), arcs,
+                           static_cast<int>(point_count * 2), state.data()};
     session->independent = independent_dofs(state.data(), point_count, circle_count,
-                                            arcs, arc_count, constraints, constraint_count, mode != 0);
+                                            arcs, arc_count, constraints, constraint_count, mode != 0 ? &support : nullptr);
     // Release always enters PlaneGCS, even at a feasible reference.
     session->stationary = session->independent >= 0 && mode == 0 &&
         at_reference(session->system, state, unknowns, constraints, constraint_count, arc_count);
@@ -693,6 +696,10 @@ extern "C" int32_t fc_gcs_session_preview(const FcGcsSession *handle, double x, 
       const double sweep = std::abs(out[r + 2] - out[r + 1]);
       mobility[r + 1] = mobility[r + 2] = std::min(1., sweep * .05);
     }
+    const auto &preview = session->preview;
+    const Supports support{preview.circles.data(), static_cast<int>(preview.circles.size()),
+                           preview.arcs.data(), static_cast<int>(session->points.size() * 2),
+                           preview.reference.data()};
     std::vector<double> errors;
     errors.reserve(count);
     for (int step = 0; step < 9; ++step) {
@@ -700,7 +707,7 @@ extern "C" int32_t fc_gcs_session_preview(const FcGcsSession *handle, double x, 
       errors.clear();
       if (linearize(out, session->points.size(), session->circles.size(),
                     session->preview.arcs.data(), session->preview.arcs.size(),
-                    rules.data(), rules.size(), jt, true, &errors) < 0) break;
+                    rules.data(), rules.size(), jt, &support, &errors) < 0) break;
       Eigen::Map<const Eigen::VectorXd> residual(errors.data(), errors.size());
       if (!residual.allFinite()) break;
       if (residual.cwiseAbs().maxCoeff() < 1.e-10) return FC_GCS_SUCCESS;
