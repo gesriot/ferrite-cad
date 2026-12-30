@@ -103,6 +103,7 @@
   - [57. Associative dimensions on a document sheet](decisions/0057-drawing-dimensions.md)
   - [58. Ellipses in sketches](decisions/0058-sketch-ellipses.md)
   - [59. Import a planar outline](decisions/0059-sketch-outline-import.md)
+  - [60. Part sizes](decisions/0060-part-sizes.md)
 - [Measurements](measurements/)
   - [§22B-1a: measured FCAD → FBX → Unity contract](measurements/fcad-fbx-unity-6000.4.10f1.md)
   - [§22B-1e1: measured Unity asset identity across a reimport](measurements/fcad-fbx-unity-identity-6000.4.10f1.md)

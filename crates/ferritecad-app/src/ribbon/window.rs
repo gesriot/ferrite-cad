@@ -225,7 +225,12 @@ fn searched_file(ctx: &egui::Context, action: Action, a: Activity<'_>, chosen: &
     }
 }
 
-fn documents(ui: &mut Ui, strip: TabStrip<'_>) -> TabChoice {
+fn documents(
+    ui: &mut Ui,
+    strip: TabStrip<'_>,
+    has_sizes: bool,
+    mut selector: impl FnMut(&mut Ui),
+) -> TabChoice {
     let mut choice = TabChoice::Waiting;
     let enabled = strip.available.is_ok();
     let reason = match strip.available {
@@ -254,6 +259,9 @@ fn documents(ui: &mut Ui, strip: TabStrip<'_>) -> TabChoice {
         {
             choice = TabChoice::Show(label.key);
         }
+        if label.active && has_sizes {
+            selector(ui);
+        }
         if ui
             .add_enabled(enabled, egui::Button::new(panel::CLOSE_TAB).small())
             .on_disabled_hover_text(reason)
@@ -263,7 +271,8 @@ fn documents(ui: &mut Ui, strip: TabStrip<'_>) -> TabChoice {
             choice = TabChoice::Close(label.key);
         }
     };
-    let slots = (ui.available_width() / 120.).floor().max(1.) as usize;
+    let space = ui.available_width() - if has_sizes { 100. } else { 0. };
+    let slots = (space / 120.).floor().max(1.) as usize;
     let overflow = strip.tabs.len() > slots;
     let start = if overflow {
         strip
@@ -275,7 +284,7 @@ fn documents(ui: &mut Ui, strip: TabStrip<'_>) -> TabChoice {
     } else {
         0
     };
-    let width = ((ui.available_width() - if overflow { 50. } else { 0. })
+    let width = ((space - if overflow { 50. } else { 0. })
         / strip.tabs.len().min(slots).max(1) as f32
         - 36.)
         .min(170.);
@@ -644,7 +653,18 @@ pub(crate) fn top<'a>(
             action.draw(ui, Tile::Quick, chosen);
         }
         ui.separator();
-        chosen.tab = documents(ui, view.sections.tabs);
+        let source = view.scene.edit_source.filter(|s| s.sizes.is_some());
+        chosen.tab = documents(ui, view.sections.tabs, source.is_some(), |ui| {
+            if let Some(source) = source
+                && let Some(request) = view.sections.sketch.parameters.selector(
+                    ui,
+                    source,
+                    view.sections.model_available,
+                )
+            {
+                chosen.parameter = Some(request);
+            }
+        });
     });
     if !ui.is_enabled()
         || view.sections.open_over_new.is_some()

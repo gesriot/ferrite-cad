@@ -184,6 +184,7 @@ impl std::fmt::Display for ExpressionSlot {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum EditChange {
+    SetSizes(Box<crate::SizeTable>),
     SetDrawing(Box<crate::DrawingSheet>),
     SetRib {
         object: ObjectId,
@@ -929,7 +930,8 @@ impl EditChange {
     pub fn expression(&self) -> Option<&Expression> {
         match self {
             Self::SetExpression { expression, .. } => Some(expression),
-            Self::SetDrawing(_)
+            Self::SetSizes(_)
+            | Self::SetDrawing(_)
             | Self::AddParameter { .. }
             | Self::SetParameter { .. }
             | Self::RenameObject { .. }
@@ -1008,6 +1010,7 @@ impl EditChange {
 
     pub fn object(&self) -> ObjectId {
         match self {
+            Self::SetSizes(table) => table.id,
             Self::SetDrawing(sheet) => sheet.id,
             Self::AddParameter { object, .. }
             | Self::SetParameter { object, .. }
@@ -1449,7 +1452,8 @@ impl EditChange {
                 r.extent = extent.clone();
                 return Ok(());
             }
-            Self::SetDrawing(_)
+            Self::SetSizes(_)
+            | Self::SetDrawing(_)
             | Self::AddParameter { .. }
             | Self::SetParameter { .. }
             | Self::RenameObject { .. }
@@ -1603,7 +1607,8 @@ impl EditChange {
                     })?;
                 sketch.constraints.remove(index);
             }
-            Self::SetDrawing(_)
+            Self::SetSizes(_)
+            | Self::SetDrawing(_)
             | Self::AddParameter { .. }
             | Self::SetParameter { .. }
             | Self::RenameObject { .. }
@@ -2012,6 +2017,7 @@ impl Document {
                     source: Box::new(source),
                 };
                 match change {
+                    EditChange::SetSizes(table) => candidate.set_sizes((**table).clone())?,
                     EditChange::SetDrawing(sheet) => writer.set_drawing(sheet)?,
                     EditChange::AddParameter {
                         name,
@@ -2022,11 +2028,8 @@ impl Document {
                         candidate.add_parameter(id, name, *dimension, expression)?;
                     }
                     EditChange::SetParameter { expression, .. } => {
-                        candidate
-                            .parameter_mut(id)?
-                            .expression
-                            .source
-                            .clone_from(expression);
+                        candidate.set_parameter(id, expression)?;
+                        candidate.record_input(id)?;
                     }
                     EditChange::RenameObject { name, .. } => {
                         candidate.rename_object(id, name).map_err(cannot_edit)?;
@@ -2038,6 +2041,7 @@ impl Document {
                     }
                     EditChange::SetSuppressed { suppressed, .. } => {
                         candidate.set_suppressed(id, *suppressed)?;
+                        candidate.record_input(id)?;
                     }
                     EditChange::AddStep { reading, name, .. } => {
                         let mut step = reading.imported.clone();

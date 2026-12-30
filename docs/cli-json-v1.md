@@ -330,3 +330,18 @@ See [import and export](import-export.md) for what remains in a partial file.
 | `extract-recovery` | `record`, `destination`, `document_id`, `content_version`, `name`. The listed recovery ID identifies the source record. |
 | `list-checkpoints` | `document_id`, `content_version`, `checkpoints`. Each row has `checkpoint_id`, `name`, `created_at`, `bytes`, `holds_current_model`. |
 | `create-checkpoint`, `delete-checkpoint`, `extract-checkpoint` | `destination`, `document_id`, resulting `content_version`, and the affected `checkpoint` with `checkpoint_id`, `name`, `created_at` and `bytes`. |
+
+## Part sizes
+
+The [sizes command](cli.md#part-sizes) uses operation `sizes`. Create, import
+and select return `destination`, `content_version` and `table`. List returns
+`table` and `csv`. The table has an `id`, an `active` row name, ordered
+`columns` (object identifiers), `base` inputs and `rows`. Each row has a
+`name` and ordered string `cells`. The `set_sizes` edit takes this table.
+Its base inputs are derived again from the document. The `edit` result includes
+`edited_size` when a parameter or suppression edit writes an active cell.
+
+Check returns `rows` with `name` and `built`. Successful rows include
+`volume_mm3` and `bounds_mm` (three minimum and maximum pairs in XYZ order).
+Failed rows carry `reason`. A completed report with failures has `ok: true`
+and exits 1. CSV export returns `destination`. Batch export returns `files`.

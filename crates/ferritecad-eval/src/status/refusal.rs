@@ -12,6 +12,7 @@ pub(super) struct Presentation {
     objects: Vec<ObjectRecord>,
     labels: ObjectLabels,
     units: SketchUnits,
+    size: Option<String>,
 }
 
 impl RebuildRefusal {
@@ -30,6 +31,7 @@ impl RebuildRefusal {
                 objects,
                 labels,
                 units: document.meta().into(),
+                size: document.sizes().ok().flatten().map(|t| t.active),
             }),
         }
     }
@@ -39,6 +41,7 @@ impl RebuildRefusal {
             objects,
             labels,
             units,
+            size,
         } = self.presentation.as_ref()?;
         // Only direct edits had topology labels in the original JSON envelope.
         let labels = if diagnostic
@@ -56,15 +59,17 @@ impl RebuildRefusal {
         } else {
             labels.clone()
         };
-        Some(
-            Candidate {
-                objects,
-                labels,
-                units: *units,
-                window,
-            }
-            .message(&self.report),
-        )
+        let message = Candidate {
+            objects,
+            labels,
+            units: *units,
+            window,
+        }
+        .message(&self.report);
+        Some(match size {
+            Some(name) => format!("Size ‘{name}’: {message}"),
+            None => message,
+        })
     }
 
     pub fn window(error: &CadError, units: SketchUnits) -> String {

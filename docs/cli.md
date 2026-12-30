@@ -512,3 +512,41 @@ print("CLI_PLATE_OK 12 triangles; 60 x 40 x 10 mm; files:", root)
 The same result is checked with and without PlaneGCS because this sample has no sketch
 constraints. A stub build cannot complete the rebuild or export. Validation
 checks stored consistency. Rebuild separately to check geometry.
+
+## Part sizes
+
+Run `ferritecad sizes PART.fcad ACTION [--json]`. Edits create a new file.
+List and CSV export read stored data without a kernel.
+
+| Action | Result |
+| --- | --- |
+| `create M3 -o family.fcad` | Start with one row and a column for each parameter. |
+| `list` | Read the active name and CSV. JSON includes the stored table. |
+| `import sizes.csv [--active M4] -o family.fcad` | Replace the table. Keep the active name if present, otherwise use the first row. |
+| `csv -o sizes.csv [--semicolon]` | Write UTF-8 CSV with a header. Semicolon output uses decimal commas. |
+| `select M5 -o M5.fcad` | Rebuild one size as a single edit. |
+| `check` | Report each size, volume in mm³ and bounds in mm, or the failure. Exit 1 if any size failed. |
+| `export stl -o folder [--size M3 --size M4] [--cancel-file STOP]` | Write one file per selected row to an existing folder. Omit the selection for all rows. Formats are `stl`, `3mf`, `step` and `pdf`. |
+
+For a part with length parameters `bore` and `outside`, try this spreadsheet.
+
+```csv
+Size;bore;outside
+M3;3,2 mm;2 * bore
+M4;4,3 mm;
+M5;5,3 mm;10 mm
+```
+
+Columns after Size are parameter names or `enabled:UUID` for a history
+feature. Use `true` or `false` for the latter. An empty field uses the
+original input. A comma-separated file can quote a decimal comma.
+Double quotes inside quoted fields. Repeated names and invalid cells refuse
+the whole import. Use `check` for geometry before exporting.
+
+An ordinary parameter edit writes the active row if the parameter has a
+column. Other parameters are shared. Removing a column restores its original
+input. Use `set_sizes` with the `table` from `list --json` in an edit request
+to submit several changes together. The document owns the defaults.
+Export checks names such as `family-M3.stl` before writing. Creating the
+cancel file stops the batch at the next file boundary. Completed outputs stay
+in place. PDF uses the stored sheet or the default views.

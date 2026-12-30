@@ -33,6 +33,7 @@ const EXIT_REPORT_DELIVERY: u8 = 7;
 #[derive(Clone, Copy, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Operation {
+    Sizes,
     Rebuild,
     Measure,
     Inspect,
@@ -473,6 +474,8 @@ impl From<ferritecad_document::CurveEditReport> for CurveEdit {
 
 #[derive(Serialize)]
 pub struct Edited {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    edited_size: Option<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     closed_cuts: Vec<ferritecad_types::ObjectId>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -489,6 +492,7 @@ pub struct Edited {
 impl From<crate::edit::Completed> for Edited {
     fn from((edited, issues): crate::edit::Completed) -> Self {
         Self {
+            edited_size: issues.edited_size,
             closed_cuts: edited.closed_cuts.into_iter().collect(),
             remaining_parts: import::remaining(issues.remaining),
             step_diagnostics: issues.readings,

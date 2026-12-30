@@ -903,3 +903,108 @@ fn outline_preview_and_insert_on_an_empty_sketch() {
         1
     );
 }
+
+#[test]
+fn part_sizes_check_in_background_then_switch_next_to_the_part_name() {
+    use ferritecad_document::{Document, SizeTable};
+    use ferritecad_types::Dimension;
+    let Some(mut l) = Lesson::new() else {
+        return;
+    };
+    let path = l.files.path().join("Mount.fcad");
+    let mut doc = Document::create(&path).expect("document");
+    let plate = ferritecad_fixtures::result_sets::plate(&mut doc).expect("plate");
+    doc.write_changes(&[
+        EditChange::AddParameter {
+            object: ObjectId::new(),
+            name: "depth".into(),
+            dimension: Dimension::Length,
+            expression: "10 mm".into(),
+        },
+        EditChange::SetExpressionText {
+            object: plate.base,
+            slot: ExpressionSlot::ExtrudeDistance,
+            source: "depth".into(),
+        },
+    ])
+    .expect("driver");
+    let sizes = SizeTable::from_csv(
+        "Size,depth\nSlim,5 mm\nStandard,\nTall,18 mm\nTrial,-2 mm",
+        &doc.objects().expect("objects"),
+        None,
+    )
+    .expect("table");
+    doc.write_changes(&[EditChange::SetSizes(Box::new(sizes))])
+        .expect("sizes");
+    doc.close().expect("saved");
+    l.frame = WindowFrame::open(&path);
+    l.frame.window.input.resize(SIZE.0, SIZE.1);
+    l.frame.ctx.set_theme(egui::Theme::Light);
+    l.settle();
+    let w = &mut l.frame.window;
+    w.creates
+        .sketch
+        .parameters
+        .begin(w.scene.edit_source.as_ref().expect("source"));
+    l.settle();
+    l.click(l.rect("Check all"));
+    let start = Instant::now();
+    loop {
+        l.send(vec![]);
+        if l.visible().iter().any(|(t, _)| t.contains("Failed")) {
+            break;
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(30),
+            "check results: {:?}",
+            l.visible()
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    l.settle();
+    l.capture("part-sizes");
+    l.click(l.rect("Close"));
+    l.settle();
+    l.click(l.rect("Slim"));
+    l.settle();
+    for _ in 0..12 {
+        l.send(vec![]);
+    }
+    l.rect("⚠ Trial");
+    l.capture("part-sizes-list");
+    let at = l.rect("Tall").center();
+    l.send(vec![Event::PointerMoved(at)]);
+    l.send(vec![button(at, true)]);
+    let answer = l.compose(vec![button(at, false)], SIZE, None);
+    let request = answer.chosen.parameter.expect("size selection");
+    let source = l
+        .frame
+        .window
+        .scene
+        .edit_source
+        .as_ref()
+        .expect("old scene");
+    assert_eq!(source.sizes.as_ref().expect("table").active, "Slim");
+    let version = source.version;
+    l.frame.publish(version, vec![request.size_change()]);
+    l.settle();
+    l.rect("Tall");
+    let w = &mut l.frame.window;
+    let source = w.scene.edit_source.as_ref().expect("new scene");
+    assert_eq!(
+        source
+            .expression_slot(plate.base, ExpressionSlot::ExtrudeDistance)
+            .expect("depth")
+            .expression
+            .value(),
+        18.
+    );
+    w.creates.sketch.sheet.create(Default::default());
+    l.sheet_ready();
+    l.click(l.rect("Save sheet"));
+    l.sheet_ready();
+    l.click(l.rect("Auto"));
+    l.sheet_ready();
+    l.rect("18");
+    l.capture("part-sizes-sheet");
+}

@@ -29,6 +29,7 @@ mod recovery;
 mod render;
 mod revolve;
 mod shape;
+mod sizes;
 mod sketch;
 mod topology;
 
@@ -104,6 +105,8 @@ struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Command {
+    /// Manage part sizes and batch exports.
+    Sizes(sizes::Args),
     /// Insert a DXF or SVG outline in a sketch.
     ImportOutline(import_outline::Args),
     /// Create a box, cylinder, sphere, cone or torus with driving dimensions.
@@ -436,6 +439,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
         Command::ExportFbx(args) => export_fbx::export_fbx(args),
         Command::ExportStep(args) => export_step::run(args),
         Command::ExportDxf(args) => export_dxf::run(args),
+        Command::Sizes(args) => sizes::run(args),
         Command::Drawing(args) => drawing::run(args),
         Command::ExportDrawing(args) => export_drawing::run(args),
         Command::Measure(args) => measure::run(args),
