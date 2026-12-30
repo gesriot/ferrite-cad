@@ -7,11 +7,37 @@ use ferritecad_kernel::{BooleanKind, PatternLayout};
 use ferritecad_topology::generative::FeatureNaming;
 use ferritecad_types::{CanonicalHasher, ErrorKind, Vec3};
 
-/// A restored boolean has no unpublished tool. Keep its original sweep request
+pub(super) enum Reinforcement {
+    Rib(ObjectId, ferritecad_kernel::RibRequest),
+    Boss(ObjectId, ferritecad_kernel::BossRequest),
+}
+
+impl Reinforcement {
+    pub(super) fn previous(&self) -> ObjectId {
+        match self {
+            Self::Rib(previous, _) | Self::Boss(previous, _) => *previous,
+        }
+    }
+
+    pub(super) fn build(
+        &self,
+        kernel: &mut (impl GeometryKernel + ?Sized),
+        keep_tool: bool,
+        context: &OperationContext,
+    ) -> Result<ferritecad_kernel::ReinforcementResult> {
+        match self {
+            Self::Rib(_, request) => kernel.rib(request, keep_tool, context),
+            Self::Boss(_, request) => kernel.boss(request, keep_tool, context),
+        }
+    }
+}
+
+/// A restored feature has no unpublished tool. Keep its original request
 /// so only a pattern cache miss has to reconstruct it, against the original supports.
 pub(super) enum Tool {
     Pending(SweepRequest),
     Hole(ferritecad_kernel::HoleRequest),
+    Reinforcement(Reinforcement, Option<ShapeHandle>),
     Built(FeatureNaming),
 }
 
@@ -19,6 +45,7 @@ impl Tool {
     pub(super) fn shape(&self) -> Option<ShapeHandle> {
         match self {
             Self::Built(names) => names.shape(),
+            Self::Reinforcement(_, tool) => *tool,
             Self::Pending(_) | Self::Hole(_) => None,
         }
     }
@@ -194,6 +221,29 @@ pub(super) fn apply(
                         kernel,
                     )?);
                     continue;
+                }
+                Tool::Reinforcement(request, handle) => {
+                    let shape = match handle {
+                        Some(shape) => *shape,
+                        None => {
+                            let result = request.build(kernel, true, context)?;
+                            kernel.release(result.shape);
+                            let shape = result
+                                .tool
+                                .ok_or_else(|| CadError::kernel("missing reinforcement tool"))?;
+                            state.owned.push(shape);
+                            shape
+                        }
+                    };
+                    let support = &state.topology.features[&request.previous()];
+                    let inputs = match request {
+                        Reinforcement::Rib(..) => std::slice::from_ref(&support),
+                        Reinforcement::Boss(..) => &[],
+                    };
+                    rebuilt = state
+                        .topology
+                        .name_operation(source, shape, inputs, kernel)?;
+                    &rebuilt
                 }
                 Tool::Built(names) => names,
                 Tool::Pending(request) => {

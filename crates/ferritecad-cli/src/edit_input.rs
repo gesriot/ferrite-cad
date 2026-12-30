@@ -1337,6 +1337,7 @@ pub(super) enum Feature {
     Boss {
         sketch: ObjectId,
         diameter: Measure,
+        #[serde(default = "solid_bore")]
         bore: Measure,
         draft: Measure,
         fillet: Measure,
@@ -1797,6 +1798,13 @@ pub(super) enum Measure {
     Literal(Number),
     Scalar(f64),
 }
+fn solid_bore() -> Measure {
+    Measure::Literal(Number {
+        value: 0.,
+        unit: "mm".into(),
+    })
+}
+
 impl Measure {
     fn read(self, unit: Dimension) -> Result<Expression> {
         match self {

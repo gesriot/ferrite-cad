@@ -251,7 +251,7 @@ A build without the solver adds only the outline, as in the sketch window.
 | [Loft](loft.md#edit-requests) | Pass `profiles` in section order, optional `ruled` and `operation` in `add_body` or `add_feature`. Use `set_loft_profiles`, `set_loft_ruled` and `set_operation` to edit the saved feature. |
 | [Edge operations](fillets-and-chamfers.md#name-the-edges) | Fillet and Chamfer take named edges. `set_edges` replaces the list. A reference contains producer, kind, digest, selection and an optional diagnostic ID; without it the CLI assigns one. |
 | [Variable fillet](fillets-and-chamfers.md#variable-radius) | Supply both `start` and `end_radius` with a single exact edge. Use `set_fillet_variable` with `variable` holding this pair or `null` for constant radius. Edit the lengths with `fillet_radius` and `fillet_end_radius`. |
-| [Patterns and mirrors](patterns.md) | Repeat earlier sweep tools or the preceding Body result. Use `set_pattern_source`, `set_pattern_geometry` and the `pattern_count`, `pattern_spacing` and `pattern_angle` expression slots. |
+| [Patterns and mirrors](patterns.md) | Repeat earlier feature tools or the preceding Body result. Use `set_pattern_source`, `set_pattern_geometry` and the `pattern_count`, `pattern_spacing` and `pattern_angle` expression slots. |
 | [Holes](holes.md#edit-requests) | Cut a common profile at sketch points. Use `set_hole_extent`, `set_hole_head`, `set_hole_direction` and the six hole expression slots. |
 | [Delete faces](#delete-faces) | Remove a set of faces together and extend their neighbours. Replace the selection with `set_faces`. |
 | [Move faces](#move-faces) | Offset named planes or cylinders. Use `set_faces` and the `move_faces_distance` length slot. |

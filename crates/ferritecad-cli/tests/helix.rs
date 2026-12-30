@@ -156,7 +156,7 @@ fn feature_pattern_refuses_helix_but_body_pattern_keeps_it() -> Result<()> {
         })],
         "input",
         &format!(
-            "invalid input: pattern source {} must be an Extrude, Revolve or Hole",
+            "invalid input: pattern source {} must be an Extrude, Revolve, Hole, Rib or Boss",
             id(7)
         ),
     );

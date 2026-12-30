@@ -85,7 +85,7 @@ Use [edit](edit-transactions.md) with a `feature` containing `kind: "loft"`,
 
 The Body supplies `previous` for the last three operations. All valid
 result solids remain in the Body. A [pattern](patterns.md) can repeat
-the whole Body. Feature patterns accept only Extrude and Revolve tools.
+the whole Body. A Loft cannot serve as an individual [pattern source](patterns.md#sources).
 
 To edit a saved Loft, set `object` to its feature ID. Use
 `set_loft_profiles` with the complete ordered `profiles` array,

@@ -1825,7 +1825,8 @@ FcOcctStatus fc_occt_validate_solid_structure(FcOcctSession *session, uint64_t s
 
 FcOcctStatus fc_occt_rib(FcOcctSession *session, uint64_t target, const FcOcctPlane *plane,
     const FcOcctSegment *lines, size_t count, double negative, double positive,
-    double draft, FcOcctCancelFn cancel, void *context, uint64_t *out_shape, FcOcctError *error) noexcept {
+    double draft, FcOcctCancelFn cancel, void *context, uint64_t *out_shape,
+    uint64_t *out_tool, FcOcctError *error) noexcept {
   return guarded(error, [&]() -> FcOcctStatus {
     if (!session || !plane || !lines || !count || !out_shape || negative < 0 ||
         positive < 0 || !std::isfinite(negative + positive) || negative + positive <= 0 ||
@@ -1876,6 +1877,7 @@ FcOcctStatus fc_occt_rib(FcOcctSession *session, uint64_t target, const FcOcctPl
     // sloping or cylindrical wall limits the entire width.
     TopoDS_Shape web;
     std::vector<std::pair<size_t, TopoDS_Shape>> witnesses;
+    ShapeRecord tool;
     for (int sense : {-1, 1}) {
       if (cancelled(cancel, context)) return FC_OCCT_CANCELLED;
       const auto down = n.Crossed(along) * sense;
@@ -1968,6 +1970,24 @@ FcOcctStatus fc_occt_rib(FcOcctSession *session, uint64_t target, const FcOcctPl
         }
         web = it.Current();
         witnesses = std::move(local);
+        if (out_tool) {
+          naming_inventory(source);
+          tool.replace_shape(web);
+          naming_inventory(tool);
+          // The web inherits its contact faces from the walls that trimmed it.
+          naming_operation(tool, cut, target, source);
+          TopTools_IndexedMapOfShape exposed;
+          for (const auto &[i, face] : witnesses) {
+            exposed.Add(face);
+            if (i < count) naming_link(tool, 0, i, 3, 2, face);
+            else naming_link(tool, 0, i - count - 3, 6, 2, face);
+          }
+          for (size_t i = 0; i < tool.sub_shapes.size(); ++i) {
+            const auto &face = tool.sub_shapes[i];
+            if (face.ShapeType() == TopAbs_FACE && !exposed.Contains(face))
+              tool.rib_contacts.push_back(i);
+          }
+        }
       }
     }
     if (web.IsNull()) {
@@ -2001,19 +2021,36 @@ FcOcctStatus fc_occt_rib(FcOcctSession *session, uint64_t target, const FcOcctPl
     if (cancelled(cancel, context)) return FC_OCCT_CANCELLED;
     const uint64_t id = session->next_shape++;
     session->shapes.emplace(id, std::move(record));
+    if (out_tool) {
+      *out_tool = session->next_shape++;
+      session->shapes.emplace(*out_tool, std::move(tool));
+    }
     *out_shape = id;
     return FC_OCCT_OK;
   });
 }
 
+static bool supports_post(const TopTools_IndexedMapOfShape &solids, const gp_Pnt &base,
+                          const gp_Vec &axis, FcOcctCancelFn cancel, void *context) {
+  const double tol = Precision::Confusion();
+  for (int j = 1; j <= solids.Extent(); ++j) {
+    if (cancelled(cancel, context)) return false;
+    BRepClass3d_SolidClassifier classifier(solids(j), base, tol);
+    if (classifier.State() != TopAbs_ON) continue;
+    classifier.Perform(base.Translated(axis * (-10. * tol)), tol);
+    if (classifier.State() == TopAbs_IN) return true;
+  }
+  return false;
+}
+
 FcOcctStatus fc_occt_boss(FcOcctSession *session, uint64_t target, const FcOcctPlane *plane,
     const double (*points)[2], size_t count, int reversed, double diameter, double bore,
     double fillet, double draft, const double *limit, FcOcctCancelFn cancel, void *context,
-    uint64_t *out_shape, FcOcctError *error) noexcept {
+    uint64_t *out_shape, uint64_t *out_tool, FcOcctError *error) noexcept {
   return guarded(error, [&]() -> FcOcctStatus {
     const double pi = std::acos(-1.), tol = Precision::Confusion();
     if (!session || !plane || !points || count == 0 || count > 1000 || !limit || !out_shape ||
-        !std::isfinite(diameter + bore + fillet + draft) || bore <= 0 || diameter <= bore ||
+        !std::isfinite(diameter + bore + fillet + draft) || bore < 0 || diameter <= bore ||
         fillet < 0 || draft < 0 || draft >= pi / 2.) return FC_OCCT_INVALID_INPUT;
     const auto found = session->shapes.find(target);
     if (found == session->shapes.end()) return FC_OCCT_UNKNOWN_HANDLE;
@@ -2053,15 +2090,10 @@ FcOcctStatus fc_occt_boss(FcOcctSession *session, uint64_t target, const FcOcctP
       for (const auto &other : bases)
         if (base.Distance(other) <= 2. * foot + tol) return refuse("overlaps another post");
       bases.push_back(base);
-      bool supported = false;
-      for (int j = 1; j <= solids.Extent(); ++j) {
+      if (!supports_post(solids, base, axis, cancel, context)) {
         if (cancelled(cancel, context)) return FC_OCCT_CANCELLED;
-        BRepClass3d_SolidClassifier classifier(solids(j), base, tol);
-        if (classifier.State() != TopAbs_ON) continue;
-        classifier.Perform(base.Translated(axis * (-10. * tol)), tol);
-        if (classifier.State() == TopAbs_IN) { supported = true; break; }
+        return refuse("needs a supporting face under its centre – check the point and direction");
       }
-      if (!supported) return refuse("needs a supporting face under its centre – check the point and direction");
       const double height = gp_Vec(base, end).Dot(normal) / cosine;
       const double delta = radius * slope;
       const bool tilted = delta > tol;
@@ -2069,9 +2101,10 @@ FcOcctStatus fc_occt_boss(FcOcctSession *session, uint64_t target, const FcOcctP
       if (!std::isfinite(top) || height - delta <= root + tol)
         return refuse("has no room above the root – check the height or limit face");
       if (radius - top * taper <= inner + tol)
-        return refuse("would taper into its bore – reduce the draft or height");
+        return refuse(bore > 0 ? "would taper into its bore – reduce the draft or height"
+                               : "would taper to a point – reduce the draft or height");
 
-      // Revolve the closed annular meridian. Remember each actual wire
+      // Revolve the closed meridian. Remember each actual wire
       // edge, since MakeWire can replace vertices when joining neighbours.
       auto at = [&](double r, double h) { return base.Translated(u * r + axis * h); };
       BRepBuilderAPI_MakeWire wire;
@@ -2096,7 +2129,9 @@ FcOcctStatus fc_occt_boss(FcOcctSession *session, uint64_t target, const FcOcctP
       }
       line(1, join, outside);
       line(3, outside, inside);
-      line(4, inside, bottom);
+      // Closing on the axis sweeps no face.
+      if (bore > 0) line(4, inside, bottom);
+      else wire.Add(BRepBuilderAPI_MakeEdge(inside, bottom).Edge());
       const auto section = BRepBuilderAPI_MakeFace(wire.Wire(), true).Face();
       BRepPrimAPI_MakeRevol post(section, gp_Ax1(base, gp_Dir(axis)));
       post.Build(progress->Start());
@@ -2132,8 +2167,10 @@ FcOcctStatus fc_occt_boss(FcOcctSession *session, uint64_t target, const FcOcctP
       // The supporting face splits into a common top and one floor
       // per bore. Identify each floor by its inner contact circle only.
       // The common top must not acquire a dependency on the point set.
-      const auto innerCircle = sweep.Shape(TopExp::FirstVertex(edges.front().second, true));
-      witnesses.push_back({i, 0, innerCircle});
+      if (bore > 0) {
+        const auto innerCircle = sweep.Shape(TopExp::FirstVertex(edges.front().second, true));
+        witnesses.push_back({i, 0, innerCircle});
+      }
       for (const auto &[role, edge] : edges) {
         const auto face = sweep.Shape(edge);
         if (!tilted || retained.Contains(face)) witnesses.push_back({i, role, face});
@@ -2142,6 +2179,17 @@ FcOcctStatus fc_occt_boss(FcOcctSession *session, uint64_t target, const FcOcctP
             if (retained.Contains(piece)) witnesses.push_back({i, role, piece});
       }
       tools.Append(solid);
+    }
+    ShapeRecord tool;
+    if (out_tool) {
+      BRep_Builder builder;
+      TopoDS_Compound posts;
+      builder.MakeCompound(posts);
+      for (const auto &post : tools) builder.Add(posts, post);
+      tool.replace_shape(posts);
+      naming_inventory(tool);
+      for (const auto &w : witnesses) naming_link(tool, 0, w.point, 8 + w.section, 2, w.face);
+      for (const auto &base : bases) tool.boss_axes.emplace_back(base, gp_Dir(axis));
     }
     BRepAlgoAPI_BooleanOperation add;
     add.SetArguments(objects);
@@ -2178,16 +2226,20 @@ FcOcctStatus fc_occt_boss(FcOcctSession *session, uint64_t target, const FcOcctP
       }
     });
     if (cancelled(cancel, context)) return FC_OCCT_CANCELLED;
-    constexpr unsigned required = (1u << 1) | (1u << 3) | (1u << 4);
+    const unsigned required = (1u << 1) | (1u << 3) | (bore > 0 ? (1u << 4) : 0);
     for (size_t i = 0; i < count; ++i) {
       if ((roles[i] & required) != required) {
         write_error(error, "Boss point " + std::to_string(i + 1) +
-                    " lost its outer wall, rim or bore");
+                    (bore > 0 ? " lost its outer wall, rim or bore" : " lost its outer wall or rim"));
         return FC_OCCT_INVALID_INPUT;
       }
     }
     const uint64_t id = session->next_shape++;
     session->shapes.emplace(id, std::move(record));
+    if (out_tool) {
+      *out_tool = session->next_shape++;
+      session->shapes.emplace(*out_tool, std::move(tool));
+    }
     *out_shape = id;
     return FC_OCCT_OK;
   });
@@ -3026,6 +3078,9 @@ FcOcctStatus fc_occt_boolean(FcOcctSession *session, int32_t kind,
         write_error(out_error, "a pattern may place at most 1000 drill tools per source");
         return FC_OCCT_INVALID_INPUT;
       }
+      TopTools_IndexedMapOfShape supports;
+      if (!tool_found->second.boss_axes.empty())
+        TopExp::MapShapes(target_found->second.shape, TopAbs_SOLID, supports);
       copies.resize(total);
       for (size_t i = 0; i < total; ++i) {
         const size_t k = i / group + 1;
@@ -3054,12 +3109,23 @@ FcOcctStatus fc_occt_boolean(FcOcctSession *session, int32_t kind,
           point.SetTranslation(gp_Vec(d[0], d[1], d[2]));
           move.Multiply(point);
         }
+        for (const auto &axis : tool_found->second.boss_axes) {
+          const auto placed = axis.Transformed(move);
+          if (!supports_post(supports, placed.Location(), gp_Vec(placed.Direction()),
+                            cancel, cancel_context)) {
+            if (cancelled(cancel, cancel_context)) return FC_OCCT_CANCELLED;
+            write_error(out_error, "Boss instance " + std::to_string(k) +
+                        " needs a supporting face under each post");
+            return FC_OCCT_KERNEL;
+          }
+        }
         BRepBuilderAPI_Transform transform(tool_found->second.shape, move, true);
         auto &copy = copies[i];
         copy.replace_shape(transform.Shape());
         tools.Append(copy.shape);
         // Preserve source slots through the transform, including reversed mirror faces.
         for (const auto &sub : tool_found->second.sub_shapes) {
+          if (cancelled(cancel, cancel_context)) return FC_OCCT_CANCELLED;
           const auto &mapped = transform.ModifiedShape(sub);
           if (mapped.IsNull() || mapped.ShapeType() != sub.ShapeType() ||
               copy.sub_shape_ids.Contains(mapped)) {
@@ -3136,14 +3202,27 @@ FcOcctStatus fc_occt_boolean(FcOcctSession *session, int32_t kind,
         for (size_t i = 0; i < tool_count; ++i)
           naming_operation(record, algorithm, tool_ids[i], session->shapes.at(tool_ids[i]));
       }
-      for (size_t i = 0; i < copies.size(); ++i)
+      for (size_t i = 0; i < copies.size(); ++i) {
+        if (cancelled(cancel, cancel_context)) return;
         naming_operation(record, algorithm, tool, copies[i], i + 1);
+      }
     });
+    if (cancelled(cancel, cancel_context)) return FC_OCCT_CANCELLED;
     if (pattern) {
       std::set<size_t> absent;
       for (size_t i = 1; i <= copies.size(); ++i) absent.insert(i);
+      const auto &contacts = tool_found->second.rib_contacts;
       for (size_t i = 0; i < record.naming_history.size(); i += 6) {
+        if (i % (6 * 1024) == 0 && cancelled(cancel, cancel_context)) return FC_OCCT_CANCELLED;
         const auto *row = &record.naming_history[i];
+        // Every wall-contact face must disappear into the fuse. A kept face
+        // or even a trimmed remnant means the web is exposed at that wall.
+        if ((row[2] >> 8) && row[3] <= 1 &&
+            std::binary_search(contacts.begin(), contacts.end(), row[1])) {
+          write_error(out_error, "Rib instance " + std::to_string(row[2] >> 8) +
+                      " does not reach the supporting walls across its thickness");
+          return FC_OCCT_KERNEL;
+        }
         // A tool pointing away can imprint just its entry disk on the stock.
         // Even then roundoff can make the volume difference slightly positive.
         if (pattern->centres && row[1] == pattern->entry_face) continue;

@@ -36,10 +36,10 @@ impl Boss {
         }
         if !(self.diameter.value().is_finite()
             && self.diameter.value() > self.bore.value()
-            && self.bore.value() > 0.)
+            && self.bore.value() >= 0.)
         {
             return Err(CadError::input(
-                "the bore must be positive and smaller than the outside diameter",
+                "the bore must be nonnegative and smaller than the outside diameter",
             ));
         }
         if !self.fillet.value().is_finite() || self.fillet.value() < 0. {

@@ -384,6 +384,7 @@ unsafe extern "C" {
         cancel: Option<CancelFn>,
         context: *mut c_void,
         shape: *mut u64,
+        tool: *mut u64,
         error: *mut RawError,
     ) -> i32;
     fn fc_occt_boss(
@@ -401,6 +402,7 @@ unsafe extern "C" {
         cancel: Option<CancelFn>,
         cancel_context: *mut c_void,
         out: *mut u64,
+        tool: *mut u64,
         error: *mut RawError,
     ) -> i32;
     fn fc_occt_split(
@@ -1266,8 +1268,10 @@ impl Session {
         plane: &Plane,
         lines: &[Segment],
         request: &ferritecad_kernel::RibRequest,
+        keep_tool: bool,
         cancel: &CancelToken,
-    ) -> Result<u64> {
+    ) -> Result<(u64, Option<u64>)> {
+        let mut tool = 0;
         let mut shape = 0;
         let mut error = RawError::empty();
         // SAFETY: all arrays and the cancellation token outlive the synchronous call.
@@ -1284,19 +1288,26 @@ impl Session {
                 Some(cancel_trampoline),
                 cancel as *const CancelToken as *mut c_void,
                 &mut shape,
+                if keep_tool {
+                    &mut tool
+                } else {
+                    std::ptr::null_mut()
+                },
                 &mut error,
             )
         };
         interpret(status, &error, "building a rib")?;
-        Ok(shape)
+        Ok((shape, keep_tool.then_some(tool)))
     }
     pub(crate) fn boss(
         &mut self,
         target: u64,
         plane: &Plane,
         request: &ferritecad_kernel::BossRequest,
+        keep_tool: bool,
         cancel: &CancelToken,
-    ) -> Result<u64> {
+    ) -> Result<(u64, Option<u64>)> {
+        let mut tool = 0;
         let points = request
             .centres
             .iter()
@@ -1325,11 +1336,16 @@ impl Session {
                 Some(cancel_trampoline),
                 cancel as *const CancelToken as *mut c_void,
                 &mut shape,
+                if keep_tool {
+                    &mut tool
+                } else {
+                    std::ptr::null_mut()
+                },
                 &mut error,
             )
         };
         interpret(status, &error, "building bosses")?;
-        Ok(shape)
+        Ok((shape, keep_tool.then_some(tool)))
     }
 
     pub(crate) fn split(

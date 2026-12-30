@@ -179,7 +179,7 @@ with tempfile.TemporaryDirectory() as directory:
     print("HOLE_OK counterbore, cold result and wall identity")
 ```
 
-## Add hollow bosses at sketch points
+## Add bosses at sketch points
 
 Sketch the centres on the supporting face. Mark layout points as
 construction to exclude them. Select the sketch in Model, then choose
@@ -187,6 +187,9 @@ construction to exclude them. Select the sketch in Model, then choose
 and bore diameters and choose **Height** or **Up to face**. For the latter,
 pick a planar face on the selected limit body. Its plane trims each rim,
 including on an incline. **Reversed** builds along the opposite normal.
+
+Set **Bore diameter** to zero for a solid post. In an `add_feature`
+request, omit `bore` or supply a zero length for the same result.
 
 The outside diameter is measured at the sketch before rounding. Draft
 narrows the outside towards the rim. Root radius rounds the junction with

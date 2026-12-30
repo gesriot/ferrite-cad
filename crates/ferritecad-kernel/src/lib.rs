@@ -104,7 +104,15 @@ impl BossSection {
     }
 }
 
-/// One set of annular posts. Axes start in the solved sketch plane.
+/// The joined body and, when requested for patterning, its separate additive tool.
+/// Both handles belong to the caller.
+#[derive(Debug)]
+pub struct ReinforcementResult {
+    pub shape: ShapeHandle,
+    pub tool: Option<ShapeHandle>,
+}
+
+/// One set of solid or hollow posts. Axes start in the solved sketch plane.
 #[derive(Debug, Clone)]
 pub struct BossRequest {
     pub target: ShapeHandle,

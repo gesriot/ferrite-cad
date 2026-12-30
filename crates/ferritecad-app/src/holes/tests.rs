@@ -171,10 +171,24 @@ fn native_sketch_requires_a_main_point_and_a_solid() -> Result<()> {
     let mut ui = Ui::new(&mut w);
     for sketch in [id(4), id(6)] {
         select(&mut w, sketch);
-        assert_eq!(
-            ui.press(&mut w, "Hole…", false).tool_refusal.as_deref(),
-            Some("Select a sketch with a non-construction point.")
+        assert_eq!(ui.press(&mut w, "Hole…", false).tool_refusal, None);
+        // An unsuitable preselection starts the chooser. Picking it there
+        // must explain the failure and leave the dimension form closed.
+        let editor = &mut w.creates.sketch;
+        editor
+            .target
+            .as_mut()
+            .expect("choose a sketch")
+            .drawing(Some(sketch));
+        let labels = text(&ui.settle(&mut w));
+        assert!(
+            labels
+                .iter()
+                .any(|s| s == "Select a sketch with a non-construction point."),
+            "{labels:?}"
         );
+        assert!(w.creates.sketch.target.is_some() && !w.creates.sketch.holes.active());
+        ui.press(&mut w, "Cancel", true);
         assert!(!w.creates.sketch.active());
     }
     Ok(())

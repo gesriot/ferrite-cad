@@ -181,9 +181,10 @@ pub trait GeometryKernel {
     fn rib(
         &mut self,
         request: &crate::RibRequest,
+        keep_tool: bool,
         context: &OperationContext,
-    ) -> Result<OperationResult> {
-        let _ = (request, context);
+    ) -> Result<crate::ReinforcementResult> {
+        let _ = (request, keep_tool, context);
         Err(ferritecad_types::CadError::unsupported(
             "this kernel does not build ribs",
         ))
@@ -192,11 +193,12 @@ pub trait GeometryKernel {
     fn boss(
         &mut self,
         request: &crate::BossRequest,
+        keep_tool: bool,
         context: &OperationContext,
-    ) -> Result<OperationResult> {
-        let _ = (request, context);
+    ) -> Result<crate::ReinforcementResult> {
+        let _ = (request, keep_tool, context);
         Err(ferritecad_types::CadError::unsupported(
-            "this kernel does not build bosss",
+            "this kernel does not build bosses",
         ))
     }
 

@@ -485,7 +485,7 @@ fn source_kinds_order_duplicates_body_and_datum_are_checked_before_publication()
         (
             vec![id(5)],
             format!(
-                "pattern source {} must be an Extrude, Revolve or Hole",
+                "pattern source {} must be an Extrude, Revolve, Hole, Rib or Boss",
                 id(5)
             ),
         ),

@@ -1237,13 +1237,28 @@ fn run<K: GeometryKernel + ?Sized>(
                     state.imports.push(*id);
                 }
 
-                ObjectPayload::Rib(feature) => {
-                    let (request, key) = rib::resolve(*id, feature, state, &scoped)?;
+                ObjectPayload::Rib(_) | ObjectPayload::Boss(_) => {
+                    let (request, key) = match &object.payload {
+                        ObjectPayload::Rib(r) => {
+                            let (request, key) = rib::resolve(*id, r, state, &scoped)?;
+                            (pattern::Reinforcement::Rib(r.previous, request), key)
+                        }
+                        ObjectPayload::Boss(b) => {
+                            let (request, key) = boss::resolve(*id, b, state, &scoped, kernel)?;
+                            (pattern::Reinforcement::Boss(b.previous, request), key)
+                        }
+                        _ => unreachable!(),
+                    };
+                    let keep = repeated.contains(id);
+                    let mut tool = None;
                     if !source.feature(kernel, &scoped, key, *id, state, events)? {
-                        let shape = kernel.rib(&request, &scoped)?.shape;
+                        let result = request.build(kernel, keep, &scoped)?;
+                        let shape = result.shape;
+                        tool = result.tool;
                         state.owned.push(shape);
+                        state.owned.extend(tool);
                         context.check_cancelled()?;
-                        let previous = &state.topology.features[&feature.previous];
+                        let previous = &state.topology.features[&request.previous()];
                         let names =
                             state
                                 .topology
@@ -1254,24 +1269,15 @@ fn run<K: GeometryKernel + ?Sized>(
                             store(kernel, cache, key, *id, state, events);
                         }
                     }
-                    state.keys.insert(*id, key);
-                }
-                ObjectPayload::Boss(feature) => {
-                    let (request, key) = boss::resolve(*id, feature, state, &scoped, kernel)?;
-                    if !source.feature(kernel, &scoped, key, *id, state, events)? {
-                        let shape = kernel.boss(&request, &scoped)?.shape;
-                        state.owned.push(shape);
-                        context.check_cancelled()?;
-                        let previous = &state.topology.features[&feature.previous];
-                        let names =
-                            state
-                                .topology
-                                .name_operation(*id, shape, &[previous], kernel)?;
-                        state.topology.insert_feature(*id, names)?;
-                        state.shapes.insert(*id, shape);
-                        if let Source::Sidecar(cache) = &mut source {
-                            store(kernel, cache, key, *id, state, events);
-                        }
+                    if keep {
+                        tools.insert(
+                            *id,
+                            (
+                                key,
+                                ferritecad_kernel::BooleanKind::Fuse,
+                                pattern::Tool::Reinforcement(request, tool),
+                            ),
+                        );
                     }
                     state.keys.insert(*id, key);
                 }
