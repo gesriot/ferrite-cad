@@ -158,7 +158,7 @@ enum Start<'a> {
     Split(ObjectId),
     Repeat(ObjectId, ModelEdit),
     Table,
-    Choose(Tool),
+    Choose(Tool, Option<String>),
 }
 
 impl<'frame, 'a> Context<'frame, 'a> {
@@ -617,8 +617,8 @@ impl Press<'_> {
             ),
             Start::Cut(body) => editor.cuts.begin(path, source, body),
             Start::Repeat(body, edit) => editor.patterns.begin(path, source, body, edit),
-            Start::Choose(tool) => {
-                editor.target = Some(Target::new(tool));
+            Start::Choose(tool, problem) => {
+                editor.target = Some(Target::new(tool, problem));
                 true
             }
             Start::Table => editor.parameters.begin(source),

@@ -14,8 +14,25 @@ Mesh a private copy once per definition, shared by every placement
 and view. At full size and larger, use a linear deflection of 0.002 mm
 and an angular deflection of 0.05 rad. For reductions multiply the first
 by the reduction factor (up to 100) and the second by its square root
-(up to 0.25 rad). Previous display settings and tessellations cannot
-affect the sheet. Curves are chords. This export is for illustrations and
+(up to 0.25 rad).
+
+For a definition containing a closed spline section swept along a
+nonplanar path, use 0.02 mm and 0.18 rad at full size. Multiply the
+first by the inverse sheet scale clamped to 0.1–10 and the second by
+the square root of that factor, clamped to 0.05–0.25 rad. A closed
+spline parameter and a nonplanar control row in the other direction
+identify the tube, including after trimming. Planar paths keep the
+ordinary settings.
+
+A coil needs samples both along and around the wire. The dense mesh
+costs time twice, first during triangulation and then while testing
+visibility in each view. Allow about a tenth of the narrowest stroke
+(0.18 mm) for chords at full size. Mesh independent faces of these
+definitions in parallel. Keep the four projections in order so they
+share the mesh without concurrent updates. Chord endpoints and dash
+phase can shift slightly.
+
+Previous display settings and tessellations cannot affect the sheet. Curves are chords. This export is for illustrations and
 scaled printing, not for recovering exact cutting paths.
 
 The kernel returns visible and hidden intervals in model millimetres,

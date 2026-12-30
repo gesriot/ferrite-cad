@@ -153,8 +153,7 @@ fn files(a: Activity<'_>) -> [Action; 11] {
             denied: match a.dxf_sources.len() {
                 _ if !a.can_export => Some(export),
                 0 => Some("Select a planar face or draw a sketch first."),
-                1 => None,
-                _ => Some("Choose the sketch or face in File → Export DXF."),
+                _ => None,
             },
             apply: |c| c.export_dxf = Some(0),
         },
@@ -175,17 +174,46 @@ const DXF: &str = "Export DXF…";
 /// One outline is exported at once. Several are listed by name.
 fn dxf_menu(ui: &mut Ui, a: Activity<'_>, chosen: &mut Chosen) {
     ui.menu_button("Export DXF", |ui| {
-        egui::ScrollArea::vertical()
-            .max_height(280.)
-            .show(ui, |ui| {
-                for (i, name) in a.dxf_sources.iter().enumerate() {
-                    if ui.button(*name).clicked() {
-                        chosen.window.export_dxf = Some(i);
-                        ui.close();
-                    }
-                }
-            });
+        if let Some(i) = dxf_choices(ui, a) {
+            chosen.window.export_dxf = Some(i);
+            ui.close();
+        }
     });
+}
+
+fn dxf_choices(ui: &mut Ui, a: Activity<'_>) -> Option<usize> {
+    egui::ScrollArea::vertical()
+        .max_height(280.)
+        .show(ui, |ui| {
+            let mut selected = None;
+            for (i, name) in a.dxf_sources.iter().enumerate() {
+                if ui.button(*name).clicked() {
+                    selected = Some(i);
+                }
+            }
+            selected
+        })
+        .inner
+}
+
+fn choose_dxf(ctx: &egui::Context, a: Activity<'_>, chosen: &mut Chosen) {
+    if let Some(index) = keys::choices(
+        ctx,
+        egui::Id::new(DXF),
+        "Choose a DXF outline",
+        a.can_export && !a.dxf_sources.is_empty(),
+        |ui| dxf_choices(ui, a),
+    ) {
+        chosen.window.export_dxf = Some(index);
+    }
+}
+
+fn searched_file(ctx: &egui::Context, action: Action, a: Activity<'_>, chosen: &mut Chosen) {
+    if action.command.name == DXF && a.dxf_sources.len() > 1 {
+        keys::choose(ctx, egui::Id::new(DXF));
+    } else {
+        (action.apply)(&mut chosen.window);
+    }
 }
 
 fn documents(ui: &mut Ui, strip: TabStrip<'_>) -> TabChoice {
@@ -585,6 +613,7 @@ pub(crate) fn top<'a>(
     {
         keys::dismiss(ui.ctx());
     }
+    choose_dxf(ui.ctx(), a, chosen);
     let editing = view.sections.sketch.viewport.active();
     if keys::open(ui.ctx()) && !keys::searching(ui.ctx()) {
         let binding = |c: Command| (c.key, c.name);
@@ -653,7 +682,7 @@ pub(crate) fn top<'a>(
                 .map(|c| (Target::View(c), c, view_reason(c, a).map(str::to_owned)));
             match keys::search(ui, model.chain(file).chain(view).chain(inspect)) {
                 Some(Target::Model(tool)) => requested = context.launch(ui, tool),
-                Some(Target::File(action)) => (action.apply)(&mut chosen.window),
+                Some(Target::File(action)) => searched_file(ui.ctx(), action, a, chosen),
                 Some(Target::Inspect(icon)) => inspection = Some(icon),
                 Some(Target::View(command)) => apply_view(command, chosen),
                 None => {}
@@ -792,8 +821,11 @@ mod tests {
             dxf_sources: &["Selected face", "Profile"],
             ..Default::default()
         };
-        let denied = files(a).into_iter().find(|f| f.command.name == DXF);
-        assert!(denied.is_some_and(|f| f.denied.is_some()));
+        let action = files(a)
+            .into_iter()
+            .find(|f| f.command.name == DXF)
+            .expect("DXF");
+        assert!(action.denied.is_none());
         let mut chosen = Chosen::default();
         let mut frame = |events| {
             let mut out = ctx.run_ui(
@@ -812,6 +844,46 @@ mod tests {
             frame(clicks(at));
         }
         assert_eq!(chosen.window.export_dxf, Some(1));
+    }
+
+    #[test]
+    fn search_for_dxf_waits_for_the_named_outline() {
+        let ctx = Context::default();
+        let a = Activity {
+            can_export: true,
+            dxf_sources: &["Face", "Profile"],
+            ..Default::default()
+        };
+        let frame = |events| {
+            let mut chosen = Chosen::default();
+            let mut out = ctx.run_ui(
+                RawInput {
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    choose_dxf(ui.ctx(), a, &mut chosen);
+                    if let Some(action) = keys::search(
+                        ui,
+                        files(a)
+                            .into_iter()
+                            .map(|f| (f, f.command, f.denied.map(str::to_owned))),
+                    ) {
+                        searched_file(ui.ctx(), action, a, &mut chosen);
+                    }
+                },
+            );
+            out.textures_delta.clear();
+            (out, chosen.window.export_dxf)
+        };
+        keys::send(&ctx, 's');
+        frame(vec![]);
+        frame(vec![Event::Text("dxf".into())]);
+        assert_eq!(frame(vec![key(Key::Enter)]).1, None);
+        frame(vec![]);
+        let at = rect(&frame(vec![]).0, "Profile", true).center();
+        assert_eq!(frame(clicks(at)).1, Some(1));
+        assert!(!keys::open(&ctx));
     }
 
     fn key(key: Key) -> Event {

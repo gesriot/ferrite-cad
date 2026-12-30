@@ -430,8 +430,12 @@ impl Picker {
                 .push([pair[0], pair[1]]);
         }
         if let Some(groups) = &mut self.suggestions {
-            for group in details::groups(mesh) {
+            for group in details::groups(mesh)
+                .into_iter()
+                .filter(|g| g.faces.len() > 1)
+            {
                 let names: Option<Vec<_>> = group
+                    .faces
                     .into_iter()
                     .map(|i| {
                         let id = snapshot.face_of(definition, i)?;

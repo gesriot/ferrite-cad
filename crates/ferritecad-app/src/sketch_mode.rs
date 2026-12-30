@@ -632,6 +632,9 @@ impl Editor {
                 {
                     draft.add_rule(rule, button);
                 }
+                if strip::reference(ui, draft, action == Some(Action::Reference)) {
+                    self.value_field = None;
+                }
                 constraint_panel::controls(ui, draft, &mut self.value_field);
                 false
             };
