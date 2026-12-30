@@ -173,7 +173,7 @@ impl Ui {
         let sketch = w.creates.sketch.viewport.active();
         let has_text = text(&output).iter().any(|s| s == label);
         let at = if (!has_text && (sketch || label.ends_with('…')))
-            || (sketch && last && matches!(label, "Undo" | "Redo" | "Construction"))
+            || (sketch && (matches!(label, "Undo" | "Redo") || (last && label == "Construction")))
         {
             self.command_rect(label)
         } else {

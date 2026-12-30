@@ -453,7 +453,14 @@ pub(crate) mod tests {
     pub(crate) fn press_with(ctx: &egui::Context, e: &mut Editor, label: &str) {
         frame(ctx, e, vec![]);
         let out = frame(ctx, e, vec![]);
-        click(ctx, e, text_at(&out, label));
+        let at = if e.viewport.active() && !painted(&out, label) {
+            ctx.data(|d| d.get_temp::<egui::Rect>(egui::Id::new(("top button", label))))
+                .expect("sketch command")
+                .center()
+        } else {
+            text_at(&out, label)
+        };
+        click(ctx, e, at);
     }
 
     /// The visible sketch geometry and the depth of its draft Undo and Redo.
