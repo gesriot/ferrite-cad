@@ -243,6 +243,15 @@ parts stay in the scene. The command lists them with reasons and exits 4.
 Use [edit](step-bodies.md) to add a STEP file to an existing model or
 convert selected occurrences later.
 
+### Export 3MF
+
+`ferritecad export-3mf SOURCE -o OUTPUT [--solid BODY]... [--linear-deflection MM] [--angular-deflection RAD] [--force] [--json]`
+
+Write all solids to one [3MF file](import-export.md#export-3mf).
+Repeat `--solid` to select a subset by unique name, native UUID or STEP
+definition key. If several STEP files use the same key, choose the
+`source-uuid/key` shown in the error. Use `--force` to replace an existing file.
+
 ### Export STL
 
 `ferritecad export-stl SOURCE -o OUTPUT [--solid BODY]... [--separate | --combined] [--linear-deflection MM] [--angular-deflection RAD] [--force] [--json]`

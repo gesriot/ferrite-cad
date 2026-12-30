@@ -57,7 +57,7 @@ impl Action {
     }
 }
 
-fn files(a: Activity<'_>) -> [Action; 11] {
+fn files(a: Activity<'_>) -> [Action; 12] {
     use Icon::*;
     let busy = "Finish the current operation or dialog first.";
     let export = "Open a document and finish the current operation before exporting.";
@@ -138,6 +138,15 @@ fn files(a: Activity<'_>) -> [Action; 11] {
             a.can_export,
             export,
             |c| c.export = true,
+        ),
+        action(
+            "Export 3MF…",
+            Stl,
+            "Prepare selected solids and STEP components for printing.",
+            "",
+            a.can_export,
+            export,
+            |c| c.stl = panel::StlChoice::BeginThreeMf,
         ),
         action(
             "Export STL…",

@@ -44,6 +44,8 @@ pub enum Operation {
     CreateCircleExtrude,
     CreateAnnularExtrude,
     ExportStl,
+    #[serde(rename = "export-3mf")]
+    Export3mf,
     ExportFbx,
     ExportStep,
     ExportDxf,

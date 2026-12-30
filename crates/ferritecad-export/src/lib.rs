@@ -8,7 +8,7 @@
 //! read a document, opened a kernel session or drew a picture; that is the
 //! point of both.
 //!
-//! Only binary STL so far, and deliberately written here rather than asked of
+//! Binary STL and 3MF are deliberately written here rather than asked of
 //! Open CASCADE. A kernel's own writer is a black box that may change what it
 //! emits between releases, and the one property this needs above all is that
 //! the same mesh always produces the same bytes.
@@ -29,6 +29,8 @@
 
 mod fbx;
 mod scene;
+mod three_mf;
+pub use three_mf::{ThreeMf, three_mf};
 
 pub use fbx::{FbxWriteReport, write_fbx_ascii_7400};
 pub use scene::{
