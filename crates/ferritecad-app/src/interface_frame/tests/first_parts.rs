@@ -785,3 +785,66 @@ fn fewer_clicks_section_and_single_body_readout_leave_selection_empty() {
         assert!(w.tabs.model_navigation(w.sessions.tab()).selected.is_none());
     }
 }
+
+#[test]
+fn outline_preview_and_insert_on_an_empty_sketch() {
+    let Some(mut l) = Lesson::new() else { return };
+    l.settle();
+    for step in ["Click **New**", "Click **Create document**"] {
+        l.step("shaft", step);
+        l.settle();
+    }
+    let w = &mut l.frame.window;
+    assert!(w.creates.sketch.viewport.begin_base(
+        w.scene.document.as_ref().expect("document"),
+        w.scene.edit_source.as_ref().expect("source"),
+        sketch_mode::BasePlane::Xy
+    ));
+    l.settle();
+    let button = l.rect("Import outline…");
+    l.click(button);
+    let editor = &mut l.frame.window.creates.sketch.viewport;
+    assert!(editor.take_outline_picker());
+    let file = l.files.path().join("seal.svg");
+    fs::write(
+        &file,
+        r#"<svg width="60mm" height="34mm" viewBox="0 0 60 34">
+        <rect width="60" height="34" rx="6"/><path d="M17 17C17 4 43 4 43 17S17 30 17 17Z"/>
+        <circle cx="7" cy="7" r="2"/><circle cx="7" cy="27" r="2"/>
+        <circle cx="53" cy="7" r="2"/><circle cx="53" cy="27" r="2"/></svg>"#,
+    )
+    .expect("outline");
+    assert!(editor.read_outline(file));
+    let now = Instant::now();
+    while !l.visible().iter().any(|(s, _)| *s == "Insert") {
+        l.send(vec![]);
+        assert!(now.elapsed() < Duration::from_secs(10));
+    }
+    l.settle();
+    l.capture("outline-preview");
+    l.settle();
+    l.pick([0., 0., 0.]);
+    let now = Instant::now();
+    while l.frame.window.creates.sketch.viewport.importing_outline() {
+        l.send(vec![]);
+        assert!(now.elapsed() < Duration::from_secs(10));
+    }
+    l.settle();
+    l.rect("Import outline…");
+    l.capture("outline-inserted");
+    l.settle();
+    l.step("shaft", "Choose **Finish**");
+    l.settle();
+    assert!(!l.frame.window.creates.sketch.viewport.active());
+    assert_eq!(
+        l.frame
+            .window
+            .scene
+            .edit_source
+            .as_ref()
+            .expect("model")
+            .built_sketches
+            .len(),
+        1
+    );
+}

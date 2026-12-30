@@ -22,6 +22,24 @@ Snap to the axes or their intersection. With the solver, placing the first point
 at the origin fixes it there. The first typed size fits the drawing if it would
 extend off screen. Navigating the view cancels this automatic fit.
 
+## Insert an outline
+
+In a sketch, choose **Import outline…** or drop a DXF or SVG file into the
+window. Dropping onto an idle document starts an XY sketch. The preview
+shows the file's paths and reports skipped items. **Cancel** or Escape
+discards it, including a read still in progress.
+
+Choose **Lower left** or **Center** to set the anchor. Enter a width or
+height in millimetres to scale both axes together. The dimensions refer
+to the drawing before rotation. Move the pointer and click to insert,
+or enter X and Y and choose **Insert**. To rotate about a fixed anchor,
+set its coordinates, check **Rotate with mouse** and click in the desired
+direction. A numeric rotation is counterclockwise in degrees.
+
+One Undo removes the entire insertion. Check the reported gaps or
+intersections before finishing the sketch. [Supported geometry and
+limits](decisions/0059-sketch-outline-import.md) also apply to dropped files.
+
 ## Type while drawing
 
 Pick the starting point and point in the intended direction. Type a line

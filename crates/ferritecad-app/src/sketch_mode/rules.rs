@@ -30,6 +30,7 @@ impl Selection {
 pub(crate) fn handles(curve: &SketchCurve) -> Vec<(P, Point2)> {
     let at = |s, p| (P::new(curve.id, s), p);
     match curve.geometry {
+        G::Bezier { poles } => vec![at(S::Start, poles[0]), at(S::End, poles[3])],
         G::Spline { ref points, .. } => points
             .iter()
             .map(|p| at(S::SplinePoint(p.id), p.at))
