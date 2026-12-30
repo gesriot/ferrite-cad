@@ -288,7 +288,7 @@ fn widget_frame(
     w: &mut Window,
     ctx: &egui::Context,
     events: Vec<egui::Event>,
-) -> (egui::FullOutput, Option<ModelAction>) {
+) -> (egui::FullOutput, Option<ModelAction>, egui::Rect) {
     // The window's own layout (§31B), not a layout of the test's.
     let laid = super::super::workspace::frame(
         w,
@@ -298,7 +298,7 @@ fn widget_frame(
         events,
         super::super::workspace::QUIET,
     );
-    (laid.out, laid.answers.chosen.model)
+    (laid.out, laid.answers.chosen.model, laid.answers.central)
 }
 fn text_rect(out: &egui::FullOutput, label: &str) -> egui::Rect {
     out.shapes
@@ -356,7 +356,12 @@ fn double_click(w: &mut Window, id: ObjectId, edit: ModelEdit) -> ModelAction {
     for _ in 0..3 {
         widget_frame(w, &ctx, vec![]);
     }
-    let out = widget_frame(w, &ctx, vec![]).0;
+    let (mut out, _, central) = widget_frame(w, &ctx, vec![]);
+    // A feature can have the same name as a command above the model tree.
+    out.shapes.retain(|shape| {
+        matches!(&shape.shape, egui::Shape::Text(t)
+        if t.pos.y >= central.top() && t.pos.x < central.left())
+    });
     let row = source(w)
         .model_tree
         .rows

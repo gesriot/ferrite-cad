@@ -17,71 +17,57 @@ use ferritecad_types::ObjectId;
 use ferritecad_ui::{ModelEdit, ModelKey, ModelNavigation};
 use ferritecad_viewport::RenderSnapshot;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Tool {
-    NewSketch,
-    Plane,
-    Sketch,
-    Loft,
-    Sweep,
-    Extrude,
-    Revolve,
-    Helix,
-    Hole,
-    Fillet,
-    Chamfer,
-    Shell,
-    Draft,
-    Cut,
-    Combine,
-    Move,
-    Copy,
-    Split,
-    Pattern,
-    Mirror,
-    Parameters,
+use crate::ribbon::{self, Command, Group, Icon, Tile};
+
+// One entry per command. Resolution stays exhaustive over the same variants.
+macro_rules! tools {
+    ($($group:literal => [$($tool:ident($name:expr, $icon:ident, $help:literal, $key:literal)),+ $(,)?]),+ $(,)?) => {
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        enum Tool { $($($tool,)+)+ }
+        use Tool::*;
+        const GROUPS: &[Group<Tool>] = &[$(Group($group, &[$($tool,)+]),)+];
+        impl Tool {
+            fn command(self) -> Command {
+                match self { $($($tool => Command::new($name, Icon::$icon, $help, $key),)+)+ }
+            }
+            #[cfg(test)]
+            fn label(self) -> &'static str { self.command().name }
+        }
+    };
 }
 
-use Tool::*;
-
-const PROFILES: &[Tool] = &[Loft, Sweep, Helix];
-const BODIES: &[Tool] = &[Combine, Move, Copy, Split];
-const GROUPS: &[&[Tool]] = &[
-    &[NewSketch, Sketch, Plane],
-    &[Extrude, Revolve],
-    PROFILES,
-    &[Hole, Fillet, Chamfer, Shell, Draft, Cut],
-    BODIES,
-    &[Pattern, Mirror],
-    &[Parameters],
-];
-
-impl Tool {
-    fn label(self) -> &'static str {
-        match self {
-            NewSketch => ModelEdit::NewSketch.label(),
-            Plane => "Plane…",
-            Sketch => ModelEdit::Sketch.label(),
-            Extrude => ModelEdit::Extrude.label(),
-            Revolve => ModelEdit::Revolve.label(),
-            Sweep => ModelEdit::Sweep.label(),
-            Loft => ModelEdit::Loft.label(),
-            Helix => ModelEdit::Helix.label(),
-            Hole => "Hole…",
-            Fillet => "Fillet…",
-            Chamfer => "Chamfer…",
-            Shell => ModelEdit::Shell.label(),
-            Draft => ModelEdit::Draft.label(),
-            Cut => "Cut…",
-            Combine => "Combine…",
-            Move => "Move…",
-            Copy => "Copy…",
-            Split => "Split…",
-            Pattern => ModelEdit::Pattern.label(),
-            Mirror => ModelEdit::Mirror.label(),
-            Parameters => "Parameters…",
-        }
-    }
+tools! {
+    "Sketches" => [
+        NewSketch(ModelEdit::NewSketch.label(), Sketch, "Start a sketch on a plane or a selected planar face.", ""),
+        Sketch(ModelEdit::Sketch.label(), Edit, "Edit the geometry and dimensions of a sketch.", ""),
+        Plane("Plane…", Plane, "Create a reference plane for a sketch or feature.", ""),
+    ],
+    "Create" => [
+        Extrude(ModelEdit::Extrude.label(), Extrude, "Extend a profile in a straight line.", ""),
+        Revolve(ModelEdit::Revolve.label(), Revolve, "Turn a profile around an axis.", ""),
+        Hole("Hole…", Hole, "Make holes at sketch points.", ""),
+        Sweep(ModelEdit::Sweep.label(), Sweep, "Carry a section along a path.", ""),
+        Loft(ModelEdit::Loft.label(), Loft, "Join a series of profiles into a solid.", ""),
+        Helix(ModelEdit::Helix.label(), Helix, "Sweep a section along a helix.", ""),
+    ],
+    "Modify" => [
+        Fillet("Fillet…", Fillet, "Round edges on a body.", ""),
+        Chamfer("Chamfer…", Chamfer, "Bevel edges on a body.", ""),
+        Shell(ModelEdit::Shell.label(), Shell, "Hollow a body and set its wall thickness.", ""),
+        Draft(ModelEdit::Draft.label(), Draft, "Tilt faces by a draft angle.", ""),
+        Cut("Cut…", Cut, "Remove material with a circular cut.", ""),
+    ],
+    "Repeat" => [
+        Pattern(ModelEdit::Pattern.label(), Pattern, "Repeat a feature or body in a pattern.", ""),
+        Mirror(ModelEdit::Mirror.label(), Mirror, "Reflect a feature or body across a plane.", ""),
+    ],
+    "Bodies" => [
+        Combine("Combine…", Combine, "Join, subtract or intersect bodies.", ""),
+        Move("Move…", Move, "Translate or rotate a body.", ""),
+        Copy("Copy…", Copy, "Place a copy of a body or feature.", ""),
+        Split("Split…", Split, "Divide a body with a plane.", ""),
+    ],
+    "Data" => [Parameters("Parameters…", Parameters, "View and edit named parameters.", "")],
 }
 
 /// The owner comes from the displayed definition, even for an older producer.
@@ -352,32 +338,8 @@ impl<'frame, 'a> Context<'frame, 'a> {
 
     pub(crate) fn bar(&self, ui: &mut egui::Ui) -> Option<Press<'a>> {
         let mut pressed = None;
-        ferritecad_ui::modelling_bar(ui, |ui| {
-            for (i, group) in GROUPS.iter().enumerate() {
-                if *group == PROFILES || *group == BODIES {
-                    let (label, hint) = if *group == PROFILES {
-                        ("Profiles", "Loft, Sweep or Helix")
-                    } else {
-                        ("Bodies", "Combine, Move, Copy or Split")
-                    };
-                    let menu = ui.menu_button(label, |ui| {
-                        self.buttons(ui, group, &mut pressed);
-                        if pressed.is_some() {
-                            ui.close();
-                        }
-                    });
-                    #[cfg(test)]
-                    ui.ctx().data_mut(|d| {
-                        d.insert_temp(egui::Id::new(("top button", label)), menu.response.rect)
-                    });
-                    menu.response.on_hover_text(hint);
-                    continue;
-                }
-                if i != 0 {
-                    ui.separator();
-                }
-                self.buttons(ui, group, &mut pressed);
-            }
+        ribbon::strip(ui, GROUPS, Tool::command, |ui, tool, tile| {
+            self.button(ui, tool, tile, &mut pressed);
         });
         pressed
     }
@@ -389,53 +351,57 @@ impl<'frame, 'a> Context<'frame, 'a> {
             _ => return None,
         };
         let mut pressed = None;
-        self.buttons(ui, tools, &mut pressed);
+        for &tool in tools {
+            self.button(ui, tool, Tile::Menu, &mut pressed);
+        }
         ui.separator();
         pressed
     }
 
-    fn buttons(&self, ui: &mut egui::Ui, tools: &[Tool], pressed: &mut Option<Press<'a>>) {
-        for &tool in tools {
-            let answer = self.resolve(tool);
-            let button = ui.add_enabled(
-                answer.is_ok(),
-                egui::Button::new(tool.label()).wrap_mode(egui::TextWrapMode::Extend),
-            );
-            #[cfg(test)]
-            ui.ctx().data_mut(|d| {
-                d.insert_temp(egui::Id::new(("top button", tool.label())), button.rect)
-            });
-            if answer.is_err()
-                && button.contains_pointer()
-                && matches!(tool, Extrude | Revolve | Sweep | Loft | Helix)
-                && let Some(source) = self.scene.edit_source
-                && let Ok(id) = self.sketch(source)
-            {
-                crate::references::problem(ui, id);
-            }
-            let refused = answer.is_err()
-                && ui.is_enabled()
-                && button.contains_pointer()
-                && ui.input(|input| input.pointer.primary_clicked());
-            if refused && let Err(reason) = &answer {
-                button.show_tooltip_text(reason);
-            }
-            if button.clicked() || refused {
-                *pressed = Some(Press(answer));
-            } else {
-                match answer {
-                    Err(reason) => {
-                        button.on_disabled_hover_text(reason);
-                    }
-                    Ok(Start::Fillet(id, _) | Start::Chamfer(id, _) | Start::Cut(id)) => {
-                        button.on_hover_ui(|ui| {
-                            if let Some(source) = self.scene.edit_source {
-                                ui.label(format!("Body {}", source.object_name(id)));
-                            }
-                        });
-                    }
-                    _ => {}
-                }
+    fn button(&self, ui: &mut egui::Ui, tool: Tool, tile: Tile, pressed: &mut Option<Press<'a>>) {
+        let answer = self.resolve(tool);
+        let body = match &answer {
+            Ok(
+                Start::Fillet(id, _)
+                | Start::Chamfer(id, _)
+                | Start::Cut(id)
+                | Start::Faces(id, ..)
+                | Start::Place(id, _)
+                | Start::Combine(Some(id))
+                | Start::Split(id)
+                | Start::Repeat(id, _),
+            ) => Some(*id),
+            _ => None,
+        };
+        let detail = body
+            .zip(self.scene.edit_source)
+            .map(|(id, source)| format!("Body {}", source.object_name(id)));
+        let button = tool.command().button(
+            ui,
+            tile,
+            answer.as_ref().err().map(String::as_str),
+            false,
+            detail.as_deref(),
+        );
+        if answer.is_err()
+            && button.contains_pointer()
+            && matches!(tool, Extrude | Revolve | Sweep | Loft | Helix)
+            && let Some(source) = self.scene.edit_source
+            && let Ok(id) = self.sketch(source)
+        {
+            crate::references::problem(ui, id);
+        }
+        let refused = answer.is_err()
+            && ui.is_enabled()
+            && button.contains_pointer()
+            && ui.input(|input| input.pointer.primary_clicked());
+        if refused && let Err(reason) = &answer {
+            button.show_tooltip_text(reason);
+        }
+        if button.clicked() || refused {
+            *pressed = Some(Press(answer));
+            if matches!(tile, Tile::Menu) && button.clicked() {
+                ui.close_kind(egui::UiKind::Menu);
             }
         }
     }

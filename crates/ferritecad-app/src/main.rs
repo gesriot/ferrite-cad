@@ -57,6 +57,7 @@ mod placement;
 mod planes;
 mod quantity;
 mod references;
+mod ribbon;
 mod sketch_conflicts;
 mod split;
 mod start_page;
@@ -5468,6 +5469,7 @@ impl App {
 
     fn start(&mut self, event_loop: &ActiveEventLoop) -> Result<Live> {
         let egui = egui::Context::default();
+        egui.global_style_mut(|s| s.interaction.tooltip_delay = 0.22);
         let (window, normal_bounds) = window_size::create(event_loop, &egui, PRODUCT_NAME)
             .map_err(|error| {
                 ferritecad_types::CadError::rendering_because("creating the window", error)

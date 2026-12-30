@@ -30,7 +30,6 @@ fn begin(w: &mut Window, ui: &mut Ui, link: Option<CopySource>) {
     let nav = w.tabs.model_navigation(w.sessions.tab());
     nav.picture = false;
     nav.selected = Some(row);
-    ui.press(w, "Bodies", false);
     ui.press(w, if link.is_some() { "Copy…" } else { "Move…" }, false);
     assert_eq!(form(w).link, link);
 }

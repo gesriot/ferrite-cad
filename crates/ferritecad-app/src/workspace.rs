@@ -6,8 +6,7 @@
 //! frame and that the tests run with real widgets, so that "where the picture
 //! is" is not a number two layouts could disagree about.
 //!
-//! * **Top**: the file and view actions, wrapping into two rows and scrolling
-//!   beyond that, a horizontal strip of modelling commands, then the tabs.
+//! * **Top**: file actions and documents, then the active command tab.
 //! * **Left**: the Model tree, scrolling.
 //! * **Right**: Actions and Details, scrolling: the questions that need an
 //!   answer and what the last operations said, recovery and checkpoints, the
@@ -38,18 +37,6 @@ use ferritecad_ui::{
 use ferritecad_viewport::PixelRect;
 
 use crate::{Sections, commands, in_tab_scope};
-
-/// The most room the action buttons and the tabs may take at the top, each, in
-/// points: two rows. The buttons wrap into them at ordinary widths so that all
-/// of them can be seen, and a window narrower than that scrolls them instead
-/// of growing the strip over the picture.
-const TOOLBAR_MAX_HEIGHT: f32 = 56.0;
-const TABS_MAX_HEIGHT: f32 = 66.0;
-
-/// The tab strip is at least one row tall even with no tab in it, so that the
-/// first document opening - which gives the window its first tab - does not take
-/// a row from the viewport after the model has been framed for it.
-const TABS_ROW_HEIGHT: f32 = 32.0;
 
 /// How tall the strip of status lines is, in points: three lines. Always this
 /// tall, whether there is one short sentence or a page of them, because a strip
@@ -264,23 +251,7 @@ pub(crate) fn compose_view(
         .resizable(false)
         .show(ui, |ui| {
             ui.add_enabled_ui(!modal, |ui| {
-                egui::ScrollArea::vertical()
-                    .id_salt("ferritecad toolbar rows")
-                    .max_height(TOOLBAR_MAX_HEIGHT)
-                    .auto_shrink([false, true])
-                    .show(ui, |ui| {
-                        ui.horizontal_top(|ui| {
-                            // Keep the file and view actions within two rows at 988 points.
-                            ui.spacing_mut().item_spacing.x = 5.;
-                            crate::start_page::file_menu(
-                                ui,
-                                view.sections.recent,
-                                activity.can_open,
-                                &mut answers.chosen,
-                            );
-                            answers.chosen.window = ferritecad_ui::toolbar_actions(ui, activity);
-                        });
-                    });
+                pressed = crate::ribbon::top(ui, view, &mut answers.chosen, section.is_some());
                 let tab = view.sections.model.as_ref().map(|(tab, _)| *tab);
                 crate::section::controls(
                     ui,
@@ -291,21 +262,6 @@ pub(crate) fn compose_view(
                     answers.chosen.window.section,
                     view.sections.model.as_ref().and_then(|(_, n)| n.step_plane),
                 );
-                pressed = commands::bar::Context::new(
-                    &view.scene,
-                    view.sections.model.as_ref().map(|(_, nav)| &**nav),
-                    view.sections.model_available,
-                )
-                .bar(ui);
-                let tabs = view.sections.tabs;
-                egui::ScrollArea::vertical()
-                    .id_salt("ferritecad tab rows")
-                    .max_height(TABS_MAX_HEIGHT)
-                    .auto_shrink([false, true])
-                    .show(ui, |ui| {
-                        ui.set_min_height(TABS_ROW_HEIGHT);
-                        answers.chosen.tab = ferritecad_ui::tab_strip(ui, tabs);
-                    });
             });
         });
 

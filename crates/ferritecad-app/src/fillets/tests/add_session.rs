@@ -231,7 +231,7 @@ fn add_fillet_dirty_discovery_refusals_keep_draft_status_dismissal_and_full_plat
     let current = s.export_path().expect("current");
     let reading = crate::sketch_facts::read(&current).expect("reading");
     let choice = &reading.fillet_bodies[0];
-    let label = "Fillet…".to_owned();
+    let label = "Fillet".to_owned();
     // Opens on a dirty document only when the window says the session is idle;
     // the form is on the accepted snapshot, not the user's file.
     for (session_idle, opens) in [(false, false), (true, true)] {
