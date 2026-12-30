@@ -140,3 +140,53 @@ fn raw_changes_and_removals_cannot_leave_dangling_size_inputs() -> Result<()> {
     assert_eq!(doc.content_version()?, before);
     Ok(())
 }
+
+#[test]
+fn spreadsheet_line_endings_and_decimal_separators_preserve_rows() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut doc = Document::create(dir.path().join("sheet.fcad"))?;
+    doc.write_changes(&[add(ObjectId::new(), "depth", "5 mm")])?;
+    for text in [
+        "\u{feff}Size,depth\r\nSmall,1.5\r\nLarge,2.5\r\n,\r\n",
+        "\u{feff}Size;depth\r\nSmall;1,5\r\nLarge;2,5\r\n;\r\n\r\n",
+        "Size,depth\nSmall,1.5\nLarge,2.5\n\n",
+        "Size;depth\nSmall;1,5\nLarge;2,5\n;\n;\n",
+        "Size,depth\rSmall,\"1,5\"\rLarge,\"2,5\"\r\r",
+    ] {
+        let t = SizeTable::from_csv(text, &doc.objects()?, None)?;
+        assert_eq!(t.rows.len(), 2);
+        assert_eq!(t.rows[0].cells, ["1.5"]);
+        assert_eq!(t.rows[1].cells, ["2.5"]);
+    }
+    for text in ["Size,depth\nA,1\n\nB,2", "Size,depth\nA,1\n,9"] {
+        let e = csv(&doc, text).expect_err("only trailing blank records may be skipped");
+        assert!(e.to_string().contains("row 3, column 1"));
+    }
+    Ok(())
+}
+
+#[test]
+fn remove_sizes_preserves_active_expression_and_forgets_the_defaults() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let file = dir.path().join("plate.fcad");
+    let mut doc = Document::create(&file)?;
+    let id = ObjectId::new();
+    doc.write_changes(&[add(id, "depth", "5 mm")])?;
+    doc.write_changes(&[csv(&doc, "Size,depth\nSmall,\nLarge,3 * 4 mm")?])?;
+    let t = doc.sizes()?.expect("sizes");
+    doc.write_changes(&[t.selected("Large")?])?;
+    let active = doc.objects()?;
+    doc.write_changes(&[E::RemoveSizes { object: t.id }])?;
+    doc.close()?;
+    let mut doc = Document::open(&file)?;
+    assert_eq!(value(&doc, id)?, 12.);
+    assert_eq!(doc.objects()?, active);
+    assert_eq!(doc.sizes()?, None);
+    assert!(
+        doc.write_changes(&[E::RemoveSizes { object: t.id }])
+            .is_err()
+    );
+    doc.write_changes(&[csv(&doc, "Size,depth\nNext,")?])?;
+    assert_eq!(doc.sizes()?.expect("new sizes").base(0), Some("3 * 4 mm"));
+    Ok(())
+}

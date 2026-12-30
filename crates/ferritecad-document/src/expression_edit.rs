@@ -185,6 +185,10 @@ impl std::fmt::Display for ExpressionSlot {
 #[derive(Debug, Clone, PartialEq)]
 pub enum EditChange {
     SetSizes(Box<crate::SizeTable>),
+    /// Forget the table, retaining the inputs already materialised by its active row.
+    RemoveSizes {
+        object: ObjectId,
+    },
     SetDrawing(Box<crate::DrawingSheet>),
     SetRib {
         object: ObjectId,
@@ -931,6 +935,7 @@ impl EditChange {
         match self {
             Self::SetExpression { expression, .. } => Some(expression),
             Self::SetSizes(_)
+            | Self::RemoveSizes { .. }
             | Self::SetDrawing(_)
             | Self::AddParameter { .. }
             | Self::SetParameter { .. }
@@ -1011,6 +1016,7 @@ impl EditChange {
     pub fn object(&self) -> ObjectId {
         match self {
             Self::SetSizes(table) => table.id,
+            Self::RemoveSizes { object } => *object,
             Self::SetDrawing(sheet) => sheet.id,
             Self::AddParameter { object, .. }
             | Self::SetParameter { object, .. }
@@ -1453,6 +1459,7 @@ impl EditChange {
                 return Ok(());
             }
             Self::SetSizes(_)
+            | Self::RemoveSizes { .. }
             | Self::SetDrawing(_)
             | Self::AddParameter { .. }
             | Self::SetParameter { .. }
@@ -1608,6 +1615,7 @@ impl EditChange {
                 sketch.constraints.remove(index);
             }
             Self::SetSizes(_)
+            | Self::RemoveSizes { .. }
             | Self::SetDrawing(_)
             | Self::AddParameter { .. }
             | Self::SetParameter { .. }
@@ -2018,6 +2026,7 @@ impl Document {
                 };
                 match change {
                     EditChange::SetSizes(table) => candidate.set_sizes((**table).clone())?,
+                    EditChange::RemoveSizes { object } => candidate.remove_sizes(*object)?,
                     EditChange::SetDrawing(sheet) => writer.set_drawing(sheet)?,
                     EditChange::AddParameter {
                         name,

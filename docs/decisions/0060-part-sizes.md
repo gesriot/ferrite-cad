@@ -14,7 +14,8 @@ or feature enabled state when adding the column. Each named row holds
 ordered input strings. Empty means the original input, even after moving
 through a row with an override. Dropping a column restores the original.
 One row is active. Its effective inputs are materialised in the ordinary
-objects so every consumer sees one model. Refuse an inconsistent reading.
+objects so every consumer sees one model. Removing the whole table drops
+only the extension and keeps these inputs. Refuse an inconsistent reading.
 
 A table change participates in the existing edit transaction. Use
 [parameter expressions](0009-expressions-and-parameters.md) and
@@ -32,6 +33,7 @@ and projected bounds before releasing the shapes. Draw the active name
 beside the title without rewriting the sheet or its dimension supports.
 
 [CSV and batch commands](../cli.md#part-sizes) use parameter names and
-explicit enabled columns. Preflight all sanitised output names, including
-case collisions, then use the ordinary atomic file publishers. Stop on
-cancellation or failure and retain earlier complete files.
+unique tree names for enabled columns, with object identifiers as a fallback.
+Preflight all sanitised output names, including case collisions, then use the
+ordinary atomic file publishers. Report failed rows independently. Stop on
+cancellation and retain earlier complete files.

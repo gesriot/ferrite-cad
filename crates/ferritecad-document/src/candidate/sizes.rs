@@ -6,6 +6,13 @@ use crate::{
     formula::Formula,
 };
 
+impl Document {
+    /// Check a spreadsheet against the current part without writing a transaction.
+    pub fn validate_sizes(&self, table: &SizeTable) -> Result<()> {
+        Candidate::read(self)?.set_sizes(table.clone())
+    }
+}
+
 impl Candidate {
     /// Ordinary edits and materialisation of a row share these two setters.
     pub(crate) fn set_parameter(&mut self, id: ObjectId, text: &str) -> Result<()> {
@@ -43,6 +50,16 @@ impl Candidate {
                     .map_err(|_| CadError::input("Use true or false for Enabled."))?,
             )
         }
+    }
+
+    pub(crate) fn remove_sizes(&mut self, id: ObjectId) -> Result<()> {
+        if self.sizes.as_ref().is_none_or(|t| t.id != id) {
+            return Err(CadError::input("This size table is no longer present."));
+        }
+        // The ordinary objects already hold every active expression and suppression.
+        self.sizes = None;
+        self.sizes_dirty = true;
+        Ok(())
     }
 
     pub(crate) fn set_sizes(&mut self, mut table: SizeTable) -> Result<()> {
@@ -198,6 +215,8 @@ impl Candidate {
             if self.sizes_dirty {
                 writer.set_sizes(t)?;
             }
+        } else if self.sizes_dirty {
+            writer.remove_sizes()?;
         }
         Ok(())
     }

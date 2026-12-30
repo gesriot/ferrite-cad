@@ -7,7 +7,7 @@ use ferritecad_kernel::{OperationContext, ProgressSink};
 use ferritecad_occt::OcctKernel;
 use ferritecad_types::{CadError, Result};
 use serde_json::{Value, json};
-use std::{io::Read, path::PathBuf, process::ExitCode};
+use std::{path::PathBuf, process::ExitCode};
 
 #[derive(Debug, clap::Args)]
 pub struct Args {
@@ -43,6 +43,11 @@ enum Action {
         output: PathBuf,
         #[arg(long)]
         semicolon: bool,
+    },
+    /// Keep the active inputs in a new document without a size table.
+    Remove {
+        #[arg(short, long)]
+        output: PathBuf,
     },
     /// Activate a size in a new document.
     Select {
@@ -98,6 +103,7 @@ fn execute(args: Args) -> Result<(Value, String, u8)> {
     let mut ctx = OperationContext::default();
     let destination = match &args.action {
         Action::Select { output, .. }
+        | Action::Remove { output }
         | Action::Create { output, .. }
         | Action::Import { output, .. }
         | Action::Csv { output, .. }
@@ -134,19 +140,18 @@ fn execute(args: Args) -> Result<(Value, String, u8)> {
             output,
             active,
         } => {
-            let mut text = String::new();
-            std::fs::File::open(csv)?
-                .take(16 * 1024 * 1024 + 1)
-                .read_to_string(&mut text)?;
-            if text.len() > 16 * 1024 * 1024 {
-                return Err(CadError::input("CSV exceeds 16 MiB."));
-            }
-            let mut t = SizeTable::from_csv(&text, &doc.objects()?, doc.sizes()?.as_ref())?;
+            let mut t = sizes::read_csv(&doc, &csv)?;
             if let Some(name) = active {
                 t.active = name;
             }
             (EditChange::SetSizes(Box::new(t)), output)
         }
+        Action::Remove { output } => (
+            EditChange::RemoveSizes {
+                object: table()?.id,
+            },
+            output,
+        ),
         Action::Select { name, output } => (table()?.selected(&name)?, output),
         Action::Csv { output, semicolon } => {
             sizes::export_csv(&source, &output, semicolon, &ctx)?;
@@ -203,13 +208,30 @@ fn execute(args: Args) -> Result<(Value, String, u8)> {
                     }
                 }));
             }
-            let paths = sizes::export(&source, &output, &size, format, OcctKernel::new, &ctx)?;
-            let text = paths
+            let report = sizes::export(&source, &output, &size, format, OcctKernel::new, &ctx)?;
+            let mut lines: Vec<_> = report
+                .files
                 .iter()
                 .map(|p| p.display().to_string())
-                .collect::<Vec<_>>()
-                .join("\n");
-            return Ok((json!({"files":paths}), text, 0));
+                .collect();
+            let mut failures = vec![];
+            for (name, reason) in report.failures {
+                lines.push(format!("{name}  {reason}"));
+                failures.push(json!({"name":name,"reason":reason}));
+            }
+            let code = if failures.is_empty() {
+                0
+            } else {
+                crate::EXIT_INVALID
+            };
+            return Ok((
+                json!({"files":report.files,"failures":failures}),
+                lines.join(
+                    "
+",
+                ),
+                code,
+            ));
         }
     };
     let expected = DocumentVersion {
@@ -227,11 +249,10 @@ fn execute(args: Args) -> Result<(Value, String, u8)> {
     let saved = Document::open_read_only(&output)?.sizes()?;
     Ok((
         json!({"table":saved,"destination":output,"content_version":edited.version.content}),
-        format!(
-            "Saved {} with active size {}",
-            output.display(),
-            saved.map(|s| s.active).unwrap_or_default()
-        ),
+        match saved {
+            Some(t) => format!("Saved {} with active size {}", output.display(), t.active),
+            None => format!("Saved {} without a size table", output.display()),
+        },
         0,
     ))
 }
