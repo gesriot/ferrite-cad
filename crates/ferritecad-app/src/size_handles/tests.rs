@@ -74,7 +74,7 @@ fn inclined(path: &Path, length: Unit) -> Result<()> {
 fn paint(w: &mut Window, ui: &Ui, snapshot: &RenderSnapshot) -> Option<(usize, [f32; 3])> {
     let visible = Visibility::new(snapshot);
     let mut shift = None;
-    let _ = ui.ctx.run_ui(Default::default(), |root| {
+    let mut output = ui.ctx.run_ui(Default::default(), |root| {
         crate::interface_frame::prepare(&w.scene, snapshot, |scene| {
             shift = w.creates.sketch.paint_sizes(
                 root.ctx(),
@@ -89,6 +89,7 @@ fn paint(w: &mut Window, ui: &Ui, snapshot: &RenderSnapshot) -> Option<(usize, [
             );
         });
     });
+    output.textures_delta.clear();
     shift
 }
 
@@ -140,8 +141,7 @@ fn arrow(w: &Window, slot: usize) -> Arrow {
         .expect("visible size handle")
 }
 
-#[test]
-fn native_inclined_dimensions_preview_cancel_and_release_in_both_units() -> Result<()> {
+fn inclined_dimension(command: &str, count: usize, reverse: Option<&str>) -> Result<()> {
     if !crate::feature_parity::native() {
         return Ok(());
     }
@@ -149,159 +149,149 @@ fn native_inclined_dimensions_preview_cancel_and_release_in_both_units() -> Resu
         let dir = tempfile::tempdir().expect("fixture");
         let path = dir.path().join("inclined.fcad");
         inclined(&path, unit)?;
-        for (command, count, reverse) in [
-            ("Move", 3, None),
-            ("Extrude", 1, Some("Reversed")),
-            ("Hole", 2, Some("Reversed")),
-            ("Boss", 2, Some("Reversed")),
-            ("Rib", 1, Some("Negative")),
-            ("Shell", 1, Some("Outward")),
-            ("Offset", 1, None),
-            ("Fillet", 1, None),
-            ("Chamfer", 1, None),
-        ] {
-            eprintln!("{command} in {unit}");
-            let mut w = open(&path, Drawn::Native);
-            let picture = w.picture(&path)?;
-            let snapshot = &picture.snapshot;
-            let source = w.scene.edit_source.as_ref().expect("source");
-            let editor = &mut w.creates.sketch;
-            editor.set_model_apply(true);
-            match command {
-                "Move" => assert!(editor.placement.begin(&path, source, id(2), None)),
-                "Extrude" => enter(&mut w, id(3), ModelEdit::EditExtrude),
-                "Hole" => assert!(editor.holes.begin(&path, source, id(6))),
-                "Boss" => assert!(editor.boss.begin(&path, source, id(6))),
-                "Rib" => assert!(editor.rib.begin(&path, source, id(7))),
-                "Shell" | "Offset" => {
-                    let face = snapshot.face_of(0, 0).expect("face");
-                    let picked = Kind::Face.reference(&picture.faces.of(face, snapshot)[0]);
-                    let action = if command == "Shell" {
-                        ModelEdit::Shell
-                    } else {
-                        ModelEdit::MoveFaces
-                    };
-                    assert!(editor.shells.begin_selected(
-                        &path,
-                        source,
-                        id(2),
-                        Some(picked),
-                        action
-                    ));
-                    editor.shells.picker().expect("picker").index_faces(
-                        snapshot,
-                        0,
-                        &picture.faces,
-                    );
-                }
-                _ => {
-                    let edge = snapshot.edge_of(0, 0).expect("edge");
-                    let picked = Kind::Edge.reference(&picture.edges.of(edge, snapshot)[0]);
-                    if command == "Fillet" {
-                        editor.fillets.set_add(true);
-                        assert!(
-                            editor
-                                .fillets
-                                .begin_selected(&path, source, id(2), Some(picked))
-                        );
-                    } else {
-                        editor.chamfers.set_add(true);
-                        assert!(
-                            editor
-                                .chamfers
-                                .begin_selected(&path, source, id(2), Some(picked))
-                        );
-                    }
-                    editor
-                        .picker()
-                        .expect("picker")
-                        .index_edges(snapshot, 0, &picture.edges);
-                }
-            }
-            let mut ui = Ui::new(&mut w);
-            if command == "Hole" {
-                ui.press(&mut w, "Blind", false);
-            }
-            ui.settle(&mut w);
-            w.input.resize(1000, 800);
-            w.input.frame(snapshot.bounds().expect("body"))?;
-            let camera = *w.input.camera();
-            for slot in 0..count {
-                let initial = ui.preview.clone();
-                if command == "Move" {
-                    let ready = Arc::new(initial.clone().expect("Move preview"));
-                    w.creates
-                        .sketch
-                        .bind_handles(Some(&picture.catalogue), &Feedback::Ready(ready));
-                }
-                paint(&mut w, &ui, snapshot);
-                let a = arrow(&w, slot);
-                let f = w.creates.sketch.field(slot).expect("field");
-                assert_eq!(f.unit, unit);
-                let old = f.text.clone();
-                let start = f.number().expect("numeric");
-                move_by(&mut w, a, 4.);
-                ui.settle(&mut w);
-                let number = w
-                    .creates
-                    .sketch
-                    .field(slot)
-                    .expect("live")
-                    .number()
-                    .expect("number");
-                assert!((number - start - 4.).abs() < 1.5, "{start} to {number}");
-                if command == "Move" {
-                    let (_, delta) = paint(&mut w, &ui, snapshot).expect("translation");
-                    assert!((f64::from(delta[slot]) + start - number).abs() < 1e-5);
+        eprintln!("{command} in {unit}");
+        let mut w = open(&path, Drawn::Native);
+        let picture = w.picture(&path)?;
+        let snapshot = &picture.snapshot;
+        let source = w.scene.edit_source.as_ref().expect("source");
+        let editor = &mut w.creates.sketch;
+        editor.set_model_apply(true);
+        match command {
+            "Move" => assert!(editor.placement.begin(&path, source, id(2), None)),
+            "Extrude" => enter(&mut w, id(3), ModelEdit::EditExtrude),
+            "Hole" => assert!(editor.holes.begin(&path, source, id(6))),
+            "Boss" => assert!(editor.boss.begin(&path, source, id(6))),
+            "Rib" => assert!(editor.rib.begin(&path, source, id(7))),
+            "Shell" | "Offset" => {
+                let face = snapshot.face_of(0, 0).expect("face");
+                let picked = Kind::Face.reference(&picture.faces.of(face, snapshot)[0]);
+                let action = if command == "Shell" {
+                    ModelEdit::Shell
                 } else {
+                    ModelEdit::MoveFaces
+                };
+                assert!(
+                    editor
+                        .shells
+                        .begin_selected(&path, source, id(2), Some(picked), action)
+                );
+                editor
+                    .shells
+                    .picker()
+                    .expect("picker")
+                    .index_faces(snapshot, 0, &picture.faces);
+            }
+            _ => {
+                let edge = snapshot.edge_of(0, 0).expect("edge");
+                let picked = Kind::Edge.reference(&picture.edges.of(edge, snapshot)[0]);
+                if command == "Fillet" {
+                    editor.fillets.set_add(true);
                     assert!(
-                        ui.preview.is_some() && ui.preview != initial,
-                        "missing changed preview"
+                        editor
+                            .fillets
+                            .begin_selected(&path, source, id(2), Some(picked))
+                    );
+                } else {
+                    editor.chamfers.set_add(true);
+                    assert!(
+                        editor
+                            .chamfers
+                            .begin_selected(&path, source, id(2), Some(picked))
                     );
                 }
-                ui.key(&mut w, egui::Key::Escape);
-                ui.settle(&mut w);
-                assert!(!w.creates.sketch.gesturing());
-                assert_eq!(w.creates.sketch.field(slot).expect("still open").text, &old);
-                if let Some(button) = reverse.filter(|_| slot + 1 == count) {
-                    ui.press(&mut w, button, false);
-                    ui.settle(&mut w);
-                    paint(&mut w, &ui, snapshot);
-                    assert!(arrow(&w, slot).per_mm.dot(a.per_mm) < 0.);
-                }
-                if command == "Fillet" {
-                    move_by(&mut w, a, 100.);
-                    assert!(crate::sessions::preview::tests::compute(&mut w, &mut ui).is_none());
-                    ui.key(&mut w, egui::Key::Escape);
-                    assert_eq!(w.creates.sketch.field(slot).expect("still open").text, &old);
-                }
-                paint(&mut w, &ui, snapshot);
-                let a = arrow(&w, slot);
-                move_by(&mut w, a, 3.);
-                ui.settle(&mut w);
-                assert!(w.creates.sketch.pointer(
-                    &mut w.input,
-                    &mouse(ElementState::Released),
-                    false
-                ));
-                ui.settle(&mut w);
-                let editor = &mut w.creates.sketch;
-                assert!(!editor.gesturing());
-                assert!(editor.take_model_request().is_none());
-                assert!(editor.fillets.take_add_request().is_none());
-                assert!(editor.chamfers.take_add_request().is_none());
-                assert_ne!(editor.field(slot).expect("still open").text, &old);
-                assert_eq!(camera, *w.input.camera());
-                assert!(!w.sessions.dirty());
+                editor
+                    .picker()
+                    .expect("picker")
+                    .index_edges(snapshot, 0, &picture.edges);
             }
-            *w.creates.sketch.field(0).expect("field").text = "pitch * 2".into();
-            paint(&mut w, &ui, snapshot);
-            assert!(!w.creates.sketch.handles.arrows.iter().any(|a| a.slot == 0));
-            assert_eq!(
-                w.creates.sketch.field(0).expect("formula").text,
-                "pitch * 2"
-            );
         }
+        let mut ui = Ui::new(&mut w);
+        if command == "Hole" {
+            ui.press(&mut w, "Blind", false);
+        }
+        ui.settle(&mut w);
+        w.input.resize(1000, 800);
+        w.input.handle(
+            crate::ViewportEvent::Look(ferritecad_viewport::StandardView::Isometric),
+            false,
+        );
+        w.input.frame(snapshot.bounds().expect("body"))?;
+        let camera = *w.input.camera();
+        for slot in 0..count {
+            let initial = ui.preview.clone();
+            if command == "Move" {
+                let ready = Arc::new(initial.clone().expect("Move preview"));
+                w.creates
+                    .sketch
+                    .bind_handles(Some(&picture.catalogue), &Feedback::Ready(ready));
+            }
+            paint(&mut w, &ui, snapshot);
+            let a = arrow(&w, slot);
+            let f = w.creates.sketch.field(slot).expect("field");
+            assert_eq!(f.unit, unit);
+            let old = f.text.clone();
+            let start = f.number().expect("numeric");
+            move_by(&mut w, a, 4.);
+            ui.settle(&mut w);
+            let number = w
+                .creates
+                .sketch
+                .field(slot)
+                .expect("live")
+                .number()
+                .expect("number");
+            assert!((number - start - 4.).abs() < 1.5, "{start} to {number}");
+            if command == "Move" {
+                let (_, delta) = paint(&mut w, &ui, snapshot).expect("translation");
+                assert!((f64::from(delta[slot]) + start - number).abs() < 1e-5);
+            } else {
+                assert!(
+                    ui.preview.is_some() && ui.preview != initial,
+                    "missing changed preview"
+                );
+            }
+            ui.key(&mut w, egui::Key::Escape);
+            ui.settle(&mut w);
+            assert!(!w.creates.sketch.gesturing());
+            assert_eq!(w.creates.sketch.field(slot).expect("still open").text, &old);
+            if let Some(button) = reverse.filter(|_| slot + 1 == count) {
+                ui.press(&mut w, button, false);
+                ui.settle(&mut w);
+                paint(&mut w, &ui, snapshot);
+                assert!(arrow(&w, slot).per_mm.dot(a.per_mm) < 0.);
+            }
+            if command == "Fillet" {
+                move_by(&mut w, a, 100.);
+                assert!(crate::sessions::preview::tests::compute(&mut w, &mut ui).is_none());
+                ui.key(&mut w, egui::Key::Escape);
+                assert_eq!(w.creates.sketch.field(slot).expect("still open").text, &old);
+            }
+            paint(&mut w, &ui, snapshot);
+            let a = arrow(&w, slot);
+            move_by(&mut w, a, 3.);
+            ui.settle(&mut w);
+            assert!(
+                w.creates
+                    .sketch
+                    .pointer(&mut w.input, &mouse(ElementState::Released), false)
+            );
+            ui.settle(&mut w);
+            let editor = &mut w.creates.sketch;
+            assert!(!editor.gesturing());
+            assert!(editor.take_model_request().is_none());
+            assert!(editor.fillets.take_add_request().is_none());
+            assert!(editor.chamfers.take_add_request().is_none());
+            assert_ne!(editor.field(slot).expect("still open").text, &old);
+            assert_eq!(camera, *w.input.camera());
+            assert!(!w.sessions.dirty());
+        }
+        *w.creates.sketch.field(0).expect("field").text = "pitch * 2".into();
+        paint(&mut w, &ui, snapshot);
+        assert!(!w.creates.sketch.handles.arrows.iter().any(|a| a.slot == 0));
+        assert_eq!(
+            w.creates.sketch.field(0).expect("formula").text,
+            "pitch * 2"
+        );
     }
     Ok(())
 }
@@ -329,4 +319,49 @@ fn stored_quotients_keep_their_expression() -> Result<()> {
     field.set("1/2 in".into());
     assert_eq!(field.number(), Some(12.7));
     Ok(())
+}
+
+#[test]
+fn native_inclined_move_in_both_units() -> Result<()> {
+    inclined_dimension("Move", 3, None)
+}
+
+#[test]
+fn native_inclined_extrude_in_both_units() -> Result<()> {
+    inclined_dimension("Extrude", 1, Some("Reversed"))
+}
+
+#[test]
+fn native_inclined_hole_in_both_units() -> Result<()> {
+    inclined_dimension("Hole", 2, Some("Reversed"))
+}
+
+#[test]
+fn native_inclined_boss_in_both_units() -> Result<()> {
+    inclined_dimension("Boss", 2, Some("Reversed"))
+}
+
+#[test]
+fn native_inclined_rib_in_both_units() -> Result<()> {
+    inclined_dimension("Rib", 1, Some("Negative"))
+}
+
+#[test]
+fn native_inclined_shell_in_both_units() -> Result<()> {
+    inclined_dimension("Shell", 1, Some("Outward"))
+}
+
+#[test]
+fn native_inclined_offset_in_both_units() -> Result<()> {
+    inclined_dimension("Offset", 1, None)
+}
+
+#[test]
+fn native_inclined_fillet_in_both_units() -> Result<()> {
+    inclined_dimension("Fillet", 1, None)
+}
+
+#[test]
+fn native_inclined_chamfer_in_both_units() -> Result<()> {
+    inclined_dimension("Chamfer", 1, None)
 }
