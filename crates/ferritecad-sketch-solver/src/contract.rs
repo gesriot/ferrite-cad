@@ -117,6 +117,12 @@ pub enum CircularCurve {
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
 pub enum Constraint {
+    /// Centre and the positive tips of two orthogonal semi-axes.
+    PointOnEllipse { axes: [PointId; 3], point: PointId },
+    TangentEllipse {
+        axes: [PointId; 3],
+        line: (PointId, PointId),
+    },
     /// The infinite line through two distinct points contains the point.
     PointOnLine {
         point: PointId,
@@ -242,6 +248,14 @@ impl Constraint {
             | Self::ArcRadius { .. }
             | Self::RadiusDifference { .. }
             | Self::TangentCircles { .. } => Vec::new(),
+            Self::PointOnEllipse {
+                axes: [o, u, v],
+                point,
+            } => vec![o, u, v, point],
+            Self::TangentEllipse {
+                axes: [o, u, v],
+                line,
+            } => vec![o, u, v, line.0, line.1],
             Self::Symmetric { a, b, axis } => vec![a, b, axis.0, axis.1],
             Self::Midpoint { point, segment } => vec![point, segment.0, segment.1],
             Self::TangentLine { line, .. } => vec![line.0, line.1],

@@ -72,7 +72,7 @@ fn rewrite(rule: &mut Rule, drawing: &Sketch, id: Id, pieces: &[Piece], eps: f64
             p.curve = match p.at {
                 At::Start => pieces.iter().find(|piece| piece.start.is_none())?.curve.id,
                 At::End => pieces.iter().find(|piece| piece.end.is_none())?.curve.id,
-                At::Center => first,
+                At::Center | At::AxisA | At::AxisB | At::OppositeA | At::OppositeB => first,
                 At::At | At::SplinePoint(_) => return None,
             };
         }
@@ -189,6 +189,7 @@ fn position(drawing: &Sketch, point: Point, eps: f64) -> Option<crate::Point2> {
         .find(|c| c.id == point.curve)?
         .geometry;
     match (geometry, point.at) {
+        (Geometry::Ellipse { .. }, s) => geometry.ellipse_point(s),
         (Geometry::Spline { points, .. }, At::SplinePoint(id)) => {
             points.iter().find(|p| p.id == id).map(|p| p.at)
         }

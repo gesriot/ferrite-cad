@@ -36,6 +36,8 @@ impl SketchLabels {
                 SketchGeometry::Text { .. } => "Text",
                 SketchGeometry::Point { .. } => "Point",
                 SketchGeometry::Line { .. } => "Line",
+                SketchGeometry::Ellipse { trim: None, .. } => "Ellipse",
+                SketchGeometry::Ellipse { .. } => "Elliptical arc",
                 SketchGeometry::Circle { .. } => "Circle",
                 SketchGeometry::Spline { ref points, .. } => {
                     for (index, p) in points.iter().enumerate() {

@@ -307,3 +307,139 @@ fn set_construction_rejects_unknown_fields() {
 
 #[path = "support/step_roundtrip.rs"]
 mod step_roundtrip;
+
+#[test]
+fn ellipse_units_orientation_and_exact_dxf() -> TestResult {
+    if !native() {
+        return Ok(());
+    }
+    let f = Drawing::new(vec![], false);
+    let dst = f.root.path().join("ellipse.fcad");
+    let id = ferritecad_types::StableEntityId::new();
+    let angle = 0.73f64;
+    let input = json!({"request_version":1,"changes":[{"kind":"add_curve","sketch":f.sketch,"curve":{"id":id,"construction":false,"geometry":{
+        "kind":"ellipse","center":{"x":{"value":1,"unit":"in"},"y":{"value":0,"unit":"mm"}},
+        "semi_a":{"value":0.5,"unit":"in"},"semi_b":{"value":1,"unit":"in"},"angle":{"value":angle,"unit":"rad"}
+    }}}]});
+    response(edit(&f.path, &dst, &input), 0);
+    let doc = Document::open_read_only(&dst)?;
+    let ObjectPayload::Sketch(sketch) = doc.object(f.sketch)?.expect("sketch").payload else {
+        unreachable!()
+    };
+    let e = sketch.curves[0].geometry.ellipse().expect("analytic");
+    assert_eq!((e.center.x, e.a, e.b, e.angle), (25.4, 12.7, 25.4, angle));
+    let out = f.root.path().join("ellipse.dxf");
+    let result = cli()
+        .arg("export-dxf")
+        .arg(&dst)
+        .arg("--output")
+        .arg(&out)
+        .arg("--sketch")
+        .arg(f.sketch.to_string())
+        .output()?;
+    assert!(result.status.success(), "{result:?}");
+    let dxf = std::fs::read_to_string(out)?;
+    assert!(dxf.contains("\nELLIPSE\n") && !dxf.contains("POLYLINE"));
+    let value = |code| {
+        dxf.split(&format!("\n{code}\n"))
+            .nth(1)
+            .expect("group")
+            .lines()
+            .next()
+            .expect("value")
+            .parse::<f64>()
+            .expect("number")
+    };
+    assert!((value(11) + 25.4 * angle.sin()).abs() < 1e-10);
+    assert!((value(21) - 25.4 * angle.cos()).abs() < 1e-10);
+    assert_eq!(value(40), 0.5);
+    Ok(())
+}
+
+#[test]
+fn ellipse_trim_mirror_and_pattern_keep_analytic_parameters() -> TestResult {
+    if !native() || !ferritecad_eval::solver_available() {
+        return Ok(());
+    }
+    let mut axis = line([0., -15.], [0., 15.]);
+    axis.construction = true;
+    let ellipse = curve(SketchGeometry::Ellipse {
+        center: point(10., 0.),
+        semi_a: 5.,
+        semi_b: 3.,
+        angle: 0.,
+        trim: None,
+    });
+    let mut cutter = line([0., 0.], [20., 0.]);
+    cutter.construction = true;
+    let f = Drawing::new(vec![ellipse.clone(), axis.clone(), cutter], false);
+    let offset = OffsetChain::connected(&f.saved().curves, ellipse.id, 1e-7)?;
+    assert!(
+        offset
+            .preview(1., OffsetSide::Outward)
+            .expect_err("no parallel ellipse")
+            .to_string()
+            .contains("cannot be stored exactly")
+    );
+    let trimmed = f.root.path().join("trim.fcad");
+    accepted(
+        &f.path,
+        &trimmed,
+        &[EditChange::TrimCurve {
+            sketch: f.sketch,
+            curve: ellipse.id,
+            point: point(10., 3.),
+        }],
+    );
+    let mirrored = f.root.path().join("mirror.fcad");
+    accepted(
+        &trimmed,
+        &mirrored,
+        &[EditChange::MirrorCurves {
+            sketch: f.sketch,
+            curves: vec![ellipse.id],
+            axis: axis.id,
+        }],
+    );
+    let doc = Document::open_read_only(&mirrored)?;
+    let ObjectPayload::Sketch(sketch) = doc.object(f.sketch)?.expect("sketch").payload else {
+        unreachable!()
+    };
+    let reflected = sketch
+        .curves
+        .last()
+        .expect("copy")
+        .geometry
+        .ellipse()
+        .expect("ellipse");
+    assert_eq!(
+        (reflected.center.x, reflected.a, reflected.b),
+        (-10., 5., 3.)
+    );
+    let [a, b] = reflected.trim.expect("arc");
+    assert!((a - b - std::f64::consts::PI).abs() < 1e-10);
+    assert!((reflected.point(a.midpoint(b)).y + 3.).abs() < 1e-10);
+    let mut sketch = f.saved();
+    sketch.constraints.push(SketchConstraint {
+        id: ferritecad_types::StableEntityId::new(),
+        rule: SketchConstraintRule::Pattern {
+            pattern: SketchPattern::Circular {
+                sources: vec![ellipse.id],
+                center: point(0., 0.),
+                center_point: None,
+                count: Expression::constant(4.)?,
+                step: None,
+            },
+        },
+    });
+    let expanded = sketch.expanded()?;
+    let copy = expanded.curves[3]
+        .geometry
+        .ellipse()
+        .expect("pattern ellipse");
+    assert!(
+        (copy.center.y - 10.).abs() < 1e-10
+            && (copy.angle - std::f64::consts::FRAC_PI_2).abs() < 1e-10
+    );
+    Ok(())
+}

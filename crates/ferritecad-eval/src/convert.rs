@@ -202,6 +202,7 @@ fn evaluation_of(
             SketchGeometry::Point { .. }
             | SketchGeometry::Line { .. }
             | SketchGeometry::Arc { .. }
+            | SketchGeometry::Ellipse { .. }
             | SketchGeometry::Circle { .. } => {
                 if curve.bounds_profile() {
                     segments
@@ -366,6 +367,12 @@ pub(crate) fn segment_geometry(curve: &SketchCurve) -> Result<SegmentGeometry> {
             *start_angle,
             *end_angle,
         ),
+        SketchGeometry::Ellipse { .. } => {
+            curve.geometry.validate()?;
+            Ok(SegmentGeometry::Ellipse(
+                curve.geometry.ellipse().expect("ellipse"),
+            ))
+        }
         SketchGeometry::Circle { center, radius } => {
             SegmentGeometry::circle(planar(center.x, center.y)?, *radius)
         }

@@ -50,8 +50,72 @@ pub enum Measurement {
 #[derive(Debug, Clone, Copy)]
 pub struct AnalyticEdge {
     pub ends: [crate::SubShapeHandle; 2],
-    /// Absent for a straight segment.
     pub circle: Option<CircularSpan>,
+    pub ellipse: Option<EllipticalSpan>,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct EllipticalSpan {
+    pub center: ferritecad_types::Point3,
+    pub normal: ferritecad_types::Vec3,
+    pub major_axis: ferritecad_types::Vec3,
+    pub major: f64,
+    pub minor: f64,
+    pub sweep: f64,
+}
+
+impl EllipticalSpan {
+    /// Principal axes of the two projected radius vectors. The parameter
+    /// advances at the same rate after the orthogonal change of basis.
+    pub fn project(
+        self,
+        plane: crate::SketchPlane,
+        start: crate::PlanarPoint,
+        closed: bool,
+        flip: bool,
+    ) -> ferritecad_types::Result<crate::Ellipse> {
+        let o = plane.origin();
+        let delta = ferritecad_types::Vec3::new(
+            self.center.x - o.x,
+            self.center.y - o.y,
+            self.center.z - o.z,
+        )?;
+        let (x, y) = (plane.x_axis(), plane.y_axis());
+        let center = crate::PlanarPoint::new(x.dot(delta), y.dot(delta))?;
+        let minor_axis = self.normal.cross(self.major_axis)?;
+        let (u, v) = (
+            self.major * x.dot(self.major_axis),
+            self.major * y.dot(self.major_axis),
+        );
+        let (p, q) = (
+            self.minor * x.dot(minor_axis),
+            self.minor * y.dot(minor_axis),
+        );
+        let (xx, yy, xy) = (u * u + p * p, v * v + q * q, u * v + p * q);
+        let angle = (2. * xy).atan2(xx - yy) / 2.;
+        let a = ((xx + yy + (xx - yy).hypot(2. * xy)) / 2.).sqrt();
+        let det = u * q - v * p;
+        let b = det.abs() / a;
+        if b <= ferritecad_types::Tolerance::DEFAULT_LINEAR {
+            return Err(ferritecad_types::CadError::input(
+                "The ellipse projects edge-on. Choose another sketch plane.",
+            ));
+        }
+        let mut e = crate::Ellipse {
+            center,
+            a,
+            b,
+            angle,
+            trim: None,
+        };
+        if !closed {
+            let t = e.parameter(start);
+            let sign = if (det < 0.) ^ flip { -1. } else { 1. };
+            e.trim = Some([t, t + sign * self.sweep]);
+        }
+        e.validate()?;
+        Ok(e)
+    }
 }
 
 #[derive(Debug, Clone, Copy)]

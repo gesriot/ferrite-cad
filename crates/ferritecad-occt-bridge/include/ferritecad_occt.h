@@ -79,7 +79,11 @@ enum {
    * The first n-2 end_x values are distinct knots. The first and last
    * knots have multiplicity four. All interior knots are simple. */
   FC_OCCT_SPLINE_POLE = 5,
-  FC_OCCT_SPLINE_LAST = 6
+  FC_OCCT_SPLINE_LAST = 6,
+  /* radius and start_x are major/minor radii, start_y is the major
+     direction in radians. The two parameters follow this frame. */
+  FC_OCCT_ELLIPSE = 7,
+  FC_OCCT_ELLIPTICAL_ARC = 8
 };
 
 /* One profile segment, in the sketch plane's own 2D coordinates.
@@ -321,9 +325,9 @@ FcOcctStatus fc_occt_extrude(FcOcctSession *session, const FcOcctPlane *plane,
                              void *cancel_context, uint64_t *out_shape,
                              FcOcctError *out_error) FC_OCCT_NOEXCEPT;
 
-/* Line or circular span. Data are centre, unit axis, radius and angle.
+/* 12 doubles: centre, normal, radius, sweep, minor radius and major direction.
    The two vertices follow increasing parameters of the underlying curve. */
-FcOcctStatus fc_occt_analytic_edge(FcOcctSession *session, uint64_t shape,
+FcOcctStatus fc_occt_analytic_edge_v2(FcOcctSession *session, uint64_t shape,
     uint64_t edge, uint64_t *vertices, double *data, FcOcctError *error) FC_OCCT_NOEXCEPT;
 
 /* Count first with a null buffer, then fill capacity xyz triples. */

@@ -183,7 +183,9 @@ impl SketchPattern {
             Some(
                 match (curves.get(&point.curve).map(|c| &c.geometry), point.at) {
                     (Some(G::Point { at } | G::Text { at, .. }), S::At) => *at,
-                    (Some(G::Circle { center, .. }), S::Center) => *center,
+                    (Some(G::Circle { center, .. } | G::Ellipse { center, .. }), S::Center) => {
+                        *center
+                    }
                     (Some(G::Line { start, .. }), S::Start) => *start,
                     (Some(G::Line { end, .. }), S::End) => *end,
                     _ => {
@@ -244,6 +246,14 @@ impl SketchPattern {
                         G::Line { start, end } => {
                             *start = transform(*start)?;
                             *end = transform(*end)?;
+                        }
+                        G::Ellipse {
+                            center,
+                            angle: rotation,
+                            ..
+                        } => {
+                            *center = transform(*center)?;
+                            *rotation += angle;
                         }
                         G::Circle { center, .. } => *center = transform(*center)?,
                         G::Arc {

@@ -75,6 +75,8 @@ pub(crate) const SEGMENT_SPLINE: i32 = 3;
 pub(crate) const CLOSED_SPLINE: i32 = 4;
 pub(crate) const SPLINE_POLE: i32 = 5;
 pub(crate) const SPLINE_LAST: i32 = 6;
+pub(crate) const ELLIPSE: i32 = 7;
+pub(crate) const ELLIPTICAL_ARC: i32 = 8;
 
 /// Must match the `FC_OCCT_SURFACE_*` constants in `ferritecad_occt.h`.
 const SURFACE_PLANE: i32 = 1;
@@ -478,7 +480,7 @@ unsafe extern "C" {
         out_shape: *mut u64,
         out_error: *mut RawError,
     ) -> i32;
-    fn fc_occt_analytic_edge(
+    fn fc_occt_analytic_edge_v2(
         session: *mut RawSession,
         shape: u64,
         edge: u64,
@@ -1487,13 +1489,13 @@ impl Session {
         Ok(count)
     }
 
-    pub(crate) fn analytic_edge(&mut self, shape: u64, edge: u64) -> Result<([u64; 2], [f64; 8])> {
+    pub(crate) fn analytic_edge(&mut self, shape: u64, edge: u64) -> Result<([u64; 2], [f64; 12])> {
         let mut ends = [0; 2];
-        let mut data = [0.; 8];
+        let mut data = [0.; 12];
         let mut error = RawError::empty();
         // SAFETY: both arrays have the exact output lengths of the noexcept bridge.
         let status = unsafe {
-            fc_occt_analytic_edge(
+            fc_occt_analytic_edge_v2(
                 self.raw,
                 shape,
                 edge,

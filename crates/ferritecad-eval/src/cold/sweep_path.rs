@@ -146,6 +146,12 @@ fn frame(g: &G, end: bool) -> (P, P) {
                 },
             )
         }
+        G::Ellipse(e) => {
+            let [a, b] = e.span();
+            let t = if end { b } else { a };
+            let v = unit(e.vector(t + std::f64::consts::FRAC_PI_2));
+            (e.point(t), if b > a { v } else { delta(P::ORIGIN, v) })
+        }
         G::Spline(s) => {
             let p = &s.poles;
             let n = p.len();
@@ -387,6 +393,16 @@ fn extent(profile: &Profile, start: ferritecad_types::Point3, normal: Vec3) -> R
             G::Line { start, end } => {
                 add(project(*start));
                 add(project(*end))
+            }
+            G::Ellipse(e) => {
+                let t =
+                    dot(axis, e.vector(std::f64::consts::FRAC_PI_2)).atan2(dot(axis, e.vector(0.)));
+                for a in e.span().into_iter().chain([t, t + std::f64::consts::PI]) {
+                    let p = e.point(a);
+                    if e.includes(p, 0.) {
+                        add(project(p));
+                    }
+                }
             }
             G::Circle { center, radius } => {
                 add(project(*center) - radius);

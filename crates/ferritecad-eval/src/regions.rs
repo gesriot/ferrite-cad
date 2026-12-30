@@ -131,6 +131,7 @@ fn boundary_point(g: &G) -> P {
             ..
         } => at(center, radius, start_angle),
         G::Circle { center, radius } => at(center, radius, 0.),
+        G::Ellipse(e) => e.point(e.span()[0]),
         G::Spline(ref s) => s.poles[0],
         _ => unreachable!("unsupported profile geometry"),
     }
@@ -161,6 +162,7 @@ fn on(g: &G, p: P) -> bool {
             let t = dot(sub(p, start), d) / dot(d, d);
             (0. ..=1.).contains(&t) || close(p, start) || close(p, end)
         }
+        G::Ellipse(e) => e.includes(p, JOIN_TOLERANCE),
         G::Circle { .. } => true,
         G::Arc { center, .. } => {
             let a = (p.y - center.y).atan2(p.x - center.x).rem_euclid(TAU);
@@ -173,6 +175,56 @@ fn on(g: &G, p: P) -> bool {
 }
 
 pub(crate) fn intersections(a: &G, b: &G) -> (Vec<P>, bool) {
+    if let (G::Ellipse(e), g) | (g, G::Ellipse(e)) = (a, b) {
+        let hits = match *g {
+            G::Line { start, end } => Some(e.line_hits(start, end)),
+            G::Ellipse(q) => e.intersections(q),
+            G::Circle { center, radius } | G::Arc { center, radius, .. } => {
+                e.intersections(ferritecad_kernel::Ellipse {
+                    center,
+                    a: radius,
+                    b: radius,
+                    angle: 0.,
+                    trim: None,
+                })
+            }
+            _ => return (vec![], true),
+        };
+        let Some(points) = hits else {
+            let ends = [a.start(), a.end(), b.start(), b.end()]
+                .into_iter()
+                .flatten()
+                .filter(|&p| on(a, p) && on(b, p))
+                .collect::<Vec<_>>();
+            let overlap = a.is_closed()
+                || b.is_closed()
+                || [(a, b), (b, a)].into_iter().any(|(x, y)| {
+                    let inside =
+                        |p| on(y, p) && !close(p, boundary_point(y)) && !close(p, end_point(y));
+                    let mid = match *x {
+                        G::Ellipse(q) => q.point(q.span()[0].midpoint(q.span()[1])),
+                        G::Arc {
+                            center,
+                            radius,
+                            start_angle,
+                            end_angle,
+                        } => at(center, radius, start_angle.midpoint(end_angle)),
+                        _ => return false,
+                    };
+                    [boundary_point(x), end_point(x), mid]
+                        .into_iter()
+                        .any(inside)
+                });
+            return (ends, overlap);
+        };
+        return (
+            points
+                .into_iter()
+                .filter(|&p| on(a, p) && on(b, p))
+                .collect(),
+            false,
+        );
+    }
     let mut points = Vec::new();
     if let G::Line { start: p, end: p1 } = *a {
         let d = sub(p1, p);
@@ -271,6 +323,7 @@ fn end_point(g: &G) -> P {
             ..
         } => at(center, radius, end_angle),
         G::Circle { center, radius } => at(center, radius, TAU),
+        G::Ellipse(e) => e.point(e.span()[1]),
         G::Spline(ref s) => s.spans[s.spans.len() - 1][3],
         _ => unreachable!("unsupported profile geometry"),
     }
@@ -295,6 +348,36 @@ fn contains(boundary: &ProfileLoop, point: P) -> bool {
         last = end_point(g);
         match *g {
             G::Line { start, end } => crossings += usize::from(straight(start, end)),
+            G::Ellipse(e) => {
+                // Split at the two y extrema. Each monotone piece has at most one hit.
+                let [a, b] = e.span();
+                let (lo, hi) = (a.min(b), a.max(b));
+                let peak = (e.b * e.angle.cos()).atan2(e.a * e.angle.sin());
+                let first = lo + (peak - lo).rem_euclid(PI);
+                let mut breaks = vec![lo];
+                breaks.extend(
+                    [first, first + PI]
+                        .into_iter()
+                        .filter(|&t| t > lo && t < hi),
+                );
+                breaks.push(hi);
+                for pair in breaks.windows(2) {
+                    let (mut l, mut r) = (pair[0], pair[1]);
+                    let above = e.point(l).y > point.y;
+                    if above == (e.point(r).y > point.y) {
+                        continue;
+                    }
+                    for _ in 0..55 {
+                        let m = l.midpoint(r);
+                        if (e.point(m).y > point.y) == above {
+                            l = m
+                        } else {
+                            r = m
+                        }
+                    }
+                    crossings += usize::from(e.point(l).x > point.x);
+                }
+            }
             G::Spline(ref s) => {
                 for (i, &span) in s.spans.iter().enumerate() {
                     if i > 0 {

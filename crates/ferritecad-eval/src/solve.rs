@@ -518,6 +518,14 @@ fn stored_points(geometry: &SketchGeometry) -> Vec<SketchPointSelector> {
         // solved for like any other and `Fixed` pins it with no second
         // vocabulary. Its radius is not a point and is carried separately; see
         // [`Translation::read`].
+        SketchGeometry::Ellipse { trim, .. } => {
+            use SketchPointSelector::{AxisA, AxisB, OppositeA, OppositeB};
+            let mut ids = vec![Center, AxisA, AxisB, OppositeA, OppositeB];
+            if trim.is_some() {
+                ids.extend([Start, End])
+            }
+            ids
+        }
         SketchGeometry::Circle { .. } => vec![Center],
         SketchGeometry::Arc { .. } => vec![Center, Start, End],
         SketchGeometry::Spline { points, .. } => points
@@ -755,6 +763,30 @@ impl Translation {
             translation.stated.add_constraint(id, stated);
         }
 
+        for curve in &sketch.curves {
+            if let SketchGeometry::Ellipse { trim, .. } = curve.geometry
+                && curve.projection.is_none()
+            {
+                use SketchPointSelector::*;
+                let at = |s| translation.point_of[&SketchPointRef::new(curve.id, s)];
+                let axes = [Center, AxisA, AxisB].map(at);
+                let [o, u, v] = axes;
+                let [p, q] = [OppositeA, OppositeB].map(at);
+                let ends = trim.map(|_| [Start, End].map(at));
+                translation.pin(solver::Constraint::DirectedAngle {
+                    a: (o, u),
+                    b: (o, v),
+                    angle: std::f64::consts::FRAC_PI_2,
+                });
+                for segment in [(u, p), (v, q)] {
+                    translation.pin(solver::Constraint::Midpoint { point: o, segment });
+                }
+                for point in ends.into_iter().flatten() {
+                    translation.pin(solver::Constraint::PointOnEllipse { axes, point });
+                }
+            }
+        }
+
         // These equations live only for this solve. Keep their tags separate
         // so reports name only actual rules in the document.
         for curve in sketch.curves.iter().filter(|c| c.projection.is_some()) {
@@ -850,6 +882,11 @@ impl Translation {
                 .map(Arc)
                 .or_else(|| self.circle_of.get(&id).copied().map(Circle))
         };
+        let ellipse = |id| {
+            use SketchPointSelector::*;
+            let at = |s| self.point_of.get(&SketchPointRef::new(id, s)).copied();
+            Some([at(Center)?, at(AxisA)?, at(AxisB)?])
+        };
         let line = |curve| {
             segment(SketchSegmentRef::new(
                 SketchPointRef::new(curve, SketchPointSelector::Start),
@@ -903,6 +940,9 @@ impl Translation {
             },
             SketchConstraintRule::PointOnCurve { point: at, curve } => {
                 let point = point(at)?;
+                if let Some(axes) = ellipse(curve) {
+                    return Ok(solver::Constraint::PointOnEllipse { axes, point });
+                }
                 match round(curve) {
                     Some(curve) => solver::Constraint::PointOnCircle { point, curve },
                     None => solver::Constraint::PointOnLine {
@@ -912,6 +952,14 @@ impl Translation {
                 }
             }
             SketchConstraintRule::Tangent(SketchTangency::Curves { curve_a, curve_b }) => {
+                for (id, other) in [(curve_a, curve_b), (curve_b, curve_a)] {
+                    if let Some(axes) = ellipse(id) {
+                        return Ok(solver::Constraint::TangentEllipse {
+                            axes,
+                            line: line(other)?,
+                        });
+                    }
+                }
                 match (round(curve_a), round(curve_b)) {
                     (Some(a), Some(b)) => solver::Constraint::TangentCircles { a, b },
                     (Some(curve), None) => solver::Constraint::TangentLine {
@@ -1130,6 +1178,44 @@ impl Translation {
         for curve in &mut solved.curves {
             // Preserve exact model coordinates, including the arc parameterisation.
             if curve.projection.is_some() {
+                continue;
+            }
+            if let SketchGeometry::Ellipse { trim, angle, .. } = curve.geometry {
+                use SketchPointSelector::*;
+                let read = |s| {
+                    let id = self.point_of[&SketchPointRef::new(curve.id, s)];
+                    let p = solution
+                        .position(id)
+                        .ok_or_else(|| CadError::constraint("Missing solved ellipse point."))?;
+                    ferritecad_kernel::PlanarPoint::new(p.x, p.y)
+                };
+                let center = read(Center)?;
+                let a = read(AxisA)?;
+                let b = read(AxisB)?;
+                let direction = (a.y - center.y).atan2(a.x - center.x);
+                let delta = direction - angle;
+                let mut e = ferritecad_kernel::Ellipse {
+                    center,
+                    a: (a.x - center.x).hypot(a.y - center.y),
+                    b: (b.x - center.x).hypot(b.y - center.y),
+                    angle: angle + delta.sin().atan2(delta.cos()),
+                    trim: None,
+                };
+                if let Some([start, end]) = trim {
+                    let t = e.parameter(read(Start)?);
+                    let sign = (end - start).signum();
+                    let sweep =
+                        ((e.parameter(read(End)?) - t) * sign).rem_euclid(std::f64::consts::TAU);
+                    e.trim = Some([t, t + sign * sweep]);
+                }
+                e.validate()?;
+                curve.geometry = SketchGeometry::Ellipse {
+                    center: Point2::new(center.x, center.y)?,
+                    semi_a: e.a,
+                    semi_b: e.b,
+                    angle: e.angle,
+                    trim: e.trim,
+                };
                 continue;
             }
             if let SketchGeometry::Arc {
@@ -1393,6 +1479,9 @@ fn solved_arc(
 
 /// Where a stored point is now.
 fn stored_coordinate(geometry: &SketchGeometry, selector: SketchPointSelector) -> Option<Point2> {
+    if geometry.ellipse().is_some() {
+        return geometry.ellipse_point(selector);
+    }
     match (selector, geometry) {
         (SketchPointSelector::SplinePoint(id), SketchGeometry::Spline { points, .. }) => {
             points.iter().find(|p| p.id == id).map(|p| p.at)
@@ -1503,6 +1592,141 @@ mod tests {
             id: StableEntityId::new(),
             rule,
         }
+    }
+
+    #[test]
+    fn ellipse_arc_keeps_concentricity_and_both_axis_contacts_after_a_resize() -> Result<()> {
+        use ferritecad_document::{Expression, SketchConstraintRule as R, SketchPointSelector::*};
+        if !crate::solver_available() {
+            return Ok(());
+        }
+        let [id, circle, a, b] = [(); 4].map(|_| StableEntityId::new());
+        let center = Point2::new(0., 0.)?;
+        let arc = SketchCurve {
+            id,
+            projection: None,
+            construction: false,
+            geometry: SketchGeometry::Ellipse {
+                center,
+                semi_a: 7.,
+                semi_b: 4.,
+                angle: 0.,
+                trim: Some([1., -0.7]),
+            },
+        };
+        let ring = SketchCurve {
+            id: circle,
+            projection: None,
+            construction: false,
+            geometry: SketchGeometry::Circle { center, radius: 1. },
+        };
+        let mut s = sketch(
+            vec![arc, ring, point(a, (7., 0.)), point(b, (0., -4.))],
+            vec![],
+        );
+        let joins = [
+            (Center, at(circle, Center)),
+            (AxisA, at(a, At)),
+            (OppositeB, at(b, At)),
+        ];
+        for (tip, b) in joins {
+            s.constraints
+                .push(rule(R::Coincident { a: at(id, tip), b }));
+        }
+        s.constraints.push(rule(R::Distance {
+            a: at(id, Center),
+            b: at(id, AxisA),
+            distance: Expression::constant(5.)?,
+        }));
+        let (solved, _) = solved(&s, ObjectId::new())?.expect("rules");
+        let g = &solved.curves[0].geometry;
+        for ((tip, _), other) in joins.into_iter().zip(&solved.curves[1..]) {
+            let p = g.ellipse_point(tip).expect("handle");
+            let q = match other.geometry {
+                SketchGeometry::Circle { center, .. } => center,
+                SketchGeometry::Point { at } => at,
+                _ => unreachable!(),
+            };
+            assert!((p.x - q.x).hypot(p.y - q.y) < 1e-7);
+        }
+        let e = g.ellipse().expect("arc");
+        assert!((e.a - 5.).abs() < 1e-7);
+        let [start, end] = e.trim.expect("trim");
+        assert!(start > end && start - end < std::f64::consts::PI);
+        Ok(())
+    }
+
+    #[test]
+    fn ellipse_tangents_stay_on_the_drawn_side_after_resizing() -> Result<()> {
+        use ferritecad_document::{Expression, SketchConstraintRule as R, SketchPointSelector::*};
+        if !crate::solver_available() {
+            return Ok(());
+        }
+        let mut seed = 1741u32;
+        let mut random = || {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            f64::from(seed) / f64::from(u32::MAX)
+        };
+        for i in 0..200 {
+            let (id, l) = (StableEntityId::new(), StableEntityId::new());
+            let (a, b, angle, t) = (
+                3. + 17. * random(),
+                3. + 17. * random(),
+                6. * random(),
+                6. * random(),
+            );
+            let center = Point2::new(30. * random(), 30. * random())?;
+            let geometry = SketchGeometry::Ellipse {
+                center,
+                semi_a: a,
+                semi_b: b,
+                angle,
+                trim: None,
+            };
+            let e = geometry.ellipse().expect("ellipse");
+            let p = e.point(t);
+            let d = e.vector(t + std::f64::consts::FRAC_PI_2);
+            let axes = [a * (0.8 + 0.4 * random()), b * (0.8 + 0.4 * random())];
+            let mut s = sketch(
+                vec![
+                    SketchCurve {
+                        id,
+                        construction: false,
+                        projection: None,
+                        geometry,
+                    },
+                    line(l, (p.x - d.x, p.y - d.y), (p.x + d.x, p.y + d.y)),
+                ],
+                vec![rule(R::Tangent(SketchTangency::Curves {
+                    curve_a: id,
+                    curve_b: l,
+                }))],
+            );
+            for (tip, value) in [AxisA, AxisB].into_iter().zip(axes) {
+                s.constraints.push(rule(R::Distance {
+                    a: at(id, Center),
+                    b: at(id, tip),
+                    distance: Expression::constant(value)?,
+                }));
+            }
+            let (result, _) = solved(&s, ObjectId::new())?.expect("rules");
+            let answer = result.curves[0].geometry.ellipse().expect("ellipse");
+            assert!(
+                (answer.a - axes[0]).abs() < 1e-7 && (answer.b - axes[1]).abs() < 1e-7,
+                "case {i}"
+            );
+            let SketchGeometry::Line { start, end } = result.curves[1].geometry else {
+                unreachable!()
+            };
+            let u = answer.local(ferritecad_kernel::PlanarPoint::new(start.x, start.y)?);
+            let v = answer.local(ferritecad_kernel::PlanarPoint::new(end.x, end.y)?);
+            let height = (u.x * v.y - u.y * v.x) / (v.x - u.x).hypot(v.y - u.y);
+            assert!(
+                (height - 1.).abs() < 1e-7,
+                "case {i} has signed distance {height}"
+            );
+        }
+        Ok(())
     }
 
     #[test]

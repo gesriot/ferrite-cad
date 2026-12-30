@@ -79,8 +79,12 @@ mod handle;
 mod identity;
 mod kernel;
 mod measurement;
-pub use measurement::{AnalyticEdge, Between, CircularSpan, LocatedElement, Measurement, Relation};
+pub use measurement::{
+    AnalyticEdge, Between, CircularSpan, EllipticalSpan, LocatedElement, Measurement, Relation,
+};
+mod ellipse;
 mod naming;
+pub use ellipse::Ellipse;
 mod profile;
 mod refusal;
 mod request;

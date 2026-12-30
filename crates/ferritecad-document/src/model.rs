@@ -408,6 +408,15 @@ pub enum SketchGeometry {
         start_angle: f64,
         end_angle: f64,
     },
+    /// Local parameter t runs from the first semi-axis towards the second.
+    Ellipse {
+        center: Point2,
+        semi_a: f64,
+        semi_b: f64,
+        angle: f64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        trim: Option<[f64; 2]>,
+    },
     #[serde(deserialize_with = "read_spline")]
     Spline {
         points: Vec<SplinePoint>,
@@ -416,6 +425,45 @@ pub enum SketchGeometry {
 }
 
 impl SketchGeometry {
+    pub fn ellipse(&self) -> Option<ferritecad_kernel::Ellipse> {
+        let Self::Ellipse {
+            center,
+            semi_a: a,
+            semi_b: b,
+            angle,
+            trim,
+        } = *self
+        else {
+            return None;
+        };
+        Some(ferritecad_kernel::Ellipse {
+            center: ferritecad_kernel::PlanarPoint {
+                x: center.x,
+                y: center.y,
+            },
+            a,
+            b,
+            angle,
+            trim,
+        })
+    }
+
+    pub fn ellipse_point(&self, selector: SketchPointSelector) -> Option<Point2> {
+        use SketchPointSelector::*;
+        let e = self.ellipse()?;
+        let p = match selector {
+            Center => e.center,
+            AxisA => e.point(0.),
+            AxisB => e.point(std::f64::consts::FRAC_PI_2),
+            OppositeA => e.point(std::f64::consts::PI),
+            OppositeB => e.point(-std::f64::consts::FRAC_PI_2),
+            Start => e.point(e.trim?[0]),
+            End => e.point(e.trim?[1]),
+            _ => return None,
+        };
+        Some(Point2 { x: p.x, y: p.y })
+    }
+
     /// What to call this shape in a message about it.
     fn kind_name(&self) -> &'static str {
         match self {
@@ -423,6 +471,8 @@ impl SketchGeometry {
             Self::Text { .. } => "text",
             Self::Point { .. } => "point",
             Self::Line { .. } => "line",
+            Self::Ellipse { trim: None, .. } => "ellipse",
+            Self::Ellipse { .. } => "elliptical arc",
             Self::Circle { .. } => "circle",
             Self::Arc { .. } => "arc",
         }
@@ -443,6 +493,7 @@ impl SketchGeometry {
                 at.validate()?;
                 text.validate()
             }
+            Self::Ellipse { .. } => self.ellipse().expect("ellipse").validate(),
             Self::Point { at } => at.validate(),
             Self::Line { start, end } => {
                 start.validate()?;
@@ -570,11 +621,19 @@ pub enum SketchPointSelector {
     Center,
     /// Any interpolation point, including either end of an open spline.
     SplinePoint(StableEntityId),
+    AxisA,
+    AxisB,
+    OppositeA,
+    OppositeB,
 }
 
 impl SketchPointSelector {
     pub fn as_str(self) -> &'static str {
         match self {
+            Self::AxisA => "first axis",
+            Self::AxisB => "second axis",
+            Self::OppositeA => "opposite first axis",
+            Self::OppositeB => "opposite second axis",
             Self::SplinePoint(_) => "spline point",
             Self::At => "at",
             Self::Start => "start",
@@ -585,6 +644,9 @@ impl SketchPointSelector {
 
     /// Whether this selector names a point that the given geometry stores.
     fn fits(self, geometry: &SketchGeometry) -> bool {
+        if geometry.ellipse_point(self).is_some() {
+            return true;
+        }
         if let (Self::SplinePoint(id), SketchGeometry::Spline { points, .. }) = (self, geometry) {
             return points.iter().any(|p| p.id == id);
         }
@@ -654,7 +716,7 @@ impl SketchSegmentRef {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(untagged, deny_unknown_fields)]
 pub enum SketchTangency {
-    /// A line and a circular curve, or two circular curves.
+    /// A line and a circular or elliptical curve, or two circular curves.
     Curves {
         curve_a: StableEntityId,
         curve_b: StableEntityId,
@@ -1020,6 +1082,7 @@ impl SketchCurve {
                     | SketchGeometry::Spline { .. }
                     | SketchGeometry::Line { .. }
                     | SketchGeometry::Arc { .. }
+                    | SketchGeometry::Ellipse { .. }
                     | SketchGeometry::Circle { .. }
             )
     }
@@ -1073,6 +1136,7 @@ impl Sketch {
                             | (
                                 crate::EntityKind::Edge,
                                 SketchGeometry::Line { .. }
+                                    | SketchGeometry::Ellipse { .. }
                                     | SketchGeometry::Circle { .. }
                                     | SketchGeometry::Arc { .. }
                             )
@@ -1139,6 +1203,7 @@ impl Sketch {
                     && !matches!(
                         geometry,
                         SketchGeometry::Line { .. }
+                            | SketchGeometry::Ellipse { .. }
                             | SketchGeometry::Circle { .. }
                             | SketchGeometry::Arc { .. }
                     )
@@ -1190,7 +1255,7 @@ impl Sketch {
                 };
                 let valid = match tangent {
                     SketchTangency::Curves { curve_a, curve_b } => {
-                        use SketchGeometry::{Arc, Circle, Line};
+                        use SketchGeometry::{Arc, Circle, Ellipse, Line};
                         check_pair(curve_a, curve_b)?;
                         curve_a != curve_b
                             && matches!(
@@ -1198,7 +1263,8 @@ impl Sketch {
                                 (
                                     Arc { .. } | Circle { .. },
                                     Arc { .. } | Circle { .. } | Line { .. }
-                                ) | (Line { .. }, Arc { .. } | Circle { .. })
+                                ) | (Line { .. }, Arc { .. } | Circle { .. } | Ellipse { .. })
+                                    | (Ellipse { .. }, Line { .. })
                             )
                     }
                     SketchTangency::SplineEnd { spline, neighbour } => {
@@ -1214,12 +1280,31 @@ impl Sketch {
                     }
                     SketchTangency::Ends { a, b } => {
                         check_pair(a.curve, b.curve)?;
+                        if [a, b].iter().any(|p| {
+                            geometry_of
+                                .get(&p.curve)
+                                .is_some_and(|g| g.ellipse().is_some())
+                        }) {
+                            return Err(CadError::input(
+                                "Use a line tangent to the ellipse and a separate endpoint coincidence.",
+                            ));
+                        }
                         a.curve != b.curve
                             && matches!(a.at, Start | End)
                             && matches!(b.at, Start | End)
                     }
                 };
                 if !valid {
+                    if let SketchTangency::Curves { curve_a, curve_b } = tangent
+                        && [curve_a, curve_b].iter().any(|id| {
+                            matches!(geometry_of.get(id), Some(SketchGeometry::Ellipse { .. }))
+                        })
+                    {
+                        return Err(CadError::input(format!(
+                            "{}. For tangency with an ellipse, select a straight line.",
+                            label()
+                        )));
+                    }
                     return Err(CadError::input(format!(
                         "{}. For tangency, select a line and a circular curve, two circular curves, \
                          or the ends of two different curves",

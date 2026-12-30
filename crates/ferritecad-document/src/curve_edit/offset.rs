@@ -280,6 +280,11 @@ impl OffsetChain {
     }
 
     pub fn preview(&self, amount: f64, side: OffsetSide) -> Result<Vec<Geometry>> {
+        if self.members.iter().any(|m| m.path.elliptic()) {
+            return Err(CadError::unsupported(
+                "A constant-distance offset of an ellipse cannot be stored exactly. Draw a separate contour.",
+            ));
+        }
         if amount == 0. {
             return Err(CadError::input(
                 "Offset needs a positive distance. For zero use Point on curve or Collinear.",

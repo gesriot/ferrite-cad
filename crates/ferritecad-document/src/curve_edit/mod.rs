@@ -74,6 +74,13 @@ fn solved_drawing(sketch: &Sketch, solved: Option<(Sketch, usize)>) -> Result<(S
         .map(|curve| match curve.geometry {
             Geometry::Text { .. } | Geometry::Point { .. } => 2,
             Geometry::Line { .. } => 4,
+            Geometry::Ellipse { trim, .. } => {
+                if trim.is_some() {
+                    7
+                } else {
+                    5
+                }
+            }
             Geometry::Circle { .. } => 3,
             Geometry::Spline { ref points, .. } => points.len() * 2,
             Geometry::Arc { .. } => 5,
@@ -346,6 +353,17 @@ fn matches_geometry(a: &Geometry, b: &Geometry, eps: f64) -> bool {
                 && p.iter()
                     .zip(q)
                     .all(|(u, v)| u.id == v.id && distance(u.at, v.at) <= eps)
+        }
+        (Ellipse { trim: x, .. }, Ellipse { trim: y, .. }) => {
+            use crate::SketchPointSelector::*;
+            x.is_some() == y.is_some()
+                && [Center, AxisA, AxisB, Start, End].into_iter().all(|s| {
+                    a.ellipse_point(s)
+                        .zip(b.ellipse_point(s))
+                        .is_none_or(|(p, q)| distance(p, q) <= eps)
+                })
+                && x.zip(*y)
+                    .is_none_or(|([a, b], [c, d])| (b - a).signum() == (d - c).signum())
         }
         (Point { at: a }, Point { at: b }) => distance(*a, *b) <= eps,
         (Line { start: a, end: b }, Line { start: c, end: d }) => {

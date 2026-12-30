@@ -89,7 +89,11 @@ enum {
   /* Signed value from points[0] to the infinite line points[1] -> points[2]. */
   FC_GCS_POINT_LINE_DISTANCE = 20,
   /* Radius of circles[1] minus radius of circles[0] equals value. */
-  FC_GCS_RADIUS_DIFFERENCE = 21
+  FC_GCS_RADIUS_DIFFERENCE = 21,
+  /* Centre, two axis tips and the constrained point or line start.
+     For tangency only, circles[0] holds the fifth point index (line end). */
+  FC_GCS_POINT_ON_ELLIPSE = 22,
+  FC_GCS_TANGENT_ELLIPSE = 23
 };
 
 /* One circle of the sketch: a centre that is one of the sketch's points, and a

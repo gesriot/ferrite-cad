@@ -113,6 +113,8 @@ mod linked {
     const MIDPOINT: i32 = 17;
     const POINT_LINE_DISTANCE: i32 = 20;
     const RADIUS_DIFFERENCE: i32 = 21;
+    const POINT_ON_ELLIPSE: i32 = 22;
+    const TANGENT_ELLIPSE: i32 = 23;
     const POINT_ON_LINE: i32 = 18;
     const POINT_ON_CIRCLE: i32 = 19;
 
@@ -301,6 +303,23 @@ mod linked {
                     kind: DIRECTED_ANGLE,
                     points: [at(a.0), at(a.1), at(b.0), at(b.1)],
                     value: angle,
+                    ..blank
+                },
+                Constraint::PointOnEllipse {
+                    axes: [o, u, v],
+                    point,
+                } => RawConstraint {
+                    kind: POINT_ON_ELLIPSE,
+                    points: [at(o), at(u), at(v), at(point)],
+                    ..blank
+                },
+                Constraint::TangentEllipse {
+                    axes: [o, u, v],
+                    line,
+                } => RawConstraint {
+                    kind: TANGENT_ELLIPSE,
+                    points: [at(o), at(u), at(v), at(line.0)],
+                    circles: [at(line.1), -1],
                     ..blank
                 },
                 Constraint::TangentLine { line, curve } => RawConstraint {
