@@ -30,6 +30,7 @@ pub fn added_constraints(changes: &[crate::EditChange]) -> Vec<&crate::SketchCon
             | crate::EditChange::SetRollback { .. }
             | crate::EditChange::SetExpressionText { .. }
             | crate::EditChange::SetSplit { .. }
+            | crate::EditChange::SetDrawing(_)
             | crate::EditChange::SetMaterial { .. }
             | crate::EditChange::SetMotion { .. }
             | crate::EditChange::AddStep { .. }

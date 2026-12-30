@@ -15,6 +15,8 @@ pub struct Drawing {
 #[derive(Debug)]
 pub struct Projection {
     pub view: View,
+    pub(super) midpoint: [f64; 2],
+    pub(super) center: [f64; 2],
     pub caption: [f64; 2],
     pub strokes: Vec<Stroke>,
 }
@@ -223,6 +225,8 @@ impl Drawing {
                 }
                 Projection {
                     view,
+                    midpoint: mid,
+                    center: [x, y - 4.],
                     caption: [x, y + slots[1][row] * 0.5 - 6.],
                     strokes,
                 }

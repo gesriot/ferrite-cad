@@ -184,6 +184,7 @@ impl std::fmt::Display for ExpressionSlot {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum EditChange {
+    SetDrawing(Box<crate::DrawingSheet>),
     SetRib {
         object: ObjectId,
         side: crate::RibSide,
@@ -928,7 +929,8 @@ impl EditChange {
     pub fn expression(&self) -> Option<&Expression> {
         match self {
             Self::SetExpression { expression, .. } => Some(expression),
-            Self::AddParameter { .. }
+            Self::SetDrawing(_)
+            | Self::AddParameter { .. }
             | Self::SetParameter { .. }
             | Self::RenameObject { .. }
             | Self::RenameParameter { .. }
@@ -1006,6 +1008,7 @@ impl EditChange {
 
     pub fn object(&self) -> ObjectId {
         match self {
+            Self::SetDrawing(sheet) => sheet.id,
             Self::AddParameter { object, .. }
             | Self::SetParameter { object, .. }
             | Self::RenameObject { object, .. }
@@ -1446,7 +1449,8 @@ impl EditChange {
                 r.extent = extent.clone();
                 return Ok(());
             }
-            Self::AddParameter { .. }
+            Self::SetDrawing(_)
+            | Self::AddParameter { .. }
             | Self::SetParameter { .. }
             | Self::RenameObject { .. }
             | Self::RenameParameter { .. }
@@ -1599,7 +1603,8 @@ impl EditChange {
                     })?;
                 sketch.constraints.remove(index);
             }
-            Self::AddParameter { .. }
+            Self::SetDrawing(_)
+            | Self::AddParameter { .. }
             | Self::SetParameter { .. }
             | Self::RenameObject { .. }
             | Self::RenameParameter { .. }
@@ -2007,6 +2012,7 @@ impl Document {
                     source: Box::new(source),
                 };
                 match change {
+                    EditChange::SetDrawing(sheet) => writer.set_drawing(sheet)?,
                     EditChange::AddParameter {
                         name,
                         dimension,
