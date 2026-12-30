@@ -571,3 +571,5 @@ pub(crate) mod saved_polygons;
 pub(crate) mod saved_radius;
 pub(crate) mod tools;
 mod unbuilt;
+
+mod icons;
