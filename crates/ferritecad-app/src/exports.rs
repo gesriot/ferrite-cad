@@ -36,6 +36,7 @@
 //! runs on a thread that owns its own kernel session, reports back as one more
 //! event, and is cancelled — and joined — before this process ends.
 
+pub(crate) mod drawing;
 mod stl;
 pub(crate) use stl::{
     StlIntent, begin_stl_export, confirm_stl_export, finish_stl_export, run_stl_export,
@@ -227,6 +228,12 @@ pub(crate) enum ExportStatus {
         paths: usize,
         unit: String,
     },
+    WroteDrawing {
+        destination: String,
+        views: usize,
+        bytes: usize,
+        missing: usize,
+    },
     /// A published STEP file with its unit and any omitted Bodies.
     WroteStep {
         destination: String,
@@ -297,6 +304,19 @@ impl ExportStatus {
                 paths,
                 unit,
             } => format!("Exported DXF ({paths} paths, {unit}) {destination}"),
+            Self::WroteDrawing {
+                destination,
+                views,
+                bytes,
+                missing,
+            } => {
+                let warning = if *missing == 0 {
+                    String::new()
+                } else {
+                    format!(" – {missing} missing STEP definitions")
+                };
+                format!("Exported SVG {destination} ({views} views, {bytes} bytes){warning}")
+            }
             Self::WroteStep {
                 destination,
                 complete,
@@ -427,6 +447,7 @@ pub(crate) struct Exports {
     pub(crate) format: ModelFormat,
     stl_form: Option<stl::StlForm>,
     pending_stl: Option<StlIntent>,
+    pending_drawing: Option<drawing::Intent>,
     /// The working copy a waiting replace-question will read when it is answered.
     /// Held so that the file is still there then, whatever the window has done
     /// since; a running export holds its own.
@@ -475,12 +496,14 @@ impl Exports {
     fn ask(&mut self, destination: PathBuf) {
         self.stl_form = None;
         self.pending_stl = None;
+        self.pending_drawing = None;
         self.pending = Some(destination);
     }
 
     /// Takes back the question without answering it.
     fn dismiss(&mut self) -> bool {
         self.pending_stl = None;
+        self.pending_drawing = None;
         self.lease = None;
         let form = self.stl_form.take().is_some();
         self.pending.take().is_some() || form
@@ -922,7 +945,7 @@ pub(crate) fn run_step_export(
     )
 }
 
-fn finish_outcome(
+pub(crate) fn finish_outcome(
     exports: &mut Exports,
     input: &mut ViewportInput,
     generation: ExportGeneration,

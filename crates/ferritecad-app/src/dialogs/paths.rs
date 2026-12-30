@@ -14,6 +14,7 @@ pub(crate) enum Task {
     SaveAs(Option<sessions::Continuation>),
     Model(exports::ModelFormat),
     Stl(exports::StlIntent),
+    Drawing(exports::drawing::Intent),
 }
 
 impl Task {
@@ -27,6 +28,7 @@ impl Task {
             Self::Stl(intent) if intent.separate => Action::StlFolder,
             Self::Model(exports::ModelFormat::Dxf(_)) => Action::ExportDxf,
             Self::Stl(_) => Action::ExportStl,
+            Self::Drawing(_) => Action::Drawing,
         }
     }
 }
@@ -187,6 +189,7 @@ impl App {
             Action::ExportStep => ("STEP", exports::ModelFormat::Step.extension()),
             Action::ExportDxf => ("DXF", "dxf"),
             Action::ExportStl => ("Binary STL", "stl"),
+            Action::Drawing => ("SVG drawing", "svg"),
             _ => (
                 "FerriteCAD document",
                 ferritecad_document::DOCUMENT_EXTENSION,
@@ -242,6 +245,7 @@ impl App {
                 return self.start_save(ferritecad_jobs::SaveTarget::As(path), after);
             }
             Task::Model(format) => self.export_to(format, Some(path)),
+            Task::Drawing(intent) => self.write_drawing(intent, path),
             Task::Stl(intent) => {
                 exports::begin_stl_export(
                     &mut self.exports,

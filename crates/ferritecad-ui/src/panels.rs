@@ -67,6 +67,7 @@ pub struct Chosen {
     /// Request an exact STEP file of the accepted model.
     pub export_step: bool,
     pub export_dxf: Option<usize>,
+    pub drawing: bool,
     /// The user has stopped waiting for the document being read.
     pub cancel: bool,
     /// The user has stopped waiting for the export being written.

@@ -319,6 +319,10 @@ enum AppEvent {
         generation: exports::ExportGeneration,
         result: Box<Result<ferritecad_jobs::StepExport>>,
     },
+    DrawingExported {
+        generation: exports::ExportGeneration,
+        result: Box<Result<exports::ExportStatus>>,
+    },
     StlExported {
         generation: exports::ExportGeneration,
         result: Box<Result<ferritecad_jobs::StlExport>>,
@@ -2656,6 +2660,7 @@ fn identity_of(entry: &CatalogueEntry) -> String {
 }
 
 struct App {
+    drawing: Option<exports::drawing::Form>,
     dialogs: dialogs::Dialogs,
     live: Option<Live>,
     input: ViewportInput,
@@ -2758,6 +2763,7 @@ impl ApplicationHandler<AppEvent> for App {
     fn exiting(&mut self, _event_loop: &ActiveEventLoop) {
         // Signal creation before waiting for any older kernel worker: waiting
         // first could let a new document publish after the window was closed.
+        self.drawing = None;
         self.creates.stop_all();
         self.loads.stop_all();
         self.exports.stop_all();
@@ -3031,6 +3037,12 @@ impl ApplicationHandler<AppEvent> for App {
                     self.request_frame_now(event_loop);
                 }
             }
+            AppEvent::DrawingExported { generation, result } => {
+                exports::finish_outcome(&mut self.exports, &mut self.input, generation, *result);
+                if self.input.take_redraw() {
+                    self.request_frame_now(event_loop);
+                }
+            }
             AppEvent::StlExported { generation, result } => {
                 exports::finish_stl_export(&mut self.exports, &mut self.input, generation, *result);
                 if self.input.take_redraw() {
@@ -3113,7 +3125,7 @@ impl ApplicationHandler<AppEvent> for App {
         {
             operation::leave_field(&live.egui);
         }
-        if self.dialogs.active()
+        if (self.dialogs.active() || self.drawing.is_some())
             && matches!(
                 event,
                 WindowEvent::KeyboardInput { .. }
@@ -3124,6 +3136,9 @@ impl ApplicationHandler<AppEvent> for App {
                     | WindowEvent::DroppedFile(_)
             )
         {
+            if self.drawing.is_some() && self.input.take_redraw() {
+                self.request_frame_now(event_loop);
+            }
             return;
         }
 
@@ -3545,6 +3560,7 @@ impl ApplicationHandler<AppEvent> for App {
                 );
                 sketch.preview.feedback = feedback.clone();
                 match live.draw(
+                    self.drawing.as_mut(),
                     &mut self.input,
                     &feedback,
                     activity,
@@ -3654,6 +3670,12 @@ impl ApplicationHandler<AppEvent> for App {
                             });
                         if let Some(deadline) = deadline {
                             self.request_frame_at(event_loop, deadline);
+                        }
+                        if self.drawing_frame() {
+                            if self.input.take_redraw() {
+                                self.request_frame_now(event_loop);
+                            }
+                            return;
                         }
                         if self.path_frame() {
                             return;
@@ -3843,7 +3865,9 @@ impl ApplicationHandler<AppEvent> for App {
                         // pressing Export is how a person replaces the
                         // question that is on screen with one about the file
                         // they have just chosen.
-                        if chosen.export {
+                        if chosen.drawing {
+                            self.begin_drawing();
+                        } else if chosen.export {
                             self.ask_where_to_export(exports::ModelFormat::Fbx);
                         } else if chosen.export_step {
                             self.ask_where_to_export(exports::ModelFormat::Step);
@@ -4023,6 +4047,7 @@ impl App {
         // §30R: where the last window's list of saved files is kept.
         let restores = restores::Restores::new(last_tabs::Folder::default_place());
         Self {
+            drawing: None,
             dialogs: dialogs::Dialogs::default(),
             live: None,
             input: ViewportInput::new(),
@@ -5131,6 +5156,9 @@ impl App {
         if self.creates.busy() {
             return;
         }
+        if self.confirm_drawing(choice) {
+            return;
+        }
         if let Some(intent) = self.exports.pending_stl().cloned() {
             exports::confirm_stl_export(
                 &mut self.exports,
@@ -5791,6 +5819,7 @@ impl Live {
     /// layout leaves; the interface is only *computed* first, and painted after.
     fn draw(
         &mut self,
+        drawing: Option<&mut exports::drawing::Form>,
         input: &mut ViewportInput,
         feedback: &sessions::preview::Feedback,
         activity: Activity<'_>,
@@ -5854,6 +5883,7 @@ impl Live {
                     },
                     interface_frame::Viewport {
                         hovered: model.hovered,
+                        drawing,
                         size: surface_size,
                         input,
                         ready: viewport_ready,

@@ -254,7 +254,7 @@ impl Editor {
                 {
                     ui.label(format!(
                         "Preview unavailable: {}",
-                        crate::quantity::refusal(&error.to_string(), form.thickness.inputs.units)
+                        form.thickness.inputs.units.error(error)
                     ));
                 }
                 message(ui, problem, form.dismissed.is_none().then_some(&outcome));
@@ -275,7 +275,7 @@ impl Editor {
                 Err(error) => {
                     form.refusal = Some(format!(
                         "Could not apply the change: {}",
-                        crate::quantity::refusal(&error.to_string(), form.thickness.inputs.units)
+                        form.thickness.inputs.units.error(&error)
                     ))
                 }
             },
