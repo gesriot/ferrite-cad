@@ -1029,11 +1029,13 @@ pub(super) enum PatternRule {
     Circular {
         sources: Vec<StableEntityId>,
         center: Point,
+        center_point: Option<PointRef>,
         count: Measure,
         step: Option<Measure>,
     },
     BoltCircle {
         center: Point,
+        center_point: Option<PointRef>,
         count: Measure,
         diameter: Measure,
     },
@@ -1058,20 +1060,24 @@ impl PatternRule {
             Self::Circular {
                 sources,
                 center,
+                center_point,
                 count,
                 step,
             } => P::Circular {
                 sources,
                 center: center.into_point()?,
+                center_point: center_point.map(Into::into),
                 count: count.read(Dimension::Scalar)?,
                 step: step.map(|s| s.read(Dimension::Angle)).transpose()?,
             },
             Self::BoltCircle {
                 center,
+                center_point,
                 count,
                 diameter,
             } => P::BoltCircle {
                 center: center.into_point()?,
+                center_point: center_point.map(Into::into),
                 count: count.read(Dimension::Scalar)?,
                 diameter: diameter.read(Dimension::Length)?,
             },
