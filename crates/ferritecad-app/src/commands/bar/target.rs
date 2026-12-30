@@ -36,8 +36,8 @@ impl Tool {
 impl<'a> Context<'_, 'a> {
     // A selected input still takes the direct route. Only input failures can
     // enter the chooser. A busy or stale document cannot start a second edit.
-    pub(super) fn start(&self, tool: Tool) -> Result<Start<'a>, String> {
-        let direct = self.resolve(tool);
+    pub(super) fn resolve(&self, tool: Tool) -> Result<Start<'a>, String> {
+        let direct = self.resolve_input(tool);
         if direct.is_ok()
             && tool.sketch()
             && self.row.is_none()
@@ -46,7 +46,24 @@ impl<'a> Context<'_, 'a> {
         {
             return Ok(Start::Choose(tool));
         }
-        if direct.is_ok() || self.scene.document.is_none() {
+        if direct.is_ok()
+            || self.scene.document.is_none()
+            || !(tool.sketch()
+                || matches!(
+                    tool,
+                    NewSketch
+                        | Fillet
+                        | Chamfer
+                        | Shell
+                        | Draft
+                        | Cut
+                        | Move
+                        | Copy
+                        | Split
+                        | Pattern
+                        | Mirror
+                ))
+        {
             return direct;
         }
         let Some(source) = self.scene.edit_source else {
@@ -121,7 +138,7 @@ impl Target {
                 context.pick = scene.pick;
             }
         }
-        context.resolve(self.tool)
+        context.resolve_input(self.tool)
     }
 
     pub(crate) fn form(ui: &mut egui::Ui, scene: &Scene<'_>, editor: &mut Editor, running: bool) {

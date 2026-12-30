@@ -117,7 +117,6 @@ pub(crate) struct Context<'frame, 'a> {
 
 #[derive(Debug, PartialEq)]
 enum Start<'a> {
-    Choose(Tool),
     Drawing(Option<ObjectId>),
     Plane,
     Face(&'a EntityMeaning, SketchPlane),
@@ -133,6 +132,7 @@ enum Start<'a> {
     Split(ObjectId),
     Repeat(ObjectId, ModelEdit),
     Table,
+    Choose(Tool),
 }
 
 impl<'frame, 'a> Context<'frame, 'a> {
@@ -184,7 +184,7 @@ impl<'frame, 'a> Context<'frame, 'a> {
         Ok(body)
     }
 
-    fn resolve(&self, tool: Tool) -> Result<Start<'a>, String> {
+    fn resolve_input(&self, tool: Tool) -> Result<Start<'a>, String> {
         let source = self
             .scene
             .edit_source
@@ -409,7 +409,7 @@ impl<'frame, 'a> Context<'frame, 'a> {
             }
             return;
         }
-        let answer = self.start(tool);
+        let answer = self.resolve(tool);
         let body = match &answer {
             Ok(
                 Start::Fillet(id, _)
@@ -466,10 +466,6 @@ impl Press<'_> {
         let path = scene.document.expect("resolved path");
         let source = scene.edit_source.expect("resolved document");
         let opened = match start {
-            Start::Choose(tool) => {
-                editor.target = Some(Target::new(tool));
-                true
-            }
             Start::Drawing(plane) => editor.viewport.begin_new(path, source, plane),
             Start::Face(name, frame) => editor.viewport.begin_face(
                 path,
@@ -521,6 +517,10 @@ impl Press<'_> {
             ),
             Start::Cut(body) => editor.cuts.begin(path, source, body),
             Start::Repeat(body, edit) => editor.patterns.begin(path, source, body, edit),
+            Start::Choose(tool) => {
+                editor.target = Some(Target::new(tool));
+                true
+            }
             Start::Table => editor.parameters.begin(source),
             Start::Plane => editor.planes.begin(path, source, None),
             Start::Place(body, link) => editor.placement.begin(path, source, body, link),

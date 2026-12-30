@@ -76,7 +76,7 @@ pub(crate) fn sweep(
         _ => unreachable!("sweep"),
     };
     Context::new(&scene, Some(&nav), idle)
-        .resolve(tool)
+        .resolve_input(tool)
         .map(drop)
 }
 
@@ -350,7 +350,28 @@ fn check(name: &str, context: &Context<'_, '_>, expected: [&str; 21]) {
         } else {
             Err(reason.to_owned())
         };
-        assert_eq!(answer, want, "{name} {}", tool.label());
+        assert_eq!(
+            context.resolve_input(tool).map(drop),
+            want,
+            "{name} {}",
+            tool.label()
+        );
+        if reason == SOLID
+            || context.scene.sketches.is_some()
+                && matches!(
+                    reason,
+                    DRAWING | "Select a sketch with a non-construction point."
+                )
+        {
+            assert_eq!(
+                context.resolve(tool),
+                Ok(Start::Choose(tool)),
+                "{name} {}",
+                tool.label()
+            );
+        } else {
+            assert_eq!(answer, want, "{name} {}", tool.label());
+        }
     }
 }
 
@@ -498,8 +519,8 @@ fn hidden_body_cannot_seed_a_command_from_either_surface() {
             ..Default::default()
         };
         let context = Context::new(&shown, Some(&nav), Ok(Access::Idle));
-        assert_eq!(context.start(Fillet), Ok(Start::Choose(Fillet)));
-        assert_eq!(context.start(Move), Ok(Start::Choose(Move)));
+        assert_eq!(context.resolve(Fillet), Ok(Start::Choose(Fillet)));
+        assert_eq!(context.resolve(Move), Ok(Start::Choose(Move)));
     }
 }
 
