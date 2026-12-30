@@ -144,6 +144,46 @@ impl Editor {
         }
         let mut visible = std::collections::BTreeSet::new();
         for curve in &draft.state.curves {
+            if let SketchGeometry::Text { at: anchor, text } = &curve.geometry {
+                if self
+                    .lettering
+                    .as_ref()
+                    .is_some_and(|form| form.id == curve.id)
+                {
+                    continue;
+                }
+                let rgb = if draft
+                    .state
+                    .selected
+                    .iter()
+                    .any(|s| s.whole() == Some(curve.id))
+                {
+                    SKETCH_SELECTED_COLOUR
+                } else if self.hovered.and_then(Selection::whole) == Some(curve.id) {
+                    SKETCH_HOVER_COLOUR
+                } else if curve.construction {
+                    SKETCH_CONSTRUCTION_COLOUR
+                } else {
+                    SKETCH_COLOUR
+                };
+                for stroke in text.strokes(curve.id, *anchor).unwrap_or_default() {
+                    let points = stroke
+                        .into_iter()
+                        .filter_map(|p| geometry::screen(camera, plane, p))
+                        .collect::<Vec<_>>();
+                    for pair in points.windows(2) {
+                        if layout.stroke(at(pair[0]), at(pair[1])) {
+                            visible.insert(curve.id);
+                        }
+                    }
+                    paint(points, colour(rgb), SKETCH_STROKE_PIXELS);
+                }
+                if let Some(pos) = geometry::screen(camera, plane, *anchor) {
+                    layout.handle(at(pos));
+                    painter.circle_filled(at(pos), 3., colour(rgb));
+                }
+                continue;
+            }
             let points = geometry::projected_curve(camera, plane, &draft.state, curve);
             for pair in points.windows(2) {
                 if layout.stroke(at(pair[0]), at(pair[1])) {
@@ -244,6 +284,19 @@ impl Editor {
                 } else {
                     SKETCH_COLOUR
                 };
+                if let SketchGeometry::Text { at: anchor, text } = &c.geometry {
+                    for stroke in text.strokes(c.id, *anchor).unwrap_or_default() {
+                        paint(
+                            stroke
+                                .into_iter()
+                                .filter_map(|p| geometry::screen(camera, plane, p))
+                                .collect(),
+                            colour(rgb),
+                            SKETCH_STROKE_PIXELS,
+                        );
+                    }
+                    continue;
+                }
                 paint(
                     if let Some(fit) = copies.splines.get(&c.id) {
                         fit.polyline()
@@ -577,7 +630,10 @@ impl Editor {
         if self.gesture.is_none()
             && let Some(draft) = self.draft.as_mut()
         {
-            super::entry::inline(&mut self.inline, ctx, draft, &self.labels, at, clip);
+            super::lettering::canvas(&mut self.lettering, ctx, draft, camera, region, clip);
+            if self.lettering.is_none() {
+                super::entry::inline(&mut self.inline, ctx, draft, &self.labels, at, clip);
+            }
         }
     }
 }

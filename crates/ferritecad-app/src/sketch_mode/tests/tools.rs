@@ -602,3 +602,4 @@ mod mirror;
 mod projections;
 
 mod entry;
+mod lettering;

@@ -50,7 +50,7 @@ read rather than a link that may move.
 | Font | Used for | Licence | Text |
 | --- | --- | --- | --- |
 | Hack Regular | the proportional and monospace faces | MIT (Hack), with DejaVu contributions in the public domain and Bitstream Vera's own permission notice | [`Hack-Regular.txt`](licences/fonts/Hack-Regular.txt) |
-| Ubuntu Light | the lighter interface face | Ubuntu Font Licence 1.0 | [`UFL.txt`](licences/fonts/UFL.txt) |
+| Ubuntu Light | the lighter interface face and sketch text (unchanged copy from `epaint_default_fonts` 0.36.1 in the document crate) | Ubuntu Font Licence 1.0 | [`UFL.txt`](licences/fonts/UFL.txt) |
 | Noto Emoji Regular | monochrome emoji | SIL Open Font License 1.1 | [`OFL.txt`](licences/fonts/OFL.txt) |
 | emoji-icon-font | interface glyphs | MIT | [`emoji-icon-font-mit-license.txt`](licences/fonts/emoji-icon-font-mit-license.txt) |
 

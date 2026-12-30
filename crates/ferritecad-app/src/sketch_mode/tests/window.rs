@@ -204,6 +204,7 @@ fn each_draft_command_has_its_own_hit_area_at_both_scales() {
                 "Circle",
                 "3-point arc",
                 "Spline",
+                "Text",
                 "Slot",
                 "Polygon",
                 "Trim",

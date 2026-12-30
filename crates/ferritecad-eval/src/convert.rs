@@ -184,6 +184,14 @@ fn evaluation_of(
     let mut presentation = SketchPresentation::of(id, plane, evaluated)?;
     for (curve, shown) in evaluated.curves.iter().zip(presentation.curves()) {
         match &curve.geometry {
+            SketchGeometry::Text { at, text } => {
+                if curve.bounds_profile() {
+                    match crate::text_segments(curve.id, text, *at) {
+                        Ok(parts) => segments.extend(parts.into_iter().map(Ok)),
+                        Err(error) => segments.push(Err(error)),
+                    }
+                }
+            }
             SketchGeometry::Spline { closed, .. } => {
                 let geometry =
                     fitted_spline_geometry(shown.spline().expect("presented spline"), *closed)?;

@@ -33,6 +33,8 @@
 //! Unknown types and corrupt payloads fail opening the document.
 
 mod cache;
+mod text;
+pub use text::{FontData, SketchText, TextAlign, TextFont, TextSpan};
 mod spline;
 pub use spline::CubicSpline;
 mod curve_edit;

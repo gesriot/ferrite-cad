@@ -33,6 +33,7 @@ impl SketchLabels {
         let mut counts = BTreeMap::new();
         for curve in curves {
             let kind = match curve.geometry {
+                SketchGeometry::Text { .. } => "Text",
                 SketchGeometry::Point { .. } => "Point",
                 SketchGeometry::Line { .. } => "Line",
                 SketchGeometry::Circle { .. } => "Circle",

@@ -31,6 +31,9 @@ pub(super) fn agrees(a: &SketchGeometry, b: &SketchGeometry) -> bool {
                     .zip(q)
                     .all(|(u, v)| u.id == v.id && near(u.at, v.at))
         }
+        (SketchGeometry::Text { at: a, text: p }, SketchGeometry::Text { at: b, text: q }) => {
+            near(*a, *b) && p == q
+        }
         (Point { at: a }, Point { at: b }) => near(*a, *b),
         (Line { start: a, end: e }, Line { start: b, end: f }) => near(*a, *b) && near(*e, *f),
         (
