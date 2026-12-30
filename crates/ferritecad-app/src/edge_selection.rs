@@ -8,6 +8,7 @@ use ferritecad_scene::EntityMeaning;
 use ferritecad_types::ObjectId;
 use ferritecad_viewport::{Hovered, Marked, PickId, RenderSnapshot};
 use std::collections::BTreeMap;
+pub(crate) mod chains;
 mod history;
 pub(crate) mod paint;
 pub(crate) use history::History;
@@ -164,6 +165,7 @@ pub(crate) struct Picker {
     cursor: [usize; 3],
     /// Clicks since the last drawn frame, in order. A slow frame can bring several.
     pending: Vec<(Kind, Choice)>,
+    groups: Vec<(chains::Batch, Option<Marked>)>,
     pointer: Hovered,
     hot: Option<Marked>,
     marks: Vec<Marked>,
@@ -284,6 +286,7 @@ impl Picker {
             choices: Default::default(),
             cursor: [0; 3],
             pending: Vec::new(),
+            groups: Vec::new(),
             pointer: Hovered::Nothing,
             hot: None,
             marks: Vec::new(),
@@ -605,6 +608,18 @@ pub(crate) fn draw(
             Err(reason) => *refusal = Some(reason),
         }
     }
+    changed |= picker.expand(kind, entries, refusal);
+    ui.horizontal(|ui| {
+        ui.label(format!("{} selected", entries.len()));
+        if ui
+            .add_enabled(!entries.is_empty(), egui::Button::new("Clear"))
+            .clicked()
+        {
+            entries.clear();
+            *refusal = None;
+            changed = true;
+        }
+    });
     let mut removed = None;
     for (index, entry) in entries.iter().enumerate() {
         ui.horizontal(|ui| {

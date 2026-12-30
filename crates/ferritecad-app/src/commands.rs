@@ -915,7 +915,7 @@ impl crate::App {
             planes || combining || placing || splitting || self.creates.sketch.picker().is_some();
         let input = live.feature_input.active();
         let measuring = !context && !picking && !input;
-        if (context && (live.preview.is_some() || input)) || (input && !picking) {
+        if (context && (live.preview.is_some() || input) && !picking) || (input && !picking) {
             return;
         }
         // Rounded rather than truncated, and refused outside the picture: a
@@ -1060,6 +1060,31 @@ impl crate::App {
                 [x, y],
                 live.egui.pixels_per_point(),
             );
+        }
+        let at = self.input.region().window((x as f32, y as f32));
+        let at = egui::pos2(at.0, at.1) / live.egui.pixels_per_point();
+        let model = live.feature_input.scene(&live.scene);
+        if can_pick
+            && self.creates.sketch.group_click(
+                model,
+                (
+                    crate::selection_at(
+                        hit,
+                        model.prepared.snapshot(),
+                        &model.faces,
+                        &model.edges,
+                        &model.vertices,
+                    )
+                    .marked(),
+                    hit.face(),
+                ),
+                at,
+                context,
+                shift,
+            )
+        {
+            self.input.request_redraw();
+            return;
         }
         let picker = self.creates.sketch.picker();
         if combining {

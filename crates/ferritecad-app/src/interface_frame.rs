@@ -163,6 +163,14 @@ pub(super) fn layout(
                 visibility,
                 input.section.map(|view| view.plane()),
             );
+            view.sections.sketch.chains.paint(
+                ui.ctx(),
+                input.camera(),
+                region,
+                snapshot,
+                visibility,
+                input.section.map(|v| v.plane()),
+            );
             let fillet = view.sections.sketch.fillets.active();
             if let Some(picker) = view.sections.sketch.picker() {
                 if fillet && let Some((shown, mask)) = preview {
