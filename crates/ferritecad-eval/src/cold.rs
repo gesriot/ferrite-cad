@@ -943,6 +943,14 @@ fn run<K: GeometryKernel + ?Sized>(
                     if operation == ferritecad_document::SolidOperation::Cut
                         && let Some(previous) = previous
                     {
+                        if let Source::Live(Some(accepted), _) = &source
+                            && restored
+                            && let Some(open) = accepted.cut_exterior.get(id)
+                        {
+                            state.cut_exterior.insert(*id, *open);
+                            state.keys.insert(*id, key);
+                            return Ok(());
+                        }
                         // Only the tool's faces decide whether this cut opens to the outside.
                         // Exclude every surviving descendant of a target face, including splits.
                         let names = &state.topology.features[id];
