@@ -9,6 +9,7 @@ mod drag;
 mod entry;
 mod framing;
 mod geometry;
+mod inference;
 mod integration;
 mod issues;
 mod mirror;
@@ -77,6 +78,7 @@ pub(crate) struct Editor {
     value_field: Option<(StableEntityId, f64, String)>,
     status: String,
     can_apply: bool,
+    inference: inference::Inference,
 }
 
 impl Editor {
@@ -441,6 +443,16 @@ impl Editor {
             }
         });
         let (point, snapped) = self.snapping.resolve(point, object, anchor, camera, plane);
+        self.inference.at = Some(at);
+        let resolved = self.inference.resolve(
+            draft,
+            camera,
+            plane,
+            point,
+            self.snapping.grid != crate::sketch::grid::Snap::Off && self.snapping.held.is_none(),
+        );
+        let snapped = snapped || resolved != point;
+        let point = resolved;
         self.snapped = snapped.then_some(point);
         self.cursor = Some(point);
         self.status.clear();
@@ -453,12 +465,13 @@ impl Editor {
             match draft.tool {
                 Tool::Select => draft.select(self.hovered, shift),
                 Tool::Slot | Tool::Polygon => self.profiles.click(draft, point),
-                _ => draft.click(point),
+                _ => self.inference.click(draft, point),
             }
         }
     }
 
     pub(crate) fn clear_pointer(&mut self) {
+        self.inference.clear();
         self.offset_tool.clear_preview();
         if self.draft.as_ref().is_some_and(|d| d.tool.curve_tool()) {
             self.status.clear();

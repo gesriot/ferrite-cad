@@ -494,10 +494,20 @@ fn a_line_uses_the_grid_then_its_latest_vertex_and_an_exact_object_snap() {
     if ferritecad_eval::solver_available() {
         assert_eq!(
             rules,
-            [&Rule::Coincident {
-                a: SketchPointRef::new(curves[1].id, S::End),
-                b: SketchPointRef::new(curves[2].id, S::Start),
-            }]
+            [
+                &Rule::Horizontal {
+                    a: SketchPointRef::new(curves[1].id, S::Start),
+                    b: SketchPointRef::new(curves[1].id, S::End)
+                },
+                &Rule::Coincident {
+                    a: SketchPointRef::new(curves[1].id, S::End),
+                    b: SketchPointRef::new(curves[2].id, S::Start),
+                },
+                &Rule::Coincident {
+                    a: SketchPointRef::new(curves[0].id, S::At),
+                    b: SketchPointRef::new(curves[2].id, S::End)
+                }
+            ]
         );
     } else {
         assert!(rules.is_empty());

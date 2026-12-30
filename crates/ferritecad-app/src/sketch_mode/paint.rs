@@ -78,6 +78,30 @@ impl Editor {
         let mut neighbours = std::collections::BTreeSet::new();
         let mut active = std::collections::BTreeSet::new();
         let mut names = Vec::new();
+        if draft.tool != super::Tool::Select
+            && !self.inference.disabled
+            && let Some(anchor) = self
+                .cursor
+                .and_then(|p| geometry::screen(camera, plane, p).map(at))
+        {
+            let words = self.inference.label();
+            if !words.is_empty() {
+                let label = painter.layout_no_wrap(
+                    words,
+                    egui::FontId::proportional(13.),
+                    egui::Color32::LIGHT_GREEN,
+                );
+                let top = (anchor - egui::vec2(-14., label.size().y + 16.))
+                    .min(clip.max - label.size() - egui::vec2(4., 4.))
+                    .max(clip.min + egui::vec2(4., 4.));
+                painter.rect_filled(
+                    egui::Rect::from_min_size(top, label.size()).expand(4.),
+                    3.,
+                    egui::Color32::from_black_alpha(230),
+                );
+                painter.galley(top, label, egui::Color32::LIGHT_GREEN);
+            }
+        }
         let constraints = || draft.state.constraints.iter().chain(&draft.proposals);
         if let Some(hover) = self.hovered
             && draft.tool == super::Tool::Select

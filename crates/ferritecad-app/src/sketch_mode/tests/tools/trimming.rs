@@ -86,7 +86,8 @@ fn native_mouse_trims_to_a_half_round_end_with_one_undo_per_cut() {
         draft(&w).message,
         concat!(
             "Removed: Coincident: Line 1 end, Line 2 start, ",
-            "Coincident: Line 2 end, Line 3 start, Vertical on Line 2"
+            "Coincident: Line 2 end, Line 3 start, Vertical on Line 2, ",
+            "Midpoint: Circle 1 center on Line 2"
         )
     );
     let frame = ui.paint(
@@ -149,6 +150,8 @@ fn native_extend_preview_and_click_stop_at_the_nearest_drawn_guide() {
     let (mut w, mut ui) = new_sketch(&root);
     ui.press(&mut w, "Off", false);
     ui.press(&mut w, "1 mm", false);
+    // Extend needs an unconstrained endpoint.
+    w.creates.sketch.viewport.inference.disabled = true;
     for (a, b) in [
         ((-10., 0.), (0., 0.)),
         ((15., -10.), (15., 10.)),
@@ -231,7 +234,10 @@ fn native_point_on_curve_uses_shift_selection_in_either_order() {
         click(&mut w, if reverse { b } else { a }, false);
         click(&mut w, if reverse { a } else { b }, true);
         press_rule(&mut ui, &mut w, "Point on curve");
-        let c = &draft(&w).state.constraints[0];
+        let [direction, c] = draft(&w).state.constraints.as_slice() else {
+            panic!("expected direction and point on curve");
+        };
+        assert!(matches!(direction.rule, R::Horizontal { .. }));
         assert_eq!(
             c.rule,
             R::PointOnCurve {
