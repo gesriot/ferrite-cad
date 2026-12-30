@@ -130,6 +130,7 @@ impl crate::sketch::Editor {
         self.fillets
             .picker()
             .or_else(|| self.chamfers.picker())
+            .or_else(|| self.step.picker())
             .or_else(|| self.shells.picker())
             .or_else(|| self.patterns.picker())
     }
@@ -162,6 +163,16 @@ pub(crate) struct Picker {
 }
 
 impl Picker {
+    pub(crate) fn body(&self) -> ObjectId {
+        self.body
+    }
+
+    pub(crate) fn mark(&mut self, meaning: ReferenceMeaning) {
+        if let Some(mark) = self.names.get(&meaning) {
+            self.marks.push(*mark);
+        }
+    }
+
     pub(crate) fn new(version: DocumentVersion, body: ObjectId, primary: Kind) -> Self {
         Self {
             version,

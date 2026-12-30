@@ -559,7 +559,8 @@ fn editors(ui: &mut egui::Ui, view: &mut View<'_>, answers: &mut Answers) {
             .draw_choices(ui, sections.can_edit, scene.document, scene.edit_source);
         let running = sections.creating;
         sections.sketch.draw(ui, running, outcome);
-        answers.editing_input = sections.sketch.input_target().is_some();
+        answers.editing_input =
+            sections.sketch.input_target().is_some() || sections.sketch.step.repair().is_some();
         answers.preview = sections
             .sketch
             .take_preview(!running && !sections.closing_form);

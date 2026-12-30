@@ -3133,17 +3133,10 @@ impl ApplicationHandler<AppEvent> for App {
                 {
                     self.sessions.release_stale_draft();
                 }
-                let proxy = self.proxy.clone();
-                live.feature_input.sync(
+                live.prepare_input(
                     &mut self.creates.sketch,
                     &mut self.sessions,
-                    &live.scene,
-                    move |address, result| {
-                        let _ = proxy.send_event(AppEvent::InputReady {
-                            address,
-                            result: Box::new(result),
-                        });
-                    },
+                    self.proxy.clone(),
                 );
                 let leave = tab_availability(
                     &self.creates,

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! A tab owns its supplier reading until Apply. The file chooser never opens a document.
-mod repair;
+pub(crate) mod repair;
 mod tree;
 mod worker;
 
@@ -127,6 +127,17 @@ impl Form {
 }
 
 impl Editor {
+    pub(crate) fn repair(&mut self) -> Option<(DocumentVersion, &mut repair::Review)> {
+        let f = self.form.as_mut()?;
+        let review = &mut f.reading.as_mut()?.repair;
+        review.picture.as_ref()?;
+        Some((f.version?, review))
+    }
+
+    pub(crate) fn picker(&mut self) -> Option<&mut crate::edge_selection::Picker> {
+        self.repair()?.1.picker.as_mut()
+    }
+
     pub(crate) fn active(&self) -> bool {
         self.form.is_some()
     }
