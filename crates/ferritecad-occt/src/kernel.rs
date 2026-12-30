@@ -1133,6 +1133,22 @@ impl GeometryKernel for OcctKernel {
         })
     }
 
+    fn edge_polyline(
+        &mut self,
+        edge: SubShapeHandle,
+        deflection_mm: f64,
+    ) -> Result<Vec<ferritecad_types::Point3>> {
+        if edge.kind() != SubShapeKind::Edge {
+            return Err(CadError::input("select a contour edge"));
+        }
+        let shape = self.raw(edge.shape())?;
+        self.session
+            .edge_polyline(shape, edge.index(), deflection_mm)?
+            .into_iter()
+            .map(|[x, y, z]| ferritecad_types::Point3::new(x, y, z))
+            .collect()
+    }
+
     fn analytic_edge(&mut self, edge: SubShapeHandle) -> Result<ferritecad_kernel::AnalyticEdge> {
         if edge.kind() != SubShapeKind::Edge {
             return Err(CadError::input("select an edge to project"));

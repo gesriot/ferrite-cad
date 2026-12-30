@@ -24,6 +24,7 @@ impl Task {
             Self::SaveAs(_) => Action::SaveAs,
             Self::Model(exports::ModelFormat::Fbx) => Action::ExportFbx,
             Self::Model(exports::ModelFormat::Step) => Action::ExportStep,
+            Self::Model(exports::ModelFormat::Dxf(_)) => Action::ExportDxf,
             Self::Stl(_) => Action::ExportStl,
         }
     }
@@ -179,6 +180,7 @@ impl App {
             Action::Step => ("STEP", "step"),
             Action::ExportFbx => ("FBX", exports::ModelFormat::Fbx.extension()),
             Action::ExportStep => ("STEP", exports::ModelFormat::Step.extension()),
+            Action::ExportDxf => ("DXF", "dxf"),
             Action::ExportStl => ("Binary STL", "stl"),
             _ => (
                 "FerriteCAD document",

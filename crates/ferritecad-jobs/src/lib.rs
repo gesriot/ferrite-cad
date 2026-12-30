@@ -59,6 +59,8 @@ mod recovery;
 mod save;
 mod session;
 pub use live::{LiveDocument, LiveEvaluator, PendingRevision};
+mod dxf;
+pub use dxf::{DXF_EXPORT_SOURCE_IS_DESTINATION, DxfExport, DxfSource, export_document_as_dxf};
 mod step;
 mod stl;
 pub use step::{

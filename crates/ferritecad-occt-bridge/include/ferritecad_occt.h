@@ -311,6 +311,11 @@ FcOcctStatus fc_occt_extrude(FcOcctSession *session, const FcOcctPlane *plane,
 FcOcctStatus fc_occt_analytic_edge(FcOcctSession *session, uint64_t shape,
     uint64_t edge, uint64_t *vertices, double *data, FcOcctError *error) FC_OCCT_NOEXCEPT;
 
+/* Count first with a null buffer, then fill capacity xyz triples. */
+FcOcctStatus fc_occt_edge_polyline(FcOcctSession *session, uint64_t shape,
+    uint64_t edge, double deflection, double *points, size_t capacity,
+    size_t *count, FcOcctError *error) FC_OCCT_NOEXCEPT;
+
 /* Returns the point of the exact vertex occurrence. */
 FcOcctStatus fc_occt_vertex_point(FcOcctSession *session, uint64_t shape,
     uint64_t vertex, double *point, FcOcctError *error) FC_OCCT_NOEXCEPT;

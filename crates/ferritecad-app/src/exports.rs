@@ -222,6 +222,11 @@ pub(crate) enum ExportStatus {
         file: WroteFile,
         omissions: Vec<OmittedWords>,
     },
+    WroteDxf {
+        destination: String,
+        paths: usize,
+        unit: String,
+    },
     /// A published STEP file with its unit and any omitted Bodies.
     WroteStep {
         destination: String,
@@ -287,6 +292,11 @@ impl ExportStatus {
             Self::Wrote { destination, .. } => {
                 format!("{EXPORTED_WITH_OMISSIONS}: {destination}")
             }
+            Self::WroteDxf {
+                destination,
+                paths,
+                unit,
+            } => format!("Exported DXF ({paths} paths, {unit}) {destination}"),
             Self::WroteStep {
                 destination,
                 complete,
@@ -373,6 +383,7 @@ pub(crate) enum ModelFormat {
     #[default]
     Fbx,
     Step,
+    Dxf(ferritecad_jobs::DxfSource),
 }
 
 impl ModelFormat {
@@ -380,6 +391,7 @@ impl ModelFormat {
         match self {
             Self::Fbx => "fbx",
             Self::Step => "step",
+            Self::Dxf(_) => "dxf",
         }
     }
 
@@ -387,6 +399,7 @@ impl ModelFormat {
         match self {
             Self::Fbx => SOURCE_IS_DESTINATION,
             Self::Step => ferritecad_jobs::STEP_EXPORT_SOURCE_IS_DESTINATION,
+            Self::Dxf(_) => ferritecad_jobs::DXF_EXPORT_SOURCE_IS_DESTINATION,
         }
     }
 }
@@ -828,6 +841,41 @@ pub(crate) fn finish_export(
         generation,
         outcome
             .map(|exported| ExportStatus::of(display(exported.destination()), exported.report())),
+    )
+}
+
+pub(crate) fn finish_dxf_export(
+    exports: &mut Exports,
+    input: &mut ViewportInput,
+    generation: ExportGeneration,
+    outcome: Result<ferritecad_jobs::DxfExport>,
+) -> bool {
+    finish_outcome(
+        exports,
+        input,
+        generation,
+        outcome.map(|f| ExportStatus::WroteDxf {
+            destination: display(&f.destination),
+            paths: f.paths,
+            unit: f.unit.symbol().to_owned(),
+        }),
+    )
+}
+
+pub(crate) fn run_dxf_export(
+    document: &Path,
+    destination: &Path,
+    replace: bool,
+    source: ferritecad_jobs::DxfSource,
+    context: &OperationContext,
+) -> Result<ferritecad_jobs::DxfExport> {
+    ferritecad_jobs::export_document_as_dxf(
+        document,
+        destination,
+        existing(replace),
+        source,
+        OcctKernel::new,
+        context,
     )
 }
 

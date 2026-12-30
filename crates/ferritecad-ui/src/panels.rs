@@ -66,6 +66,7 @@ pub struct Chosen {
     pub export: bool,
     /// Request an exact STEP file of the accepted model.
     pub export_step: bool,
+    pub export_dxf: Option<usize>,
     /// The user has stopped waiting for the document being read.
     pub cancel: bool,
     /// The user has stopped waiting for the export being written.
@@ -1296,6 +1297,7 @@ pub struct Activity<'a> {
     /// failed or was given up on leaves nothing to export.
     pub can_export: bool,
     pub can_export_stl: bool,
+    pub dxf_sources: &'a [&'a str],
     /// Whether an export is running and has not already been told to stop.
     pub can_cancel_export: bool,
     /// Whether the picture can say where what is chosen actually is.
@@ -1404,6 +1406,25 @@ pub fn toolbar_actions(ui: &mut egui::Ui, activity: Activity<'_>) -> Chosen {
         chosen.export_step = ui
             .add_enabled(activity.can_export, egui::Button::new("Export STEP…"))
             .clicked();
+        ui.add_enabled_ui(
+            activity.can_export && !activity.dxf_sources.is_empty(),
+            |ui| {
+                ui.menu_button("Export DXF…", |ui| {
+                    egui::ScrollArea::vertical()
+                        .max_height(280.)
+                        .show(ui, |ui| {
+                            for (i, name) in activity.dxf_sources.iter().enumerate() {
+                                if ui.button(*name).clicked() {
+                                    chosen.export_dxf = Some(i);
+                                    ui.close();
+                                }
+                            }
+                        });
+                });
+            },
+        )
+        .response
+        .on_disabled_hover_text("Select a planar face or open a document with a sketch");
         chosen.export = ui
             .add_enabled(activity.can_export, egui::Button::new(EXPORT_FBX))
             .clicked();
@@ -2053,7 +2074,7 @@ mod tests {
         };
         let output = toolbar_at_width(&context, activity, 988.);
         let centre = visible_toolbar_text(&output, "Export STEP…", 988.).center();
-        for label in [EXPORT_FBX, "Export STL…"] {
+        for label in ["Export DXF…", EXPORT_FBX, "Export STL…"] {
             let neighbour = visible_toolbar_text(&output, label, 988.).center();
             assert!((centre.y - neighbour.y).abs() < 1.);
             assert!(centre.x < neighbour.x);
