@@ -407,6 +407,8 @@ fn native_double_click_and_rename_address_the_second_matching_cut_and_undo_once(
     }
     text_rect(&widget_frame(&mut w, &ctx, vec![]).0, "Edit Cut 'same #3'");
     w.creates.sketch.dismiss();
+    // The form had the keyboard in its first number. One frame gives it back.
+    widget_frame(&mut w, &ctx, vec![]);
     let rename = widget_frame(&mut w, &ctx, vec![key_event(egui::Key::F2)])
         .1
         .expect("rename");

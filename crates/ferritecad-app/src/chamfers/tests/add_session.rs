@@ -78,7 +78,7 @@ pub(crate) fn add_draft_state(e: &crate::sketch::Editor) -> String {
 }
 
 #[test]
-fn enter_activates_the_focused_control_and_submits_only_after_leaving_a_number() {
+fn enter_activates_the_focused_control_and_applies_from_a_number() {
     use egui::{Event, Key};
     let (_root, path, reading) = plate();
     let session = opened(&path);
@@ -142,11 +142,10 @@ fn enter_activates_the_focused_control_and_submits_only_after_leaving_a_number()
             }
             assert!(focused(), "Tab did not reach {target}");
         }
-        let (_, mut applied) = draw(Some(Key::Enter));
+        let (_, applied) = draw(Some(Key::Enter));
         if target == "1.0625" {
-            // The first Enter leaves the number, so a view key cannot extend it.
-            assert!(!applied && !ctx.egui_wants_keyboard_input());
-            (_, applied) = draw(Some(Key::Enter));
+            // A view key pressed next cannot extend the number.
+            assert!(!ctx.egui_wants_keyboard_input());
         }
         assert_eq!(
             applied,

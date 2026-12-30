@@ -716,6 +716,7 @@ fn slow_step_names_the_file_and_cancel_drops_the_pending_reply() {
     );
 }
 
+#[test]
 fn fewer_clicks_hole_accepts_generated_centres_and_escape_keeps_the_sketch() {
     let Some(mut l) = Lesson::new() else {
         return;
