@@ -19,6 +19,7 @@ pub struct CheckpointRow<'a> {
     pub name: &'a str,
     /// When it was made, as a person reads a time.
     pub created: &'a str,
+    pub exact: &'a str,
     /// Whether it holds the model on screen.
     pub current: bool,
 }
@@ -71,7 +72,8 @@ pub fn checkpoint_panel(
             for (index, row) in panel.rows.iter().enumerate() {
                 ui.horizontal_wrapped(|ui| {
                     let marker = if row.current { " · on screen" } else { "" };
-                    ui.label(format!("{} – {}{marker}", row.name, row.created));
+                    ui.label(format!("{} – {}{marker}", row.name, row.created))
+                        .on_hover_text(row.exact);
                     if ui
                         .add_enabled(panel.act.is_ok(), egui::Button::new(RESTORE_CHECKPOINT))
                         .clicked()
@@ -161,12 +163,14 @@ mod tests {
         let rows = [
             CheckpointRow {
                 name: "Before cut",
-                created: "2026-10-08 07:12:33 UTC",
+                created: "yesterday",
+                exact: "8 October 2026 at 07:12:33",
                 current: false,
             },
             CheckpointRow {
                 name: "Before cut",
-                created: "2026-10-08 07:13:00 UTC",
+                created: "5 minutes ago",
+                exact: "8 October 2026 at 07:13:00",
                 current: true,
             },
         ];
@@ -199,7 +203,7 @@ mod tests {
             let all = texts(&output);
             assert!(
                 all.iter()
-                    .any(|t| t == "Before cut – 2026-10-08 07:13:00 UTC · on screen"),
+                    .any(|t| t == "Before cut – 5 minutes ago · on screen"),
                 "{all:?}"
             );
             assert!(

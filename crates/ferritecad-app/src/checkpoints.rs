@@ -67,7 +67,7 @@ pub(crate) fn availability(
 
 /// One row's words: its name, when it was made, and whether it holds the model
 /// on screen.
-pub(crate) fn rows(snapshot: &Snapshot) -> Vec<(String, String, bool)> {
+pub(crate) fn rows(snapshot: &Snapshot) -> Vec<(String, crate::dates::Date, bool)> {
     let drawn = snapshot.drawn_model();
     snapshot
         .checkpoints()
@@ -90,11 +90,6 @@ pub(crate) fn usage(snapshot: &Snapshot) -> String {
     )
 }
 
-/// `2026-10-08T07:12:33.123Z` as a person reads it; anything else as stored.
-pub(crate) fn shown_time(entry: &CheckpointEntry) -> String {
-    let stamp = &entry.created_at;
-    match (stamp.get(..10), stamp.get(11..19), stamp.as_bytes().get(10)) {
-        (Some(date), Some(time), Some(b'T')) => format!("{date} {time} UTC"),
-        _ => stamp.clone(),
-    }
+pub(crate) fn shown_time(entry: &CheckpointEntry) -> crate::dates::Date {
+    crate::dates::Date::checkpoint(&entry.created_at, crate::dates::now())
 }

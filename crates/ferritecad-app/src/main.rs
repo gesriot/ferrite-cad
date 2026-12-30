@@ -31,6 +31,7 @@ mod chamfers;
 mod checkpoints;
 mod creates;
 mod cuts;
+mod dates;
 mod dialogs;
 mod entity_names;
 use entity_names::{TopologyWords, topology_name, topology_words};
@@ -3345,7 +3346,8 @@ impl ApplicationHandler<AppEvent> for App {
                         rows.iter()
                             .map(|(name, created, current)| ferritecad_ui::CheckpointRow {
                                 name,
-                                created,
+                                created: &created.short,
+                                exact: &created.exact,
                                 current: *current,
                             })
                             .collect()
@@ -3450,7 +3452,8 @@ impl ApplicationHandler<AppEvent> for App {
                             refused: self.recoveries.refused(),
                             can_act: can_recover,
                             outcome: self.recoveries.outcome(),
-                            line: recovery_line.as_deref(),
+                            line: recovery_line.as_ref().map(|(line, _)| line.as_str()),
+                            exact: recovery_line.as_ref().and_then(|(_, time)| time.as_deref()),
                         },
                         checkpoints: checkpoint_words.as_ref().map(|(_, usage)| {
                             (
@@ -4883,7 +4886,7 @@ impl App {
         let confirmed = self.live.as_ref().is_some_and(|live| {
             self.dialogs.confirm_delete_checkpoint(
                 &entry.name,
-                &checkpoints::shown_time(&entry),
+                &checkpoints::shown_time(&entry).exact,
                 &live.window,
             )
         });
