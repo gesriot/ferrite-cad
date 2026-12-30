@@ -5865,6 +5865,12 @@ impl Live {
             &mut scene.sketches,
             &sections.sketch.viewport,
         )?;
+        if sections.sketch.viewport.needs_face_extent() {
+            sections
+                .sketch
+                .viewport
+                .face_extent(scene.selection.bounds(scene.prepared.snapshot()));
+        }
         sections.sketch.viewport.look(input);
         sections.sketch.shapes.initial_view(input)?;
         if sections.sketch.viewport.active() && !sections.sketch.viewport.projecting() {

@@ -597,3 +597,5 @@ mod splines;
 mod corners;
 mod mirror;
 mod projections;
+
+mod entry;

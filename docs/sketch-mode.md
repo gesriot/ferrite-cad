@@ -15,6 +15,22 @@ The camera looks down the plane normal with the plane's Y axis up. **Look at ske
 restores this view. Orbit, pan and zoom use the tab's camera. An edge-on view cannot
 place a point. Other bodies and drawings remain visible while you edit.
 
+An empty sketch starts with about 100 mm in view. On a face it frames the face.
+Snap to the axes or their intersection. With the solver, placing the first point
+at the origin fixes it there. The first typed size fits the drawing if it would
+extend off screen. Navigating the view cancels this automatic fit.
+
+## Type while drawing
+
+Pick the starting point and point in the intended direction. Type a line
+length, circle radius, rectangle width and height, or slot centre distance
+and full width. For an arc, make both initial picks first and type a radius.
+On a three-point arc, point to the side of the chord for the short arc.
+Press Tab between sizes and Enter to place. Fractions and explicit units
+work together, for example `3/4 in`. A negative length reverses a line or slot.
+With the solver, the sizes are driving dimensions. In **Select**, double-click
+a driving label, type a replacement and press Enter. Reference labels stay read-only.
+
 ## Tools and selection
 
 - **Line** starts a polyline. Click to add each side. Click its snapped start to close
@@ -23,9 +39,10 @@ place a point. Other bodies and drawings remain visible while you edit.
   draft Undo step, including the closing joint. Without PlaneGCS the sides stay independent.
 - **Rectangle** takes two opposite corners. For exact sizes, pick the first corner,
   type the width in the displayed unit, press Tab, type the height and press Enter or click
-  **Place rectangle**. Typed sizes extend from the first corner along positive X and Y.
+  **Place rectangle**. The pointer chooses the quadrant. A leading `+` or `-`
+  sets the direction of that coordinate explicitly.
   With PlaneGCS, the four sides share four Coincident joints, two Horizontal and two
-  Vertical rules. Typed sizes add two Distance rules, leaving just the position free.
+  Vertical rules. Typed sizes add two Distance rules.
   Undo removes the whole rectangle in one step.
 - **3-point arc** takes the start, the end, then a point on the desired side of the
   chord. The preview follows the sweep through that point, including a long arc.
@@ -39,8 +56,8 @@ place a point. Other bodies and drawings remain visible while you edit.
   the first point or choose **Close spline** to make a smooth closed contour.
   **Back**, Backspace or Undo removes the last pick. Escape cancels the stroke.
   If the curve crosses itself, back up and choose a different point.
-- **Slot** takes two end centres and a width in the displayed unit. Set **Width** before
-  the second pick. The straight length is the distance between centres. The
+- **Slot** takes two end centres and a width in the displayed unit. For mouse placement,
+  set **Width** before the first pick. The straight length is the distance between centres. The
   overall length is that distance plus the width. Select either dimension to edit it.
 - **Polygon** takes a centre and a second point. Enter 3 to 255 sides.
   **Inscribed** places a vertex at the second point and sets the vertex radius.
@@ -54,7 +71,7 @@ place a point. Other bodies and drawings remain visible while you edit.
   are stored.
 - Both tools preview the outline after the first pick. Escape cancels it.
   Each finished outline is one undo step. With the solver, the automatic rules
-  leave translation and rotation free. Without it, only the outline is added.
+  allow rotation and, away from the origin, translation. Without it, only the outline is added.
   See [CLI examples](edit-transactions.md#slots-and-regular-polygons).
 - **Circle** takes a centre and a point on the rim. Escape cancels the pending circle.
   A zero radius adds nothing. For a ring, draw an outer and an inner circle. To keep them

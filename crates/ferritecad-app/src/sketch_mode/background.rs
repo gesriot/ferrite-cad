@@ -74,6 +74,7 @@ impl Draft {
             construction: self.construction,
             tool: self.tool,
             pending: self.pending.clone(),
+            pin_first: self.pin_first,
             message: String::new(),
             rejected: None,
             proposals: Vec::new(),

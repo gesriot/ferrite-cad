@@ -72,6 +72,7 @@ impl Editor {
         let draw = |geometry: &SketchGeometry, colour, width| {
             paint(geometry::projected(camera, plane, geometry), colour, width)
         };
+        super::framing::axes(&painter, |p| geometry::screen(camera, plane, p).map(at));
         let marks = draft.marks();
         let mut layout = layout::Layout::new(clip);
         let mut neighbours = std::collections::BTreeSet::new();
@@ -501,6 +502,12 @@ impl Editor {
                 }
             }
         }
+        if let Some(cursor) = self.cursor
+            && let Some(pos) = project(cursor)
+            && let Some(caption) = self.sizes.caption(draft, cursor)
+        {
+            super::entry::hint(&painter, pos, caption);
+        }
         if let Some(point) = self
             .snapped
             .and_then(|p| geometry::screen(camera, plane, p))
@@ -510,6 +517,11 @@ impl Editor {
                 6. / scale,
                 egui::Stroke::new(1.5 / scale, colour(SKETCH_HOVER_COLOUR)),
             );
+        }
+        if self.gesture.is_none()
+            && let Some(draft) = self.draft.as_mut()
+        {
+            super::entry::inline(&mut self.inline, ctx, draft, &self.labels, at, clip);
         }
     }
 }
