@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 use ferritecad_document::{
-    DimensionKind, Document, DocumentVersion, DrawingTarget, EditChange, SheetDimension,
+    DimensionKind, Document, DocumentVersion, DrawingNote, DrawingTarget, EditChange,
+    ProjectionAngle, SectionView, SheetDimension, SheetView, Tolerance,
 };
 use ferritecad_jobs::{
     EditRequest,
@@ -26,10 +27,8 @@ enum Action {
         output: PathBuf,
         #[arg(long)]
         title: Option<String>,
-        #[arg(long, default_value = "1:1")]
-        scale: String,
-        #[arg(long, default_value = "A4")]
-        sheet: String,
+        #[command(flatten)]
+        setup: Setup,
         #[arg(
             long,
             value_delimiter = ',',
@@ -39,6 +38,26 @@ enum Action {
         #[arg(long)]
         body: Vec<ObjectId>,
         /// Dimension the overall sizes and holes.
+        #[arg(long)]
+        auto: bool,
+    },
+    /// Change a sheet, add a view or annotate an existing dimension.
+    Revise {
+        path: PathBuf,
+        #[arg(short, long)]
+        output: PathBuf,
+        #[command(flatten)]
+        setup: Setup,
+        #[arg(long)]
+        add_view: Option<String>,
+        /// Dimension number, starting at one in the export listing.
+        #[arg(long)]
+        dimension: Option<usize>,
+        /// ±0.1, +0.2/-0.1 or H7. Pass an empty string to remove.
+        #[arg(long, requires = "dimension")]
+        tolerance: Option<String>,
+        #[arg(long, requires = "dimension")]
+        text: Option<String>,
         #[arg(long)]
         auto: bool,
     },
@@ -68,6 +87,39 @@ enum Action {
         #[arg(long)]
         force: bool,
     },
+}
+
+#[derive(Debug, clap::Args)]
+struct Setup {
+    /// A4, A3, A2 or auto.
+    #[arg(long)]
+    sheet: Option<String>,
+    /// An explicit ratio or auto.
+    #[arg(long)]
+    scale: Option<String>,
+    /// First angle (E) or third angle (A).
+    #[arg(long)]
+    projection: Option<String>,
+    /// Source, cut direction and model coordinate in mm, e.g. top:v:15.
+    #[arg(long)]
+    section: Option<String>,
+    /// General tolerances and surface finish.
+    #[arg(long)]
+    conditions: Option<String>,
+    /// Leader text. Give its tip and label position in paper mm.
+    #[arg(long, requires = "leader")]
+    note: Option<String>,
+    #[arg(long,requires="note",num_args=4,value_names=["TIP_X","TIP_Y","X","Y"])]
+    leader: Vec<f64>,
+}
+
+fn paper(name: &str) -> Result<Paper> {
+    match name.to_ascii_uppercase().as_str() {
+        "A4" => Ok(Paper::A4),
+        "A3" => Ok(Paper::A3),
+        "A2" => Ok(Paper::A2),
+        _ => Err(CadError::input("Choose A4, A3, A2 or auto.")),
+    }
 }
 
 fn view(s: &str) -> Result<View> {
@@ -104,43 +156,154 @@ pub fn run(args: Args) -> Result<ExitCode> {
     let ctx = OperationContext::default();
     let (path, output) = match &args.action {
         Action::Create { path, output, .. }
+        | Action::Revise { path, output, .. }
         | Action::Add { path, output, .. }
         | Action::Export { path, output, .. } => (path.clone(), output.clone()),
     };
     let doc = Document::open_read_only(&path)?;
-    let saved = doc.drawing_sheet()?.is_some();
+    let mut plan = doc.drawing_sheet()?;
     let mut options = Options::default();
+    let mut defaults = Sheet::defaults(&doc);
     if let Action::Create {
-        scale,
-        sheet,
-        view: views,
         body,
+        view: views,
+        setup,
         ..
     } = &args.action
     {
-        if saved {
+        if plan.is_some() {
             return Err(CadError::input("The document already has a drawing."));
         }
-        options.scale = drawing::scale(scale)?;
         options.views = views.iter().map(|s| view(s)).collect::<Result<_>>()?;
         options.bodies = body.iter().copied().collect();
-        options.paper = match sheet.to_ascii_uppercase().as_str() {
-            "A4" => Paper::A4,
-            "A3" => Paper::A3,
-            "A2" => Paper::A2,
-            _ => return Err(CadError::input("Choose A4, A3 or A2.")),
-        };
-    } else if !saved {
+        if let Some(s) = setup.scale.as_deref().filter(|s| *s != "auto") {
+            options.scale = drawing::scale(s)?;
+            defaults.auto_scale = false;
+        }
+        if let Some(s) = setup.sheet.as_deref().filter(|s| *s != "auto") {
+            options.paper = paper(s)?;
+            defaults.auto_paper = false;
+        }
+    } else if plan.is_none() {
         return Err(CadError::input("Create a drawing first."));
     }
-    let mut sheet = Sheet::read(&doc, &options, OcctKernel::new, &ctx)?;
+    if let Action::Revise {
+        setup,
+        add_view,
+        dimension,
+        text,
+        tolerance,
+        ..
+    } = &args.action
+    {
+        let p = plan.as_mut().expect("saved sheet");
+        if let Some(name) = add_view {
+            p.views.push(SheetView {
+                view: view(name)?,
+                ..p.views[0]
+            });
+        }
+        if add_view.is_some()
+            || setup.section.is_some()
+            || setup.projection.is_some()
+            || setup.scale.is_some()
+            || setup.sheet.is_some()
+        {
+            let l = p.layout.get_or_insert(ferritecad_document::SheetLayout {
+                projection: ProjectionAngle::Third,
+                auto_scale: false,
+                auto_paper: false,
+                positioned: true,
+            });
+            l.positioned = false;
+            if let Some(s) = &setup.scale {
+                l.auto_scale = s == "auto";
+                if !l.auto_scale {
+                    p.views[0].scale = drawing::scale(s)?;
+                }
+            }
+            if let Some(s) = &setup.sheet {
+                l.auto_paper = s == "auto";
+                if !l.auto_paper {
+                    p.size = paper(s)?.size();
+                }
+            }
+        }
+        if let Some(n) = dimension {
+            let d = n
+                .checked_sub(1)
+                .and_then(|i| p.dimensions.get_mut(i))
+                .ok_or_else(|| CadError::input("Choose a listed dimension number."))?;
+            if let Some(s) = text {
+                d.style.text = s.clone();
+            }
+            if let Some(s) = tolerance {
+                d.style.tolerance = Tolerance::parse(s)?;
+            }
+        }
+    }
+    let mut sheet = Sheet::compose(&doc, &options, plan, defaults, OcctKernel::new, &ctx)?;
+    if let Action::Create {
+        title: Some(title), ..
+    } = &args.action
+    {
+        sheet.plan.title = title.clone();
+    }
     match args.action {
-        Action::Create { title, auto, .. } => {
-            if let Some(title) = title {
-                sheet.plan.title = title;
+        Action::Create { auto, setup, .. } | Action::Revise { auto, setup, .. } => {
+            if let Some(s) = setup.conditions {
+                sheet.plan.conditions = s;
+            }
+            if let Some(s) = setup.note {
+                let v = setup.leader;
+                sheet.plan.notes.push(DrawingNote {
+                    text: s,
+                    tip: [v[0], v[1]],
+                    at: [v[2], v[3]],
+                });
+            }
+            if setup.section.is_some() || setup.projection.is_some() {
+                if let Some(s) = setup.projection {
+                    sheet
+                        .plan
+                        .layout
+                        .as_mut()
+                        .expect("arranged sheet")
+                        .projection = match s.to_lowercase().as_str() {
+                        "e" | "first" => ProjectionAngle::First,
+                        "a" | "third" => ProjectionAngle::Third,
+                        _ => return Err(CadError::input("Choose E or A.")),
+                    };
+                }
+                if let Some(s) = setup.section {
+                    let error = || CadError::input("Use a section such as front:v:10 or top:h:15.");
+                    let parts: Vec<_> = s.split(':').collect();
+                    sheet.plan.section = match parts.as_slice() {
+                        ["none"] => None,
+                        [source, dir, offset] => Some(SectionView {
+                            source: view(source)?,
+                            offset: offset.parse().map_err(|_| error())?,
+                            vertical: match *dir {
+                                "v" => true,
+                                "h" => false,
+                                _ => return Err(error()),
+                            },
+                            center: [0.; 2],
+                        }),
+                        _ => return Err(error()),
+                    };
+                }
+                sheet = Sheet::compose(
+                    &doc,
+                    &options,
+                    Some(sheet.plan),
+                    defaults,
+                    OcctKernel::new,
+                    &ctx,
+                )?;
             }
             if auto {
-                sheet.auto()?
+                sheet.auto()?;
             }
         }
         Action::Add {
@@ -174,6 +337,7 @@ pub fn run(args: Args) -> Result<ExitCode> {
                 at: [at[0], at[1]],
                 view,
                 automatic: false,
+                style: Default::default(),
             };
             if sheet.measure(&dim).is_none() {
                 return Err(CadError::input(
@@ -184,6 +348,12 @@ pub fn run(args: Args) -> Result<ExitCode> {
         }
         Action::Export { force, .. } => {
             let page = sheet.page();
+            for (i, d) in page.dimensions.iter().enumerate() {
+                println!("{}  {}", i + 1, d.label.text);
+            }
+            if sheet.plan.section.is_some() {
+                println!("Section area {:.7} mm²", sheet.section_area());
+            }
             let bytes = page.publish(&path, &output, crate::replacing(force), &ctx)?;
             let missing = page.dimensions.iter().filter(|d| d.label.missing).count();
             println!(

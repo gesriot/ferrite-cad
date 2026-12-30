@@ -298,8 +298,28 @@ of display zoom and mesh quality.
 Run `ferritecad drawing create part.fcad -o sheet.fcad --auto --title Plate`
 to add a sheet to a new copy. Options include `--sheet A4`, `--scale 1:1`,
 `--view front,top,right,isometric` and repeated `--body ID`. Auto adds
-overall dimensions and groups matching holes. Omit it for an empty set
-of dimensions.
+overall sizes, walls, steps, bore locations, depths and thread lengths.
+It groups matching holes. Omit it for an empty set of dimensions.
+Read any warnings beside the title block before releasing the drawing.
+
+New metric sheets use first angle. Use `--projection A` for third angle
+(the inch default) or `--projection E` for first angle. The paper and
+scale default to `auto`. Fix either one independently or set it back to
+`auto` with `drawing revise`.
+
+`ferritecad drawing revise sheet.fcad -o cut.fcad --section top:v:15 --conditions "ISO 2768-m  Ra 3,2"`
+
+The section line runs vertically through x = 15 mm in Top. Use
+`front:h:8` for a horizontal line at z = 8 mm in Front, or `none` to
+remove the cut. The coordinate is in model millimetres. Choose a
+transverse plane for ribs and fasteners. All cut material is hatched.
+Use `--add-view right` to add an absent view.
+
+Export lists the dimension numbers. For example, use
+`ferritecad drawing revise cut.fcad -o fitted.fcad --dimension 1 --tolerance H7 --text REF`.
+Other tolerance forms include `±0.05` and `+0.02/-0.01` in display units.
+Use `--note "Deburr" --leader 80 60 105 45` for a free note with the
+tip at (80, 60) and text at (105, 45) in paper millimetres.
 
 Take edge or cylindrical face references from the measurements in
 `ferritecad rebuild sheet.fcad --cold --json`. Use the complete reference,

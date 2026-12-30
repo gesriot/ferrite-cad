@@ -2,8 +2,8 @@
 //! Only uniquely named, measured supports leave the owning kernel thread.
 use super::{View, project};
 use ferritecad_document::{
-    DrawingTarget, EndCondition, EntityKind, HoleExtent, ObjectPayload, ObjectRecord,
-    ReferenceMeaning, Screw, Selection, SolidOperation, Thread,
+    DrawingTarget, EntityKind, ObjectPayload, ObjectRecord, ReferenceMeaning, Screw, Selection,
+    Thread,
 };
 use ferritecad_eval::RebuildResult;
 use ferritecad_kernel::{
@@ -21,8 +21,14 @@ fn xyz(p: Point3) -> World {
 pub(super) enum Callout {
     Through,
     Blind(f64),
-    Bore,
-    Thread(f64, f64, bool),
+    Thread {
+        size: f64,
+        pitch: f64,
+        left: bool,
+        depth: f64,
+        through: bool,
+        external: bool,
+    },
 }
 
 #[derive(Debug)]
@@ -93,6 +99,9 @@ impl Support {
 
 #[derive(Debug, Default)]
 pub(super) struct Model {
+    pub threads: BTreeSet<ObjectId>,
+    pub cut: Option<ferritecad_document::SectionView>,
+    pub profiles: Vec<ferritecad_kernel::DrawingSection>,
     pub members: BTreeMap<DrawingTarget, Support>,
     pub materials: BTreeSet<String>,
     pub names: Vec<String>,
@@ -111,6 +120,12 @@ impl Model {
         context: &OperationContext,
     ) -> Result<()> {
         let body = object.id;
+        self.threads.extend(
+            objects
+                .iter()
+                .filter(|o| matches!(o.payload, ObjectPayload::Thread(_)))
+                .map(|o| o.id),
+        );
         let ObjectPayload::Body(info) = &object.payload else {
             return Ok(());
         };
@@ -171,25 +186,24 @@ impl Model {
                     .iter()
                     .find(|o| o.id == producer)
                     .map(|o| &o.payload);
-                let callout = wall.internal.then(|| match source {
-                    Some(ObjectPayload::Hole(h))
-                        if (h.diameter.value() - wall.diameter).abs() < 1e-7 =>
+                let callout = wall.internal.then(|| {
+                    if let Some(ObjectPayload::Hole(h)) = source
+                        && (h.diameter.value() - wall.diameter).abs() < 1e-7
+                        && let Some(Screw::Tapped { size, pitch }) = h.screw
                     {
-                        if let Some(Screw::Tapped { size, pitch }) = h.screw {
-                            Callout::Thread(size, pitch, false)
-                        } else if matches!(h.extent, HoleExtent::ThroughAll) {
-                            Callout::Through
-                        } else {
-                            Callout::Blind(wall.length)
+                        Callout::Thread {
+                            size,
+                            pitch,
+                            left: false,
+                            depth: wall.length,
+                            through: wall.through,
+                            external: false,
                         }
-                    }
-                    Some(ObjectPayload::Extrude(e))
-                        if e.operation == SolidOperation::Cut
-                            && matches!(e.end_condition, EndCondition::ThroughAll) =>
-                    {
+                    } else if wall.through {
                         Callout::Through
+                    } else {
+                        Callout::Blind(wall.length)
                     }
-                    _ => Callout::Bore,
                 });
                 Support::wall(wall, callout)
             } else {
@@ -229,24 +243,27 @@ impl Model {
         Ok(())
     }
 
-    pub fn thread(&mut self, body: ObjectId, t: &Thread, wall: ThreadCylinder) {
+    pub fn thread(&mut self, body: ObjectId, t: &Thread, mut wall: ThreadCylinder) {
         // A modeled thread can consume its entire cylindrical input. The thread
         // itself uniquely resolves this name on its predecessor on each rebuild.
         let target = DrawingTarget {
             body,
             name: t.faces[0].meaning,
         };
-        self.members.insert(
-            target,
-            Support::wall(
-                wall,
-                Some(Callout::Thread(
-                    t.spec.size,
-                    t.spec.pitch,
-                    t.spec.left_handed,
-                )),
-            ),
-        );
+        if t.spec.reversed {
+            wall.origin = std::array::from_fn(|i| wall.origin[i] + wall.axis[i] * wall.length);
+            wall.axis = wall.axis.map(|v| -v);
+        }
+        wall.length = t.spec.length_mm.unwrap_or(wall.length);
+        let note = Callout::Thread {
+            size: t.spec.size,
+            pitch: t.spec.pitch,
+            left: t.spec.left_handed,
+            depth: wall.length,
+            through: wall.through && t.spec.length_mm.is_none(),
+            external: !wall.internal,
+        };
+        self.members.insert(target, Support::wall(wall, Some(note)));
     }
 }
 

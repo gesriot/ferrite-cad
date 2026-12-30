@@ -1435,6 +1435,22 @@ impl GeometryKernel for OcctKernel {
         })
     }
 
+    fn drawing_section(
+        &mut self,
+        part: &ferritecad_kernel::DrawingPart,
+        axis: usize,
+        offset: f64,
+        context: &OperationContext,
+    ) -> Result<ferritecad_kernel::DrawingSection> {
+        context.check_cancelled()?;
+        let source = crate::ffi::DrawingPart {
+            shape: self.raw(part.shape)?,
+            rows: *part.placement.rows(),
+        };
+        self.session
+            .section(&source, axis, offset, context.cancel())
+    }
+
     fn drawing(
         &mut self,
         shapes: &[ferritecad_kernel::DrawingPart],

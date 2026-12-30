@@ -455,6 +455,9 @@ FcOcctStatus fc_occt_support_plane(FcOcctSession *session, uint64_t shape,
  * Style: 0 visible, 1 hidden, 2 smooth, 3 hidden smooth, 4 centre. */
 typedef struct { uint64_t shape; double rows[12]; } FcOcctDrawingPart;
 typedef void (*FcOcctLineFn)(void *, size_t, int32_t, double, double, double, double);
+FcOcctStatus fc_occt_section(FcOcctSession *session, const FcOcctDrawingPart *part,
+    size_t axis, double offset, double *area, FcOcctLineFn emit, void *output,
+    FcOcctCancelFn cancel, void *token, FcOcctError *error) FC_OCCT_NOEXCEPT;
 FcOcctStatus fc_occt_drawing(FcOcctSession *session, const FcOcctDrawingPart *parts,
     size_t count, uint8_t *omitted, const int32_t *views, size_t view_count, double scale, FcOcctLineFn emit, void *output, FcOcctCancelFn cancel,
     void *token, FcOcctError *error) FC_OCCT_NOEXCEPT;
@@ -803,7 +806,7 @@ FcOcctStatus fc_occt_delete_faces(FcOcctSession *session, uint64_t shape,
                                   void *cancel_context, uint64_t *out_shape,
                                   double *out_removed_volume, FcOcctError *out_error) FC_OCCT_NOEXCEPT;
 
-/* Nine doubles: entry centre, inward axis, diameter, length and bore flag. */
+/* Ten doubles: entry centre, inward axis, diameter, length, bore and through flags. */
 FcOcctStatus fc_occt_thread_cylinder(FcOcctSession *session, uint64_t shape, uint64_t face,
                                      double *geometry, FcOcctError *error) FC_OCCT_NOEXCEPT;
 FcOcctStatus fc_occt_thread(FcOcctSession *session, uint64_t shape, uint64_t face,

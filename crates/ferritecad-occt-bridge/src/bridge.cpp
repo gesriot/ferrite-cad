@@ -3425,6 +3425,62 @@ FcOcctStatus fc_occt_support_plane(FcOcctSession *session, uint64_t shape,
   });
 }
 
+FcOcctStatus fc_occt_section(FcOcctSession *session, const FcOcctDrawingPart *part,
+    size_t axis, double offset, double *area, FcOcctLineFn emit, void *output,
+    FcOcctCancelFn cancel, void *token, FcOcctError *error) noexcept {
+  return guarded(error, [&]() -> FcOcctStatus {
+    if (!session || !part || !area || !emit || !output || axis > 2 || !std::isfinite(offset))
+      return FC_OCCT_INVALID_INPUT;
+    const auto found = session->shapes.find(part->shape);
+    if (found == session->shapes.end()) return FC_OCCT_UNKNOWN_HANDLE;
+    const double *m = part->rows;
+    gp_Trsf location;
+    location.SetValues(m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7],
+                       m[8], m[9], m[10], m[11]);
+    const auto solid = found->second.shape.Moved(TopLoc_Location(location));
+    const gp_Dir normal(axis == 0, axis == 1, axis == 2);
+    const gp_Pnt origin(normal.XYZ() * offset);
+    const auto plane = BRepBuilderAPI_MakeFace(gp_Pln(origin, normal)).Face();
+    Handle(CancelIndicator) indicator = new CancelIndicator(cancel, token);
+    BRepAlgoAPI_Common section;
+    NCollection_List<TopoDS_Shape> bodies, tools;
+    bodies.Append(solid);
+    tools.Append(plane);
+    section.SetArguments(bodies);
+    section.SetTools(tools);
+    section.SetNonDestructive(true);
+    section.Build(indicator->Start());
+    if (cancelled(cancel, token)) return FC_OCCT_CANCELLED;
+    if (!section.IsDone() || section.HasErrors()) return FC_OCCT_KERNEL;
+    GProp_GProps properties;
+    BRepGProp::SurfaceProperties(section.Shape(), properties);
+    *area = properties.Mass();
+    // Emit each face boundary, including inner wires. Paired internal
+    // edges cancel in the even-odd fill. Ignore isolated tangent edges.
+    for (TopExp_Explorer f(section.Shape(), TopAbs_FACE); f.More(); f.Next()) {
+      for (TopExp_Explorer it(f.Current(), TopAbs_EDGE); it.More(); it.Next()) {
+        if (cancelled(cancel, token)) return FC_OCCT_CANCELLED;
+        const auto edge = TopoDS::Edge(it.Current());
+        if (BRep_Tool::Degenerated(edge)) continue;
+        const BRepAdaptor_Curve curve(edge);
+        const int n = curve.NbIntervals(GeomAbs_C2);
+        NCollection_Array1<double> knots(1, n + 1);
+        curve.Intervals(knots, GeomAbs_C2);
+        for (int i = 1; i <= n; ++i) {
+          GCPnts_UniformDeflection span(curve, 0.0005, knots(i), knots(i+1), true);
+          if (!span.IsDone() || span.NbPoints() < 2) return FC_OCCT_KERNEL;
+          const int u = axis == 0 ? 2 : 1, v = axis == 2 ? 2 : 3;
+          for (int j = 2; j <= span.NbPoints(); ++j) {
+            const auto a = span.Value(j-1), b = span.Value(j);
+            emit(output, 0, 0, a.Coord(u), a.Coord(v), b.Coord(u), b.Coord(v));
+          }
+        }
+      }
+    }
+    return FC_OCCT_OK;
+  });
+}
+
 FcOcctStatus fc_occt_drawing(FcOcctSession *session, const FcOcctDrawingPart *parts,
     size_t count, uint8_t *omitted, const int32_t *views, size_t view_count, double scale, FcOcctLineFn emit, void *output, FcOcctCancelFn cancel,
     void *token, FcOcctError *error) noexcept {
@@ -5511,6 +5567,20 @@ FcOcctStatus fc_occt_thread_cylinder(FcOcctSession *session, uint64_t shape, uin
     geometry[6] = wall.radius * 2.;
     geometry[7] = wall.length;
     geometry[8] = wall.inside ? 1. : 0.;
+    // An opening is an inner boundary on the adjoining end face. A
+    // bottom or a reducing shoulder has the rim on its outer wire.
+    int openings = 0;
+    if (wall.inside) {
+      for (const auto &rim : wall.rims) {
+        for (TopExp_Explorer it(found->second.shape, TopAbs_FACE); it.More(); it.Next()) {
+          const auto &adjacent = TopoDS::Face(it.Current());
+          if (adjacent.IsSame(subs[face]) || !thread_wall::owns(adjacent, rim)) continue;
+          const auto outer = BRepTools::OuterWire(adjacent);
+          if (!outer.IsNull() && !thread_wall::owns(outer, rim)) ++openings;
+        }
+      }
+    }
+    geometry[9] = openings == 2 ? 1. : 0.;
     return FC_OCCT_OK;
   });
 }

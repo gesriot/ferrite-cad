@@ -57,3 +57,53 @@ Unicode map. Latin and Cyrillic use technical capitals. The same paths
 draw SVG lettering. Print at actual size. View scale acts only on
 placement. A future annotation can add its own fields and paper marks
 without changing feature geometry or the projection algorithm.
+
+## Projection, sections and workshop annotations
+
+New metric sheets use first angle (E). Top goes below Front and Right
+goes to its left. Inch and foot sheets use third angle (A). Print the
+cone and its end view in the title block. The independent quick export
+retains [ADR 0053](0053-drawing-views.md). A missing layout record means
+the original third-angle sheet. Keep its saved centres and ratios.
+Omit all unused extensions on encoding, including an empty dimension
+style. The old payload can round-trip byte for byte.
+
+Fit the projected spans, captions, section and dimension gutters to
+landscape A4, A3 or A2. Prefer full size or enlargement before reduction.
+Use the ISO 5455 scale series. Paper and scale can be fixed independently.
+Dragging a view fixes the layout. Top and Front share a horizontal
+coordinate, Right and Front share a vertical coordinate. Retain the
+centres on later reads until the user arranges the sheet again.
+
+A cutting line on an orthographic view selects a world coordinate in
+millimetres. Intersect the placed solids with that plane before releasing
+the rebuild. Use the resulting faces for a removed section A–A. Pair
+intersections of each diagonal with all face boundaries using the even-odd
+rule, including islands and inner loops. Paper spacing is 3 mm. The
+reported area comes directly from the faces. The ink follows chords
+with 0.0005 mm deflection. A section through empty space is refused.
+There is no longitudinal exemption tag for fused ribs or fasteners.
+The section shows all material. Choose a transverse cut or a different
+plane where the convention requires those elements to remain uncut.
+
+Read full cylindrical walls on the final body. A rim on an inner wire of
+the adjacent face is an opening. A floor or a reducing shoulder ends
+the full diameter. Two openings give THRU. Otherwise print the axial
+length of the cylindrical portion, excluding any drill point. Use the
+thread specification for pitch, hand and threaded length. Join touching
+coaxial spans, including the predecessor wall of a thread, then extend
+the axis 2.5 mm on paper. Draw both axes of an end view.
+
+Auto uses named supports for the coordinates of holes, steps, walls
+and slots. Count coincident levels once. With an overall span, omit
+the longest interval between levels. Use the two outside datums for
+hole locations and the shaft axis for a slot on a round end. Recheck
+coverage after edits and list omissions on the sheet. This check is
+limited to the recognised supports. Review curves, oblique features,
+interrupted walls and compound bores separately.
+
+Store a symmetric deviation, two signed deviations or a fit and a
+text suffix separately from the nominal measurement. Deviations use
+the displayed units. Keep the general tolerance and surface finish
+in the title block. A free note has a paper anchor and a leader tip
+in paper millimetres. Neither endpoint drives the model.

@@ -437,6 +437,7 @@ impl Editor {
                     targets: self.picked.iter().map(|p| p.1).collect(),
                     at,
                     automatic: false,
+                    style: Default::default(),
                 };
                 if let Some(a) = sheet.measure(&d) {
                     canvas.annotation(ui, &a, Color32::from_rgb(0, 104, 181));

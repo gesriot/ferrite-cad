@@ -202,6 +202,20 @@ pub trait GeometryKernel {
         ))
     }
 
+    /// Intersect one placed part with x, y or z = offset.
+    fn drawing_section(
+        &mut self,
+        _part: &crate::DrawingPart,
+        _axis: usize,
+        _offset: f64,
+        context: &OperationContext,
+    ) -> Result<crate::DrawingSection> {
+        context.check_cancelled()?;
+        Err(ferritecad_types::CadError::unsupported(
+            "This kernel cannot cut sections.",
+        ))
+    }
+
     /// Project all selected bodies together so they can occlude one another.
     fn drawing(
         &mut self,
