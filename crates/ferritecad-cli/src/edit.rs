@@ -36,6 +36,7 @@ use crate::edit_input::Change;
 
 #[derive(Default)]
 pub(super) struct Notices {
+    pub edited_size: Option<String>,
     pub remaining: Vec<ferritecad_jobs::PartRefusal>,
     pub readings: Vec<String>,
 }
@@ -95,6 +96,20 @@ fn result(args: &EditArgs) -> Result<Completed> {
         }
         (changes, ferritecad_occt::OcctKernel::new()?)
     };
+    let saved = document.sizes()?;
+    let mut table = saved.as_ref();
+    for change in &changes {
+        use ferritecad_document::EditChange;
+        match change {
+            EditChange::SetSizes(t) => table = Some(t),
+            EditChange::SetParameter { object, .. } | EditChange::SetSuppressed { object, .. } => {
+                if let Some(t) = table.filter(|t| t.column(*object).is_some()) {
+                    issues.edited_size = Some(t.active.clone());
+                }
+            }
+            _ => {}
+        }
+    }
     document.close()?;
     let edited = ferritecad_jobs::edit_copy(
         &EditRequest {
@@ -248,6 +263,9 @@ pub fn run(args: EditArgs) -> Result<ExitCode> {
         ))
     } else {
         let (edited, issues) = result?;
+        if let Some(size) = issues.edited_size {
+            println!("Updated size ‘{size}’ in the table.");
+        }
         for message in issues.readings {
             println!("{message}");
         }

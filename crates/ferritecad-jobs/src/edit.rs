@@ -66,6 +66,15 @@ pub(crate) fn edit_copy_with<K: GeometryKernel + ?Sized>(
             })
         },
     )
+    .map_err(|e| {
+        match request.changes.iter().rev().find_map(|c| match c {
+            EditChange::SetSizes(t) => Some(t.active.as_str()),
+            _ => None,
+        }) {
+            Some(name) => crate::sizes::size_error(name, e),
+            None => e,
+        }
+    })
 }
 
 pub(crate) type Evaluate<'a, K> =

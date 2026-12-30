@@ -20,6 +20,7 @@ use crate::validate::ValidationReport;
 
 mod checkpoint;
 pub mod drawing;
+pub(crate) mod sizes;
 pub use checkpoint::{
     CheckpointEntry, MAX_CHECKPOINT_BYTES, MAX_CHECKPOINT_NAME_CHARS, MAX_CHECKPOINTS,
     checkpoint_name,
@@ -362,6 +363,9 @@ impl Document {
         crate::parameters::check_rows(&objects, &document.parameter_rows()?)?;
         crate::history::check_markers(&objects)?;
         document.drawing_sheet()?;
+        if let Some(table) = document.sizes()? {
+            table.check_model(&objects)?;
+        }
         Ok(document)
     }
 
@@ -644,15 +648,15 @@ impl Document {
         &mut self,
         edit: impl FnOnce(&mut DocumentWriter<'_>) -> Result<T>,
     ) -> Result<T> {
-        self.write_transaction(edit, true)
-    }
-
-    fn write_transaction<T>(
-        &mut self,
-        edit: impl FnOnce(&mut DocumentWriter<'_>) -> Result<T>,
-        stamp: bool,
-    ) -> Result<T> {
-        self.write_checked_transaction(|_| Ok(()), edit, stamp)
+        // Low-level writers do not route edits to size cells. Refuse any
+        // change that would contradict the accepted row before committing.
+        self.write_reading(|document, writer| {
+            let result = edit(writer)?;
+            if let Some(table) = document.sizes()? {
+                table.check_model(&document.objects()?)?;
+            }
+            Ok(result)
+        })
     }
 
     pub(crate) fn write_reading<T>(
@@ -660,15 +664,6 @@ impl Document {
         edit: impl FnOnce(&Self, &mut DocumentWriter<'_>) -> Result<T>,
     ) -> Result<T> {
         self.write_reading_checked(|_| Ok(()), edit, true)
-    }
-
-    fn write_checked_transaction<T>(
-        &mut self,
-        check: impl FnOnce(&Self) -> Result<()>,
-        edit: impl FnOnce(&mut DocumentWriter<'_>) -> Result<T>,
-        stamp: bool,
-    ) -> Result<T> {
-        self.write_reading_checked(check, |_, writer| edit(writer), stamp)
     }
 
     fn write_reading_checked<T>(

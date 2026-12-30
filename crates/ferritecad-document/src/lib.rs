@@ -46,6 +46,7 @@ pub use document::drawing::{
     DimensionKind, DimensionStyle, DrawingNote, DrawingSheet, DrawingTarget, ProjectionAngle,
     SectionView, SheetDimension, SheetLayout, SheetView, Tolerance,
 };
+pub use document::sizes::{SizeRow, SizeTable};
 mod edit;
 mod expression_edit;
 mod reference_dimension;

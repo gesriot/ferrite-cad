@@ -253,6 +253,7 @@ pub struct Sheet {
     length: Unit,
     angle: Unit,
     date: String,
+    size_name: Option<String>,
     bounds: BTreeMap<View, Bounds>,
 }
 impl Sheet {
@@ -381,6 +382,7 @@ impl Sheet {
             bounds,
             length: doc.meta().display_length_unit,
             angle: doc.meta().display_angle_unit,
+            size_name: doc.sizes()?.map(|t| t.active),
             date: ferritecad_document::local_date(&doc.meta().modified_at).unwrap_or_default(),
         };
         if let Some(b) = sheet.section_bounds()
@@ -1134,7 +1136,12 @@ impl Sheet {
             let size = ((right - left - 3.) / (value.chars().count().max(1) as f64 * 0.8)).min(3.2);
             labels.push(Label::new([mid, y + row + 7.3], value, size));
         };
-        cell(0., 85., 0., "TITLE", self.plan.title.clone());
+        if let Some(size) = &self.size_name {
+            cell(0., 60., 0., "TITLE", self.plan.title.clone());
+            cell(60., 85., 0., "SIZE", size.clone());
+        } else {
+            cell(0., 85., 0., "TITLE", self.plan.title.clone());
+        }
         // The projection symbol fills the remaining cell in the title row.
         cell(114., 153., 0., "DATE", self.date.clone());
         cell(153., 180., 0., "SHEET", "1 / 1".into());

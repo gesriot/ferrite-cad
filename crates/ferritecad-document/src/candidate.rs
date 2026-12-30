@@ -9,6 +9,7 @@ use crate::{
     Dependency, DependencyRole, Document, DocumentWriter, ObjectPayload, Parameter, ParameterValues,
 };
 
+mod sizes;
 mod tree;
 
 pub(crate) struct Row {
@@ -22,6 +23,8 @@ pub(crate) struct Row {
 }
 
 pub(crate) struct Candidate {
+    sizes: Option<crate::SizeTable>,
+    sizes_dirty: bool,
     targets: BTreeMap<ObjectId, crate::curve_edit::OffsetTargets>,
     objects: BTreeMap<ObjectId, Row>,
     // Keep exactly the old outgoing payload links of edited rows. Unrelated rows retain their IDs.
@@ -36,6 +39,8 @@ impl Candidate {
         let objects = document.objects()?;
         let ordinal = objects.iter().map(|o| o.ordinal).max().unwrap_or(0);
         Ok(Self {
+            sizes: document.sizes()?,
+            sizes_dirty: false,
             targets: objects
                 .iter()
                 .filter_map(|o| match &o.payload {
@@ -260,6 +265,7 @@ impl Candidate {
         self.check_name(id, name)?;
         let p = self.parameter_mut(id)?;
         let old = std::mem::replace(&mut p.name, name.to_owned());
+        self.rename_size_inputs(&old, name)?;
         for owner in self.users(&old)? {
             rename_references(owner, &mut self.edit(owner)?.payload, &old, name)?;
         }
@@ -538,6 +544,7 @@ impl Candidate {
         eps: f64,
     ) -> Result<()> {
         self.finish_removals(document)?;
+        self.write_sizes(writer)?;
         crate::step_body::check(self.objects.iter().map(|(id, row)| (*id, &row.payload)))?;
         for o in self.objects.values() {
             if let ObjectPayload::Pattern(p) = &o.payload {
