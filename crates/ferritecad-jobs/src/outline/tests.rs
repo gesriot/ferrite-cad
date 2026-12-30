@@ -203,3 +203,5 @@ fn circular_dxf_arc_crosses_zero() -> Result<()> {
     assert!((end_angle - start_angle - PI / 9.).abs() < 1e-10);
     Ok(())
 }
+
+mod joins;

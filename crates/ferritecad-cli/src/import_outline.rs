@@ -24,6 +24,9 @@ pub struct Args {
     layer: Option<String>,
     #[arg(long, default_value_t = 1.)]
     scale: f64,
+    /// Join free ends up to this distance in sketch mm after scaling (0 keeps numerical snap only).
+    #[arg(long, value_name = "MM")]
+    join_mm: Option<f64>,
     /// Counterclockwise rotation about the file origin, in degrees.
     #[arg(long, allow_negative_numbers = true, default_value_t = 0.)]
     rotate: f64,
@@ -47,7 +50,7 @@ fn import(args: &Args) -> Result<(ObjectId, usize, Report)> {
     }
     let cancel = Default::default();
     let outline = Outline::read(&args.drawing, args.layer.as_deref(), &cancel)?;
-    let (curves, report) = outline.place(
+    let (curves, report) = outline.place_with_join(
         Placement {
             scale: args.scale,
             radians: args.rotate.to_radians(),
@@ -58,6 +61,8 @@ fn import(args: &Args) -> Result<(ObjectId, usize, Report)> {
             },
             ..Default::default()
         },
+        args.join_mm
+            .unwrap_or_else(|| outline.default_join_mm(args.scale)),
         &cancel,
     )?;
     let count = curves.len();
@@ -118,10 +123,20 @@ fn import(args: &Args) -> Result<(ObjectId, usize, Report)> {
 pub fn run(args: Args) -> Result<ExitCode> {
     let answer = import(&args);
     if args.json {
-        return Ok(json::emit(json::Operation::ImportOutline,answer.map(|(id,count,report)|serde_json::json!({
-            "destination":args.output,"sketch":id,"curves":count,"join_mm":ferritecad_jobs::outline::JOIN_MM,
-            "layers":report.layers,"notices":report.notices
-        }))));
+        let result = answer.map(|(id, count, report)| {
+            serde_json::json!({
+                "destination": args.output,
+                "sketch": id,
+                "curves": count,
+                "join_mm": report.join_mm,
+                "joined_ends": report.joined_ends,
+                "largest_gap_mm": report.largest_gap_mm,
+                "open_ends": report.open_ends.len(),
+                "layers": report.layers,
+                "notices": report.notices
+            })
+        });
+        return Ok(json::emit(json::Operation::ImportOutline, result));
     }
     let (id, count, report) = answer?;
     println!(

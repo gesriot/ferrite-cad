@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+mod gaps;
 use super::*;
 use std::collections::BTreeSet;
 
@@ -33,7 +34,8 @@ pub(super) fn check(
     cancel: &CancelToken,
 ) -> Result<()> {
     let mut joints = Joints::default();
-    // Prefer exact analytic endpoints. Never stretch a conic to close a gap.
+    // Preserve the original numerical snap and duplicate removal before
+    // looking for gaps. The adjustable distance must never erase a short edge.
     for c in curves.iter() {
         if matches!(c.geometry, G::Arc { .. } | G::Ellipse { trim: Some(_), .. }) {
             let edge = ferritecad_eval::segment_geometry(c)?;
@@ -69,6 +71,7 @@ pub(super) fn check(
         }
         true
     });
+    gaps::join(curves, joints, report, cancel)?;
     let mut edges = Vec::new();
     for c in curves.iter() {
         cancel.check()?;

@@ -263,7 +263,7 @@ See [STL export](import-export.md#export-stl) for examples and file names.
 
 ### Import a sketch outline
 
-`ferritecad import-outline FILE -o OUTPUT [--document SOURCE [--sketch UUID]] [--layer NAME] [--scale FACTOR] [--rotate DEGREES] [--at X Y] [--json]`
+`ferritecad import-outline FILE -o OUTPUT [--document SOURCE [--sketch UUID]] [--layer NAME] [--join-mm MM] [--scale FACTOR] [--rotate DEGREES] [--at X Y] [--json]`
 
 Start a new XY sketch from a text DXF or SVG file. With `--document`,
 add the sketch to a copy of SOURCE. Supply a sketch ID from `inspect`
@@ -272,6 +272,14 @@ For example, `ferritecad import-outline seal.svg --scale 2 --rotate 90 --at 15 -
 doubles the drawing, turns it counterclockwise and places its origin at
 (15, -3) mm. Open the sketch to repair any reported crossings before
 extruding. Repeating the command inserts a separate copy.
+
+Use `--join-mm 0.01` to join free ends up to 0.01 mm apart after scaling.
+The default is 0.1% of the larger drawing dimension, up to 0.02 mm.
+Use `--join-mm 0` to keep only the original numerical snap of 0.0000001 mm.
+The JSON result includes the effective `join_mm`, the number of repaired
+ends in `joined_ends`, the largest repaired distance in `largest_gap_mm`
+and the number of free ends in `open_ends`. Check `notices` for branches
+and intersections even if there are no open ends.
 See [outline units and limits](decisions/0059-sketch-outline-import.md).
 
 ### Export DXF

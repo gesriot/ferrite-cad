@@ -786,9 +786,7 @@ fn fewer_clicks_section_and_single_body_readout_leave_selection_empty() {
     }
 }
 
-#[test]
-fn outline_preview_and_insert_on_an_empty_sketch() {
-    let Some(mut l) = Lesson::new() else { return };
+fn start_outline(l: &mut Lesson, drawing: &str) {
     l.settle();
     for step in ["Click **New**", "Click **Create document**"] {
         l.step("shaft", step);
@@ -806,14 +804,7 @@ fn outline_preview_and_insert_on_an_empty_sketch() {
     let editor = &mut l.frame.window.creates.sketch.viewport;
     assert!(editor.take_outline_picker());
     let file = l.files.path().join("seal.svg");
-    fs::write(
-        &file,
-        r#"<svg width="60mm" height="34mm" viewBox="0 0 60 34">
-        <rect width="60" height="34" rx="6"/><path d="M17 17C17 4 43 4 43 17S17 30 17 17Z"/>
-        <circle cx="7" cy="7" r="2"/><circle cx="7" cy="27" r="2"/>
-        <circle cx="53" cy="7" r="2"/><circle cx="53" cy="27" r="2"/></svg>"#,
-    )
-    .expect("outline");
+    fs::write(&file, drawing).expect("outline");
     assert!(editor.read_outline(file));
     let now = Instant::now();
     while !l.visible().iter().any(|(s, _)| *s == "Insert") {
@@ -821,6 +812,57 @@ fn outline_preview_and_insert_on_an_empty_sketch() {
         assert!(now.elapsed() < Duration::from_secs(10));
     }
     l.settle();
+}
+
+#[test]
+fn outline_open_ends_zoom_and_recheck_before_insert() {
+    let Some(mut l) = Lesson::new() else { return };
+    start_outline(
+        &mut l,
+        r#"<svg width="60mm" height="34mm" viewBox="0 0 60 34">
+        <path d="M0 0H60 M60 .01V34H0V.04"/></svg>"#,
+    );
+    l.rect("Join gaps up to");
+    l.rect("2 ends joined · largest gap 0.01 mm");
+    let before = *l.frame.window.input.camera();
+    l.capture("outline-open");
+    l.settle();
+    l.click(l.rect("2 open ends · Zoom"));
+    l.settle();
+    let camera = l.frame.window.input.camera();
+    assert!(camera.distance() < before.distance() / 100.);
+    assert!((camera.target()[0] + 30.).abs() < 1e-4);
+    l.capture("outline-zoom");
+    l.settle();
+    l.click(l.rect("0.020"));
+    l.send(vec![Event::Text("0.05".into())]);
+    l.key(Key::Enter, Modifiers::NONE);
+    let start = Instant::now();
+    while !l.visible().iter().any(|(s, _)| *s == "0 open ends") {
+        l.send(vec![]);
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "recheck: {:?}",
+            l.visible()
+        );
+    }
+    l.rect("4 ends joined · largest gap 0.04 mm");
+    l.click(l.rect("Resume placement"));
+    l.settle();
+    assert_eq!(*l.frame.window.input.camera(), before);
+    l.capture("outline-joined");
+}
+
+#[test]
+fn outline_preview_and_insert_on_an_empty_sketch() {
+    let Some(mut l) = Lesson::new() else { return };
+    start_outline(
+        &mut l,
+        r#"<svg width="60mm" height="34mm" viewBox="0 0 60 34">
+        <rect width="60" height="34" rx="6"/><path d="M17 17C17 4 43 4 43 17S17 30 17 17Z"/>
+        <circle cx="7" cy="7" r="2"/><circle cx="7" cy="27" r="2"/>
+        <circle cx="53" cy="7" r="2"/><circle cx="53" cy="27" r="2"/></svg>"#,
+    );
     l.capture("outline-preview");
     l.settle();
     l.pick([0., 0., 0.]);

@@ -29,6 +29,14 @@ window. Dropping onto an idle document starts an XY sketch. The preview
 shows the file's paths and reports skipped items. **Cancel** or Escape
 discards it, including a read still in progress.
 
+**Join gaps up to** sets the largest gap to close in sketch millimetres.
+**Auto** uses 0.1% of the larger dimension, up to 0.02 mm. Set zero to
+keep only the original numerical snap. Check the joined end count and
+largest repaired gap. Rings mark open ends. Click **Zoom** on the open
+ends row to inspect them, then adjust the distance or choose **Resume
+placement** to return to the previous view. Increasing the distance
+can connect separate paths. Keep it below the smallest gap you want to keep.
+
 Choose **Lower left** or **Center** to set the anchor. Enter a width or
 height in millimetres to scale both axes together. The dimensions refer
 to the drawing before rotation. Move the pointer and click to insert,
