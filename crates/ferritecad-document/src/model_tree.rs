@@ -21,6 +21,10 @@ impl ObjectPayload {
     pub fn display_kind(&self) -> &'static str {
         match self {
             Self::Extrude(e) if e.operation == SolidOperation::Cut => "Cut",
+            Self::MoveBody(crate::MoveBody {
+                motion: crate::Motion::Scale { .. },
+                ..
+            }) => "Scale",
             _ => self.kind().map_or("object", |kind| kind.label()),
         }
     }

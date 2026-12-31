@@ -101,4 +101,36 @@ fn reference_geometry_and_curve_markers() {
     l.send(vec![Event::Text("1.5 %".into())]);
     l.settle();
     l.capture("scale");
+    l.click(l.rect("Apply"));
+    l.settle();
+    assert!(!l.frame.window.creates.sketch.placement.active());
+    l.send(vec![Event::PointerGone]);
+    l.capture("scale-applied");
+    let w = &mut l.frame.window;
+    let scaled = w
+        .scene
+        .edit_source
+        .as_ref()
+        .expect("part")
+        .objects
+        .iter()
+        .find(|o| matches!(o.payload, ferritecad_document::ObjectPayload::MoveBody(_)))
+        .expect("saved scale")
+        .id;
+    sketch_mode::tests::window::enter(w, scaled, ferritecad_ui::ModelEdit::EditScale);
+    l.settle();
+    l.click(l.rect("Per axis"));
+    l.settle();
+    let factor = (1. / 0.985_f64).to_string();
+    l.click(l.rect(&factor));
+    l.send(vec![Event::Text("150 %".into())]);
+    l.settle();
+    assert!(l.visible().iter().any(|(t, _)| t.contains("ellipses")));
+    l.send(vec![Event::PointerGone]);
+    l.capture("scale-edit");
+    l.click(l.rect("Apply"));
+    l.settle();
+    assert!(!l.frame.window.creates.sketch.placement.active());
+    l.send(vec![Event::PointerGone]);
+    l.capture("scale-stretched");
 }

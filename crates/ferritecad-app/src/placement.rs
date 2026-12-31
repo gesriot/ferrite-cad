@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-//! One form for a rigid history step or a link at a chosen branch point.
+//! Edit a placement, scale or linked copy at its history position.
 mod picking;
 mod scale;
 use ferritecad_document::ScaleCenter;
@@ -238,12 +238,12 @@ impl Editor {
             f.changes()
         };
         let enabled = self.can_apply && matches!(&changes,Ok(c) if !c.is_empty());
-        // Editing Move borrows its input scene. Show the saved displacement
-        // even before a field changes, without allowing a no-op Apply.
+        // The edit borrows the input scene. Show the saved result even
+        // before a field changes, without allowing a no-op Apply.
         let unchanged;
         let picture = if matches!(&changes,Ok(c) if c.is_empty())
             && let Some((_, motion)) = &f.saved
-            && f.method == Method::Translate
+            && matches!(f.method, Method::Translate | Method::Scale)
         {
             unchanged = Ok(vec![EditChange::SetMotion {
                 object: f.object,

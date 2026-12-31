@@ -53,6 +53,9 @@ dimensions show the input size and the predicted size. A factor of `1.1` or
 shrinkage** and enter the loss. A loss of `1.5 %` gives a factor of
 `1 / (1 – 0.015)`. A 60 mm length becomes approximately 60.914 mm.
 
+Select the saved Scale step and choose **Edit Scale…** to change its
+centre or factors. **Apply** adds one Undo step.
+
 To add this step through the CLI, use the following feature in `add_feature`.
 
 ```json

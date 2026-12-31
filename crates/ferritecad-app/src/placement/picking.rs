@@ -147,11 +147,11 @@ impl Editor {
             return;
         }
         if let Some(input) = overlay {
-            if let Ref::Plane { object } = input {
-                return self.row(object);
-            }
             let id = match input {
-                Ref::Plane { object } => object,
+                Ref::Plane { object } | Ref::Axis { object } | Ref::DatumPoint { object } => {
+                    return self.row(object);
+                }
+                Ref::Point { sketch, .. } if f.method == Method::Scale => sketch,
                 Ref::Curve { sketch, .. } => sketch,
                 _ => return,
             };

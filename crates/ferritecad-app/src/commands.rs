@@ -113,6 +113,10 @@ pub(crate) fn actions(source: &ExtrudeEditSource, key: ModelKey) -> Vec<ModelEdi
             | PatternTransform::Circular { .. } => ModelEdit::EditPattern,
         }),
         Some(ObjectPayload::Loft(_)) => out.push(ModelEdit::EditLoft),
+        Some(ObjectPayload::MoveBody(ferritecad_document::MoveBody {
+            motion: ferritecad_document::Motion::Scale { .. },
+            ..
+        })) => out.push(ModelEdit::EditScale),
         Some(ObjectPayload::MoveBody(_)) => out.push(ModelEdit::EditMove),
         Some(ObjectPayload::CopyBody(_)) => out.push(ModelEdit::EditCopy),
         Some(ObjectPayload::SplitBody(_)) => out.push(ModelEdit::EditSplit),
@@ -181,7 +185,7 @@ fn open_editor(
 ) -> bool {
     let id = asked.row.0;
     let opened = match asked.edit {
-        ModelEdit::EditMove | ModelEdit::EditCopy => {
+        ModelEdit::EditMove | ModelEdit::EditScale | ModelEdit::EditCopy => {
             creates.sketch.placement.edit(path, source, id)
         }
         ModelEdit::EditSplit => creates.sketch.split.edit(path, source, id),
@@ -650,6 +654,7 @@ pub(crate) fn offers(
                     | ModelEdit::EditRevolve
                     | ModelEdit::EditLoft
                     | ModelEdit::EditMove
+                    | ModelEdit::EditScale
                     | ModelEdit::EditCopy
                     | ModelEdit::EditSplit
                     | ModelEdit::EditCombine
