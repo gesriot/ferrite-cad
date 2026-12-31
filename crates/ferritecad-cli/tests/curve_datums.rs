@@ -55,3 +55,46 @@ fn measure_a_point_to_an_axis_after_reopen() -> Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn along_curve_edit_keeps_the_omitted_station_in_inspect() -> Result<()> {
+    if !ferritecad_fixtures::native_dependencies(&[(ferritecad_occt::is_available(), "OCCT")]) {
+        return Ok(());
+    }
+    let root = tempfile::tempdir()?;
+    let source = root.path().join("plate.fcad");
+    let dest = root.path().join("pattern.fcad");
+    let mut doc = plate(&source, 60.)?;
+    let mut circle = ferritecad_fixtures::datum_planes::circle(id(1), [25., 20.], 15.)?;
+    circle.curves[0].construction = true;
+    doc.write_changes(&[model::sketch(7, circle)?])?;
+    doc.close()?;
+    let pattern = CurvePattern {
+        path: DatumReference::Curve {
+            sketch: id(7),
+            curve: ferritecad_types::StableEntityId::from_bytes(id(700).to_bytes())?,
+        },
+        count: None,
+        spacing_mm: Some(Expression::constant(12.)?),
+        offset_mm: Expression::constant(2.)?,
+        reversed: true,
+        tangent: true,
+        skipped: vec![3],
+    };
+    let change = model::pattern(
+        PatternTransform::AlongCurve(Box::new(pattern)),
+        PatternSource::Features {
+            features: vec![id(6)],
+        },
+    );
+    document_edit::edit(&source, &dest, &[change], 0);
+    let report = document_edit::inspect(&dest);
+    let row = &report["patterns"][0];
+    assert_eq!(row["instances"], 7, "{row}");
+    let stations = row["stations"].as_array().expect("stations");
+    assert_eq!(stations.len(), 8);
+    assert_eq!(stations[3]["skipped"], true);
+    assert_eq!(stations[4]["index"], 4);
+    assert_eq!(stations[4]["distance_mm"], 50.);
+    Ok(())
+}
