@@ -679,6 +679,19 @@ fn feature_json(feature: &ferritecad_document::FeatureAddition) -> Value {
         F::DeleteFaces { faces } => json!({
             "kind":"delete_faces","faces":references_json(faces)
         }),
+        F::Lip {
+            faces,
+            dimensions: d,
+        } => json!({
+            "kind":"lip","faces":references_json(faces),"dimensions":{
+                "height":{"expression":d.height.source}, "thickness":{"expression":d.thickness.source},
+                "clearance":{"expression":d.clearance.source},"draft":{"expression":d.draft.source},
+                "fillet":{"expression":d.fillet.source}
+            }
+        }),
+        F::Groove { faces, lip } => {
+            json!({"kind":"groove","faces":references_json(faces),"lip":lip})
+        }
         F::Thread { faces, spec } => {
             json!({"kind":"thread","faces":references_json(faces),"spec":spec})
         }

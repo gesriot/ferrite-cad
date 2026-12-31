@@ -23,6 +23,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
+mod lip;
 mod pull;
 mod thread;
 
@@ -44,6 +45,8 @@ enum Settings {
         direction: ShellDirection,
     },
     Draft(Pull),
+    Lip(Box<lip::Form>),
+    Groove(String),
     Thread(Box<thread::Form>),
     Delete,
     Move,
@@ -51,7 +54,10 @@ enum Settings {
 
 impl Settings {
     fn direct(&self) -> bool {
-        matches!(self, Self::Delete | Self::Move | Self::Thread(_))
+        matches!(
+            self,
+            Self::Delete | Self::Move | Self::Thread(_) | Self::Lip(_) | Self::Groove(_)
+        )
     }
 
     fn is_draft(&self) -> bool {
@@ -60,6 +66,8 @@ impl Settings {
     fn unchanged(&self) -> bool {
         match self {
             Self::Shell { saved, direction } => saved == direction,
+            Self::Lip(l) => l.unchanged(),
+            Self::Groove(_) => true,
             Self::Thread(t) => t.unchanged(),
             Self::Draft(pull) => pull.unchanged(),
             Self::Delete | Self::Move => true,
@@ -68,6 +76,13 @@ impl Settings {
     fn draw(&mut self, ui: &mut egui::Ui, no_faces: bool) -> bool {
         let direction = match self {
             Self::Shell { direction, .. } => direction,
+            Self::Lip(l) => return l.draw(ui),
+            Self::Groove(name) => {
+                ui.label(format!(
+                    "Edit {name} to change the dimensions and clearance."
+                ));
+                return false;
+            }
             Self::Thread(t) => return t.draw(ui),
             Self::Draft(pull) => return pull.draw(ui),
             Self::Delete | Self::Move => return false,
@@ -114,9 +129,15 @@ impl Form {
         if matches!(self.settings, Settings::Thread(_)) && self.faces.len() != 1 {
             return Err(CadError::input("Select one cylindrical wall."));
         }
+        if matches!(self.settings, Settings::Lip(_) | Settings::Groove(_)) && self.faces.len() != 1
+        {
+            return Err(CadError::input("Choose one planar wall end."));
+        }
         let value = || self.inputs.value(&self.dimension, self.unit(), None);
         match &self.target {
             Target::Add(target) => match &self.settings {
+                Settings::Lip(l) => l.pair(target, self.new_feature, self.faces()),
+                Settings::Groove(_) => unreachable!("grooves are added with their lip"),
                 Settings::Thread(t) => target.addition_for(
                     self.new_feature,
                     FeatureAddition::Thread {
@@ -182,6 +203,13 @@ impl Form {
                 }
                 if let Settings::Draft(pull) = &self.settings {
                     pull.append_changes(*object, &mut changes)?;
+                }
+                if let Settings::Lip(l) = &self.settings {
+                    l.edit(*object, &mut changes)?;
+                    return Ok(changes);
+                }
+                if matches!(self.settings, Settings::Groove(_)) {
+                    return Ok(changes);
                 }
                 if let Settings::Thread(t) = &self.settings {
                     if !t.unchanged() {
@@ -251,10 +279,19 @@ impl Editor {
             .get(f.page)
             .or_else(|| f.faces.last())
             .and_then(|item| f.picker.face(item.reference.meaning));
-        let (label, anchor) = match f.settings {
+        let unit = f.unit();
+        let (label, anchor) = match &mut f.settings {
+            Settings::Lip(l) => {
+                return Some(Field::length(
+                    "Height",
+                    &mut l.height,
+                    Anchor::Face(face?, 1.),
+                    &mut f.refusal,
+                ));
+            }
             Settings::Move => ("Offset", Anchor::Offset(face?)),
             Settings::Shell { direction, .. } => {
-                let sign = if direction == ShellDirection::Inward {
+                let sign = if *direction == ShellDirection::Inward {
                     -1.
                 } else {
                     1.
@@ -273,7 +310,7 @@ impl Editor {
         Some(Field {
             label,
             anchor,
-            unit: f.unit(),
+            unit,
             text: &mut f.dimension,
             saved: match &f.target {
                 Target::Edit { dimension, .. } => dimension.expression(),
@@ -311,6 +348,7 @@ impl Editor {
             (
                 ObjectPayload::Body(_),
                 ModelEdit::Thread
+                | ModelEdit::Lip
                 | ModelEdit::Shell
                 | ModelEdit::Draft
                 | ModelEdit::MoveFaces
@@ -324,7 +362,9 @@ impl Editor {
                 else {
                     return false;
                 };
-                let settings = if edit == ModelEdit::Thread {
+                let settings = if edit == ModelEdit::Lip {
+                    Settings::Lip(lip::Form::new(source, None))
+                } else if edit == ModelEdit::Thread {
                     Settings::Thread(thread::Form::new(source, None))
                 } else if edit == ModelEdit::DeleteFaces {
                     Settings::Delete
@@ -350,6 +390,16 @@ impl Editor {
             }
             _ => {
                 let (saved, expression, settings) = match (&object.payload, edit) {
+                    (ObjectPayload::Lip(l), ModelEdit::EditLip) => (
+                        &l.faces,
+                        None,
+                        Settings::Lip(lip::Form::new(source, Some(id))),
+                    ),
+                    (ObjectPayload::Groove(g), ModelEdit::EditGroove) => (
+                        &g.faces,
+                        None,
+                        Settings::Groove(source.object_name(g.lip).to_owned()),
+                    ),
                     (ObjectPayload::Thread(t), ModelEdit::EditThread) => (
                         &t.faces,
                         None,
@@ -408,6 +458,9 @@ impl Editor {
             inputs: source.inputs(),
             page: 0,
             picker: edge_selection::Picker::new(source.version, body, Kind::Face)
+                .across_bodies(
+                    matches!(settings, Settings::Lip(_)) && matches!(target, Target::Add(_)),
+                )
                 .suggest_details(matches!(settings, Settings::Delete | Settings::Move))
                 .editing(source, matches!(target, Target::Edit { .. }).then_some(id)),
             edit_name: match &target {
@@ -453,6 +506,9 @@ impl Editor {
             (Settings::Shell { .. }, false) => ("Edit Shell", "Thickness"),
             (Settings::Draft(_), true) => ("Draft", "Angle"),
             (Settings::Draft(_), false) => ("Edit Draft", "Angle"),
+            (Settings::Lip(_), true) => ("Lip and groove", ""),
+            (Settings::Lip(_), false) => ("Edit Lip", ""),
+            (Settings::Groove(_), _) => ("Edit Groove", ""),
             (Settings::Thread(_), true) => ("Thread", ""),
             (Settings::Thread(_), false) => ("Edit Thread", ""),
             (Settings::Delete, true) => ("Delete faces", ""),
@@ -466,7 +522,17 @@ impl Editor {
                 ui.label(name);
             }
             form.picker.status(ui);
-            let changed = if form.settings.direct() {
+            let changed = if let Settings::Lip(l) = &mut form.settings
+                && adding
+            {
+                l.pick(
+                    ui,
+                    &mut form.picker,
+                    &mut form.faces,
+                    &form.labels,
+                    &mut form.refusal,
+                )
+            } else if form.settings.direct() {
                 form.picker.direct(
                     ui,
                     &mut form.faces,
@@ -519,6 +585,8 @@ impl Editor {
             &changes,
             self.can_apply
                 && !form.unchanged()
+                && (!matches!(form.settings, Settings::Lip(_) | Settings::Groove(_))
+                    || changes.is_ok())
                 && (!form.settings.direct() || !form.faces.is_empty()),
             |ui| {
                 let problem = form.refusal.as_deref();
@@ -574,6 +642,9 @@ impl Editor {
     }
 }
 
+#[cfg(test)]
+#[path = "../../ferritecad-fixtures/tests/support/lip_model.rs"]
+pub(crate) mod lip_model;
 #[cfg(test)]
 #[path = "../../ferritecad-fixtures/tests/support/shell_model.rs"]
 pub(crate) mod shell_model;

@@ -301,6 +301,25 @@ impl Candidate {
 
     fn check_geometry_sources(&self) -> Result<()> {
         for row in self.objects.values() {
+            if let ObjectPayload::Groove(g) = &row.payload {
+                if !matches!(
+                    self.objects.get(&g.lip).map(|o| &o.payload),
+                    Some(ObjectPayload::Lip(_))
+                ) {
+                    return Err(CadError::input("Select a lip as the source of the groove."));
+                }
+                let mut next = Some(g.previous);
+                let mut seen = BTreeSet::new();
+                while let Some(id) = next.filter(|id| seen.insert(*id)) {
+                    if id == g.lip {
+                        return Err(CadError::input("Choose a different body for the groove."));
+                    }
+                    next = self
+                        .objects
+                        .get(&id)
+                        .and_then(|r| r.payload.previous_feature());
+                }
+            }
             if matches!(
                 &row.payload,
                 ObjectPayload::DatumPlane(_)
@@ -599,6 +618,8 @@ impl Candidate {
                         | ObjectPayload::Hole(_)
                         | ObjectPayload::MoveFaces(_)
                         | ObjectPayload::Thread(_)
+                        | ObjectPayload::Lip(_)
+                        | ObjectPayload::Groove(_)
                         | ObjectPayload::DeleteFaces(_)
                         | ObjectPayload::Draft(_)
                         | ObjectPayload::Loft(_)

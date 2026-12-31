@@ -10,6 +10,8 @@ import sys
 import tempfile
 
 RECIPES = [
+ ('docs/lip-and-groove.md', 'LIP_RECIPE',
+  {'no-solver': 'LIP_OK ', 'solver': 'LIP_OK ', 'stub': 'LIP_NO_KERNEL '}),
  ('docs/step-bodies.md', 'STEP_BODY_RECIPE',
   {'no-solver': 'STEP_BODY_OK ', 'solver': 'STEP_BODY_OK '}),
  ('docs/holes.md', 'HOLE_RECIPE',

@@ -63,6 +63,7 @@ tools! {
         Chamfer("Chamfer…", Chamfer, "Bevel edges on a body.", "C"),
         Shell(ModelEdit::Shell.label(), Shell, "Hollow a body and set its wall thickness.", "W"),
         Draft(ModelEdit::Draft.label(), Draft, "Tilt faces by a draft angle.", ""),
+        Lip(ModelEdit::Lip.label(), Lip, "Add a lip to a wall and cut a matching groove in the lid.", ""),
         Cut("Cut…", Cut, "Remove material with a circular cut.", ""),
     ],
     "Repeat" => [
@@ -404,7 +405,7 @@ impl<'frame, 'a> Context<'frame, 'a> {
                 }
                 Ok(Start::Cut(id))
             }
-            Fillet | Chamfer | Shell | Draft | DeleteFaces | MoveFaces | Thread | Pattern
+            Fillet | Chamfer | Shell | Draft | DeleteFaces | MoveFaces | Thread | Lip | Pattern
             | Mirror => {
                 let id = self.body(source)?;
                 let choices = if tool == Chamfer {
@@ -438,7 +439,7 @@ impl<'frame, 'a> Context<'frame, 'a> {
                             Start::Chamfer(id, edge)
                         })
                     }
-                    Shell | Draft | DeleteFaces | MoveFaces | Thread => {
+                    Shell | Draft | DeleteFaces | MoveFaces | Thread | Lip => {
                         let face = match self.pick {
                             Pick::Face(_, names, ..) => Some(Kind::Face.unique(names)?),
                             _ => None,
@@ -449,6 +450,7 @@ impl<'frame, 'a> Context<'frame, 'a> {
                             match tool {
                                 DeleteFaces => ModelEdit::DeleteFaces,
                                 Thread => ModelEdit::Thread,
+                                Lip => ModelEdit::Lip,
                                 MoveFaces => ModelEdit::MoveFaces,
                                 Draft => ModelEdit::Draft,
                                 _ => ModelEdit::Shell,
@@ -510,6 +512,7 @@ impl<'frame, 'a> Context<'frame, 'a> {
                 DeleteFaces,
                 MoveFaces,
                 Thread,
+                Lip,
             ],
             _ => return None,
         };
@@ -542,6 +545,7 @@ impl<'frame, 'a> Context<'frame, 'a> {
             Draft => Next::Faces(ModelEdit::Draft),
             DeleteFaces => Next::Faces(ModelEdit::DeleteFaces),
             Thread => Next::Faces(ModelEdit::Thread),
+            Lip => Next::Faces(ModelEdit::Lip),
             MoveFaces => Next::Faces(ModelEdit::MoveFaces),
             Fillet => Next::Fillet,
             Chamfer => Next::Chamfer,

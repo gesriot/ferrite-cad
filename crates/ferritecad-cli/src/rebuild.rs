@@ -87,6 +87,10 @@ pub fn json(args: RebuildArgs) -> Result<serde_json::Value> {
         if !pipes.is_empty() {
             response["pipes"] = serde_json::json!(pipes);
         }
+        let rims = crate::json::rim_rows(&objects);
+        if !rims.is_empty() {
+            response["rims"] = serde_json::json!(rims);
+        }
         let threads = crate::json::thread_rows(&objects);
         if !threads.is_empty() {
             response["threads"] = serde_json::json!(threads);
@@ -393,6 +397,8 @@ fn report(
                 line.push_str(&crate::render::helix_detail(h, document.meta()));
             }
             ObjectPayload::Loft(loft) => line.push_str(&crate::render::loft_detail(loft)),
+            ObjectPayload::Lip(l) => line.push_str(&crate::render::lip_detail(l, document.meta())),
+            ObjectPayload::Groove(g) => line.push_str(&format!("matching lip {}", g.lip)),
             ObjectPayload::Thread(t) => line.push_str(&t.spec.to_string()),
             ObjectPayload::DeleteFaces(d) => {
                 line.push_str(&crate::render::face_count(d.faces.len()))

@@ -122,7 +122,7 @@ const EMPTY: [&str; 27] = [
     "", DRAWING, "", DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, SOLID,
     SOLID, SOLID, SOLID, SOLID, SOLID, SOLID, "", SOLID, SOLID, SOLID, "", SOLID, SOLID, "", SOLID,
 ];
-const LABELS: [&str; 37] = [
+const LABELS: [&str; 38] = [
     "New sketch…",
     "Edit sketch…",
     "Plane…",
@@ -160,6 +160,7 @@ const LABELS: [&str; 37] = [
     "Axis…",
     "Point…",
     "Scale…",
+    "Lip and groove…",
 ];
 
 use crate::commands::Menu;

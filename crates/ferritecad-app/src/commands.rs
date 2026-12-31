@@ -99,6 +99,7 @@ pub(crate) fn actions(source: &ExtrudeEditSource, key: ModelKey) -> Vec<ModelEdi
             out.extend([
                 ModelEdit::Shell,
                 ModelEdit::Thread,
+                ModelEdit::Lip,
                 ModelEdit::MoveFaces,
                 ModelEdit::DeleteFaces,
                 ModelEdit::Draft,
@@ -130,6 +131,8 @@ pub(crate) fn actions(source: &ExtrudeEditSource, key: ModelKey) -> Vec<ModelEdi
         Some(ObjectPayload::Hole(_)) => out.push(ModelEdit::EditHole),
         Some(ObjectPayload::Shell(_)) => out.push(ModelEdit::EditShell),
         Some(ObjectPayload::Thread(_)) => out.push(ModelEdit::EditThread),
+        Some(ObjectPayload::Lip(_)) => out.push(ModelEdit::EditLip),
+        Some(ObjectPayload::Groove(_)) => out.push(ModelEdit::EditGroove),
         Some(ObjectPayload::MoveFaces(_)) => out.push(ModelEdit::EditMoveFaces),
         Some(ObjectPayload::DeleteFaces(_)) => out.push(ModelEdit::EditDeleteFaces),
         Some(ObjectPayload::Draft(_)) => out.push(ModelEdit::EditDraft),
@@ -248,6 +251,9 @@ fn open_editor(
         | ModelEdit::EditDeleteFaces
         | ModelEdit::Thread
         | ModelEdit::EditThread
+        | ModelEdit::Lip
+        | ModelEdit::EditLip
+        | ModelEdit::EditGroove
         | ModelEdit::MoveFaces
         | ModelEdit::EditMoveFaces => creates
             .sketch
@@ -670,6 +676,8 @@ pub(crate) fn offers(
                     | ModelEdit::EditHole
                     | ModelEdit::EditShell
                     | ModelEdit::EditThread
+                    | ModelEdit::EditLip
+                    | ModelEdit::EditGroove
                     | ModelEdit::EditMoveFaces
                     | ModelEdit::EditDeleteFaces
                     | ModelEdit::EditDraft

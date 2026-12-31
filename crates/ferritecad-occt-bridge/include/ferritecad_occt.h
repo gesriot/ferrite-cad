@@ -822,6 +822,12 @@ FcOcctStatus fc_occt_delete_faces(FcOcctSession *session, uint64_t shape,
 /* Ten doubles: entry centre, inward axis, diameter, length, bore and through flags. */
 FcOcctStatus fc_occt_thread_cylinder(FcOcctSession *session, uint64_t shape, uint64_t face,
                                      double *geometry, FcOcctError *error) FC_OCCT_NOEXCEPT;
+/* Same target builds the lip. A different target cuts the matching groove. */
+FcOcctStatus fc_occt_lip(FcOcctSession *session, uint64_t rim, uint64_t rim_face,
+                         uint64_t target, uint64_t target_face, double height, double thickness,
+                         double clearance, double draft, double fillet, FcOcctCancelFn cancel,
+                         void *token, uint64_t *out_shape, double *removed,
+                         FcOcctError *error) FC_OCCT_NOEXCEPT;
 FcOcctStatus fc_occt_thread(FcOcctSession *session, uint64_t shape, uint64_t face,
                             double size, double pitch, double length, double gap,
                             int32_t left, int32_t reverse, int32_t chamfer, int32_t cosmetic,

@@ -326,6 +326,8 @@ fn describe(
         ObjectPayload::Sweep(s) => sweep_detail(s),
         ObjectPayload::Helix(h) => helix_detail(h, meta),
         ObjectPayload::Loft(loft) => loft_detail(loft),
+        ObjectPayload::Lip(l) => lip_detail(l, meta),
+        ObjectPayload::Groove(g) => format!("matching lip {}", g.lip),
         ObjectPayload::Thread(t) => t.spec.to_string(),
         ObjectPayload::DeleteFaces(d) => face_count(d.faces.len()),
         ObjectPayload::MoveFaces(d) => motion_detail(d, meta),
@@ -640,6 +642,22 @@ pub(super) fn rib_detail(
         units.length(h.thickness.value()),
         h.side,
         units.angle(h.draft.value())
+    )
+}
+
+pub(super) fn lip_detail(
+    l: &ferritecad_document::Lip,
+    meta: &ferritecad_document::DocumentMeta,
+) -> String {
+    let units = ferritecad_document::SketchUnits::from(meta);
+    let [h, w, gap, draft, radius] = l.dimensions.values();
+    format!(
+        "height {}, thickness {}, clearance {}, draft {}, top radius {}",
+        units.length(h),
+        units.length(w),
+        units.length(gap),
+        units.angle(draft),
+        units.length(radius)
     )
 }
 

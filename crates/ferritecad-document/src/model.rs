@@ -52,6 +52,8 @@ pub enum ObjectKind {
     Shell,
     /// Removal of named faces by extending their neighbours.
     Thread,
+    Lip,
+    Groove,
     DeleteFaces,
     /// An offset along the material normal of each selected face.
     MoveFaces,
@@ -99,6 +101,8 @@ impl ObjectKind {
             Self::Boss => "feature.boss",
             Self::MoveFaces => "feature.move_faces",
             Self::Thread => "feature.thread",
+            Self::Lip => "feature.lip",
+            Self::Groove => "feature.groove",
             Self::DeleteFaces => "feature.delete_faces",
             Self::Draft => "feature.draft",
             Self::Pattern => "feature.pattern",
@@ -136,6 +140,8 @@ impl ObjectKind {
             "feature.boss" => Some(Self::Boss),
             "feature.move_faces" => Some(Self::MoveFaces),
             "feature.thread" => Some(Self::Thread),
+            "feature.lip" => Some(Self::Lip),
+            "feature.groove" => Some(Self::Groove),
             "feature.delete_faces" => Some(Self::DeleteFaces),
             "feature.draft" => Some(Self::Draft),
             "feature.pattern" => Some(Self::Pattern),
@@ -167,6 +173,8 @@ impl ObjectKind {
                 | Self::Boss
                 | Self::MoveFaces
                 | Self::Thread
+                | Self::Lip
+                | Self::Groove
                 | Self::DeleteFaces
                 | Self::Draft
                 | Self::Pattern
@@ -203,6 +211,8 @@ impl ObjectKind {
             Self::Boss => "Boss",
             Self::MoveFaces => "Move faces",
             Self::Thread => "Thread",
+            Self::Lip => "Lip",
+            Self::Groove => "Groove",
             Self::DeleteFaces => "Delete faces",
             Self::Draft => "Draft",
             Self::Pattern => "Pattern",
@@ -1774,6 +1784,99 @@ fn feed_faces(faces: &[crate::EntityReference], h: &mut CanonicalHasher) {
     }
 }
 
+/// The lip owns the fit. The mating groove has no independent dimensions.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LipDimensions<T = Expression> {
+    pub height: T,
+    pub thickness: T,
+    pub clearance: T,
+    pub draft: T,
+    pub fillet: T,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Lip {
+    pub previous: ObjectId,
+    pub faces: Vec<crate::EntityReference>,
+    pub dimensions: LipDimensions,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Groove {
+    pub previous: ObjectId,
+    pub faces: Vec<crate::EntityReference>,
+    pub lip: ObjectId,
+}
+
+fn validate_rim(faces: &[crate::EntityReference]) -> Result<()> {
+    if faces.len() != 1 || faces[0].meaning.selection != crate::Selection::One {
+        return Err(CadError::input("Select one planar rim face."));
+    }
+    crate::entity_reference::validate_faces(faces)
+}
+
+impl LipDimensions {
+    fn validate(&self) -> Result<()> {
+        for e in [
+            &self.height,
+            &self.thickness,
+            &self.clearance,
+            &self.draft,
+            &self.fillet,
+        ] {
+            e.validate()?;
+        }
+        let [h, w, gap, angle, radius] = self.values();
+        if !(h > 0. && w > 0. && gap >= 0. && radius >= 0.) {
+            return Err(CadError::input(
+                "Enter a positive height and thickness and a nonnegative clearance and top radius.",
+            ));
+        }
+        if !(0.0..std::f64::consts::FRAC_PI_2).contains(&angle)
+            || w <= 2. * (h * angle.tan() + radius)
+            || radius >= h
+        {
+            return Err(CadError::input(
+                "The draft or top radius leaves too little lip. Reduce the angle or radius.",
+            ));
+        }
+        Ok(())
+    }
+    pub fn values(&self) -> [f64; 5] {
+        [
+            self.height.value(),
+            self.thickness.value(),
+            self.clearance.value(),
+            self.draft.value(),
+            self.fillet.value(),
+        ]
+    }
+}
+
+impl Lip {
+    pub fn cache_key(
+        &self,
+        tolerance: ferritecad_types::Tolerance,
+        mate: Option<(&Groove, ContentHash)>,
+    ) -> ContentHash {
+        let mut h = CanonicalHasher::new("feature.lip");
+        h.algorithm_version(1);
+        tolerance.feed(&mut h);
+        feed_faces(&self.faces, &mut h);
+        for value in self.dimensions.values() {
+            h.f64(value).expect("validated lip dimension");
+        }
+        if let Some((g, key)) = mate {
+            h.field("groove").bytes(&g.lip.to_bytes()).hash(&key);
+            feed_faces(&g.faces, &mut h);
+        }
+        h.finish()
+    }
+}
+
 /// Removes named faces by extending their neighbours.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -2360,6 +2463,8 @@ pub enum ObjectPayload {
     Shell(Shell),
     /// Removal of named faces by extending their neighbours.
     Thread(Thread),
+    Lip(Lip),
+    Groove(Groove),
     DeleteFaces(DeleteFaces),
     /// An offset along the material normal of each selected face.
     MoveFaces(MoveFaces),
@@ -2433,6 +2538,7 @@ impl ObjectPayload {
             Self::Sweep(s) => references.extend([(s.profile, R::Profile), (s.path, R::Profile)]),
             Self::Helix(h) => references.push((h.profile, R::Profile)),
             Self::Loft(loft) => references.extend(loft.profiles.iter().map(|id| (*id, R::Profile))),
+            Self::Groove(g) => references.push((g.lip, R::Support)),
             Self::Draft(d) => references.push((d.plane, R::Plane)),
             Self::Hole(h) => references.push((h.sketch, R::Profile)),
             Self::Rib(h) => {
@@ -2480,6 +2586,7 @@ impl ObjectPayload {
             | Self::Fillet(_)
             | Self::Chamfer(_)
             | Self::MoveFaces(_)
+            | Self::Lip(_)
             | Self::Thread(_)
             | Self::DeleteFaces(_)
             | Self::Shell(_)
@@ -2551,6 +2658,8 @@ impl ObjectPayload {
             Self::Boss(_) => ObjectKind::Boss.as_str(),
             Self::MoveFaces(_) => ObjectKind::MoveFaces.as_str(),
             Self::Thread(_) => ObjectKind::Thread.as_str(),
+            Self::Lip(_) => ObjectKind::Lip.as_str(),
+            Self::Groove(_) => ObjectKind::Groove.as_str(),
             Self::DeleteFaces(_) => ObjectKind::DeleteFaces.as_str(),
             Self::Draft(_) => ObjectKind::Draft.as_str(),
             Self::Pattern(_) => ObjectKind::Pattern.as_str(),
@@ -2610,6 +2719,8 @@ impl ObjectPayload {
             Self::Boss(v) => Envelope::encode(name, v)?,
             Self::MoveFaces(v) => Envelope::encode(name, v)?,
             Self::Thread(v) => Envelope::encode(name, v)?,
+            Self::Lip(v) => Envelope::encode(name, v)?,
+            Self::Groove(v) => Envelope::encode(name, v)?,
             Self::DeleteFaces(v) => Envelope::encode(name, v)?,
             Self::Draft(v) => Envelope::encode(name, v)?,
             Self::Pattern(v) => Envelope::encode(name, v)?,
@@ -2668,6 +2779,8 @@ impl ObjectPayload {
             ObjectKind::Boss => Self::Boss(envelope.decode()?),
             ObjectKind::MoveFaces => Self::MoveFaces(envelope.decode()?),
             ObjectKind::Thread => Self::Thread(envelope.decode()?),
+            ObjectKind::Lip => Self::Lip(envelope.decode()?),
+            ObjectKind::Groove => Self::Groove(envelope.decode()?),
             ObjectKind::DeleteFaces => Self::DeleteFaces(envelope.decode()?),
             ObjectKind::Draft => Self::Draft(envelope.decode()?),
             ObjectKind::Pattern => Self::Pattern(envelope.decode()?),
@@ -2759,6 +2872,8 @@ impl ObjectPayload {
                 }
                 Ok(())
             }
+            Self::Lip(l) => l.dimensions.validate(),
+            Self::Groove(_) => Ok(()),
             Self::Thread(t) => t.spec.validate(),
             Self::DeleteFaces(_) => Ok(()),
             Self::Draft(d) => {
@@ -2945,6 +3060,8 @@ impl ObjectPayload {
                 crate::entity_reference::validate_edges(&f.edges)
             }
             Self::Chamfer(c) => crate::entity_reference::validate_edges(&c.edges),
+            Self::Lip(l) => validate_rim(&l.faces),
+            Self::Groove(g) => validate_rim(&g.faces),
             Self::Thread(t) => {
                 if t.faces.len() != 1 {
                     return Err(CadError::input("Select one cylindrical face for Thread"));
@@ -2997,6 +3114,8 @@ impl ObjectPayload {
             Self::Chamfer(chamfer) => Some(chamfer.previous),
             Self::MoveFaces(d) => Some(d.previous),
             Self::Thread(d) => Some(d.previous),
+            Self::Lip(d) => Some(d.previous),
+            Self::Groove(d) => Some(d.previous),
             Self::DeleteFaces(d) => Some(d.previous),
             Self::Draft(d) => Some(d.previous),
             Self::Hole(hole) => Some(hole.previous),

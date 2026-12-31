@@ -86,6 +86,9 @@ pub enum ModelEdit {
     /// Move selected faces along their outward normals.
     Thread,
     EditThread,
+    Lip,
+    EditLip,
+    EditGroove,
     MoveFaces,
     /// Revise a saved Move faces operation.
     EditMoveFaces,
@@ -144,6 +147,9 @@ impl ModelEdit {
             Self::EditDeleteFaces => "Edit delete faces…",
             Self::Thread => "Thread…",
             Self::EditThread => "Edit Thread…",
+            Self::Lip => "Lip and groove…",
+            Self::EditLip => "Edit Lip…",
+            Self::EditGroove => "Edit Groove…",
             Self::MoveFaces => "Move faces…",
             Self::EditMoveFaces => "Edit move faces…",
             Self::Pattern => "Pattern…",
