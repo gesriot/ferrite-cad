@@ -87,7 +87,9 @@ impl Driver {
         let reply = rx.recv_timeout(LIMIT).expect("worker timeout");
         let expected = reply.as_ref().map(ProducedStep::version).ok();
         let s = &mut self.lesson.frame.window.sessions;
-        match s.finish_apply(address, reply) {
+        let result = s.finish_apply(address, reply);
+        let accepted = matches!(result, sessions::Edited::Show(_));
+        match result {
             sessions::Edited::Show(path) => {
                 self.publish(address, path);
                 assert_eq!(
@@ -105,16 +107,28 @@ impl Driver {
             sessions::Edited::NoChange | sessions::Edited::Failed => {}
             other => panic!("edit reply {other:?}"),
         }
+        let w = &mut self.lesson.frame.window;
+        w.creates.sketch.parameters.finished(
+            address,
+            accepted,
+            w.scene.edit_source.as_ref(),
+            w.sessions.outcome(),
+        );
     }
 
     pub fn waiting(&self) -> bool {
         self.pending.is_some()
             || sketch_mode::tests::window::solving(&self.lesson.frame.window)
-            || self
-                .lesson
-                .visible()
-                .iter()
-                .any(|(s, _)| matches!(*s, "Building drawing…" | "Reading STEP…"))
+            || self.lesson.visible().iter().any(|(s, _)| {
+                matches!(
+                    *s,
+                    "Building drawing…"
+                        | "Reading STEP…"
+                        | "Reading outline…"
+                        | "Checking gaps…"
+                        | "Joining curves…"
+                )
+            })
     }
 
     pub fn settle(&mut self) {
@@ -308,7 +322,7 @@ impl Driver {
                 self.clicks.push(label.clone());
             }
         }
-        let c = answers.chosen;
+        let mut c = answers.chosen;
         if let Some(delete) = c.confirm_delete {
             // Generated sessions back out of deleting dependents.
             assert!(!delete);
@@ -383,6 +397,32 @@ impl Driver {
                 Ok(commands::Launch::Apply(v, changes)) => self.submit(v, changes),
                 Err(message) => w.sessions.status = message,
                 _ => {}
+            }
+        }
+        if let Some(request) = c.parameter.take() {
+            let w = &mut self.lesson.frame.window;
+            let available = commands::availability(
+                &w.creates,
+                &w.sessions,
+                &w.tabs,
+                &Loads::default(),
+                &self.lesson.exports,
+                &w.input,
+                self.confirmation.is_some(),
+            );
+            let (tx, rx) = mpsc::channel();
+            if let Some(source) = &w.scene.edit_source
+                && let Some(address) = w.creates.sketch.parameters.apply(
+                    &mut w.sessions,
+                    available,
+                    source,
+                    request,
+                    move |_, v| {
+                        let _ = tx.send(v);
+                    },
+                )
+            {
+                assert!(self.pending.replace((address, rx)).is_none());
             }
         }
         if c.open {

@@ -91,6 +91,19 @@ impl Driver {
                 1.,
             )
             .expect("model pick");
+        if sketch.pipe.active() {
+            sketch.pipe.click(
+                &w.scene,
+                snapshot,
+                crate::select_other::Sample::from(hit).hovered(),
+                None,
+                false,
+                pos2(x, y),
+                w.input.camera(),
+                1.,
+            );
+            return;
+        }
         w.scene.selection = selection_at(
             hit,
             snapshot,
@@ -287,7 +300,7 @@ impl Driver {
             }
             _ => {
                 let Some(at) = self.target(op) else {
-                    return false;
+                    return self.feature(op);
                 };
                 if op.starts_with(['#', ':']) {
                     self.pick(at, None)
