@@ -64,6 +64,7 @@ impl<'a> Context<'_, 'a> {
                         | MoveFaces
                         | Cut
                         | Move
+                        | Scale
                         | Copy
                         | Split
                         | Pattern

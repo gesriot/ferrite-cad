@@ -122,7 +122,7 @@ const EMPTY: [&str; 27] = [
     "", DRAWING, "", DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, SOLID,
     SOLID, SOLID, SOLID, SOLID, SOLID, SOLID, "", SOLID, SOLID, SOLID, "", SOLID, SOLID, "", SOLID,
 ];
-const LABELS: [&str; 34] = [
+const LABELS: [&str; 37] = [
     "New sketch…",
     "Edit sketch…",
     "Plane…",
@@ -157,6 +157,9 @@ const LABELS: [&str; 34] = [
     "Torus…",
     "Text…",
     "Pipe…",
+    "Axis…",
+    "Point…",
+    "Scale…",
 ];
 
 use crate::commands::Menu;
@@ -395,7 +398,13 @@ fn check(name: &str, context: &Context<'_, '_>, expected: [&str; 27]) {
         Text,
         Pipe,
     ];
-    assert_eq!(tools.iter().map(|t| t.label()).collect::<Vec<_>>(), LABELS);
+    assert_eq!(
+        tools.iter().map(|t| t.label()).collect::<Vec<_>>(),
+        LABELS[..tools.len()]
+    );
+    assert_eq!(context.reason(Axis), context.reason(Plane));
+    assert_eq!(context.reason(Point), context.reason(Plane));
+    assert_eq!(context.reason(Scale), context.reason(Move));
     let shape = match context.idle {
         Err(reason) => reason,
         Ok(_) if !ferritecad_eval::solver_available() => "Driving dimensions need a sketch solver.",

@@ -122,6 +122,12 @@ impl Form {
             return Err("Wait for the current model.".into());
         }
         if !self.edges
+            && let Some(r @ Ref::DatumPoint { object }) = point
+            && !self.history.blocked(object)
+        {
+            return Ok(r);
+        }
+        if !self.edges
             && (shift || !matches!(hit, Hovered::Edge(_) | Hovered::Vertex(_)))
             && let Some(Ref::Point { sketch, .. }) = point
             && !self.history.blocked(sketch)

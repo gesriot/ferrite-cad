@@ -409,3 +409,30 @@ fn put_the_lower_support_on_the_top_face_of_another_body() -> Result<()> {
     at(&w, id(10), [0., 0., 55.], [20., 10., 65.])?;
     compare(&mut w, &path, &changes, object, 6, 2000.)
 }
+
+#[test]
+fn resize_accepts_shrinkage_and_reports_unequal_factors() -> Result<()> {
+    if !native() {
+        return Ok(());
+    }
+    let root = tempfile::tempdir()?;
+    let mut w = fixture(&root.path().join("scale.fcad"))?;
+    let mut ui = Ui::new(&mut w);
+    w.tabs.model_navigation(w.sessions.tab()).selected = Some((id(10), None, None));
+    ui.press(&mut w, "Scale…", false);
+    ui.press(&mut w, "Compensate for shrinkage", true);
+    ui.type_value(&mut w, "0 %", "1.5 %");
+    let Motion::Scale { center, factors } = form(&mut w).motion()? else {
+        unreachable!()
+    };
+    assert_eq!(center, ScaleCenter::Body);
+    assert!(
+        factors
+            .iter()
+            .all(|f| (f.value() - 1. / 0.985).abs() < 1e-12)
+    );
+    ui.press(&mut w, "Per axis", true);
+    let labels = crate::sketch_mode::tests::widgets::text(&ui.settle(&mut w));
+    assert!(labels.iter().any(|t| t.contains("ellipses")), "{labels:?}");
+    Ok(())
+}

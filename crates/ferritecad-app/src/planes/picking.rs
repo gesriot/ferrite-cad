@@ -6,7 +6,10 @@ use ferritecad_viewport::RenderSnapshot;
 
 impl Form {
     pub(super) fn kind(&self) -> Kind {
-        self.method.fields()[self.active].1
+        self.method
+            .fields()
+            .get(self.active)
+            .map_or(Kind::Face, |f| f.1)
     }
 
     fn independent(&self, id: ObjectId) -> std::result::Result<(), String> {
@@ -72,9 +75,19 @@ impl Form {
 impl Editor {
     pub(crate) fn row(&mut self, object: ObjectId) {
         let Some(f) = &mut self.form else { return };
+        if f.method == Method::Coordinates {
+            return;
+        }
         let choice = f.independent(object).and_then(|()| {
+            if f.axes.contains(&object) && f.kind() == Kind::Edge && f.method != Method::Center {
+                return Ok(Ref::Axis { object });
+            }
+            if f.points.contains(&object) && f.kind() == Kind::Vertex {
+                return Ok(Ref::DatumPoint { object });
+            }
             if f.planes.contains(&object)
                 && f.kind() == Kind::Face
+                && f.method != Method::Cylinder
                 && !(f.method == Method::Tangent && f.active == 0)
             {
                 Ok(Ref::Plane { object })
@@ -114,9 +127,10 @@ impl Editor {
         let Some(source) = scene.edit_source.as_ref() else {
             return false;
         };
-        if hit == Hovered::Nothing
-            && self.form.as_ref().is_none_or(|f| f.kind() == Kind::Face)
-            && let Some(object) = self.overlay.plane_at(at, nav)
+        if let Some(object) = self.overlay.plane_at(at, nav)
+            && (hit == Hovered::Nothing
+                || source.points.contains_key(&object)
+                || source.axes.contains_key(&object))
         {
             if self.active() {
                 self.row(object)
@@ -128,6 +142,9 @@ impl Editor {
         let Some(f) = &mut self.form else {
             return false;
         };
+        if f.method == Method::Coordinates {
+            return true;
+        }
         let target = f.target(scene, snapshot, hit);
         if (prefer_sketch
             || !matches!(
@@ -187,6 +204,21 @@ impl Editor {
 }
 
 impl Editor {
+    pub(crate) fn datum_at(
+        &self,
+        at: egui::Pos2,
+        nav: &ModelNavigation,
+        source: &Source,
+    ) -> Option<Ref> {
+        let object = self.overlay.plane_at(at, nav)?;
+        if source.points.contains_key(&object) {
+            Some(Ref::DatumPoint { object })
+        } else if source.axes.contains_key(&object) {
+            Some(Ref::Axis { object })
+        } else {
+            None
+        }
+    }
     pub(crate) fn pipe_point(&self, at: egui::Pos2) -> Option<Ref> {
         self.overlay.sketch_at(at, Kind::Vertex)
     }

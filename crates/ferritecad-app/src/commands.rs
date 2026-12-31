@@ -131,6 +131,9 @@ pub(crate) fn actions(source: &ExtrudeEditSource, key: ModelKey) -> Vec<ModelEdi
         Some(ObjectPayload::Draft(_)) => out.push(ModelEdit::EditDraft),
         Some(ObjectPayload::Fillet(_)) => out.push(ModelEdit::Fillet),
         Some(ObjectPayload::Parameter(_)) => out.push(ModelEdit::Parameters),
+        Some(ObjectPayload::DatumAxis(_) | ObjectPayload::DatumPoint(_)) => {
+            out.push(ModelEdit::EditPlane)
+        }
         Some(ObjectPayload::DatumPlane(plane)) => {
             out.push(ModelEdit::NewSketch);
             if !matches!(plane, ferritecad_document::DatumPlane::Fixed { .. }) {
@@ -1029,10 +1032,44 @@ impl crate::App {
                 }
             }
         };
+
+        if !context && can_pick && self.creates.sketch.patterns.sketch_input().is_some() {
+            let at = egui::pos2(x as f32, y as f32);
+            if let Some(index) = self.creates.sketch.planes.marker(at) {
+                self.creates.sketch.patterns.toggle(index);
+                self.input.request_redraw();
+                return;
+            }
+            if (shift || !matches!(hit.hovered(), crate::Hovered::Edge(_)))
+                && let Some(r) = self.creates.sketch.planes.curve(at)
+            {
+                self.creates.sketch.patterns.sketch_curve(r);
+                self.input.request_redraw();
+                return;
+            }
+        }
+        let datum = live.scene.edit_source.as_ref().and_then(|source| {
+            self.creates.sketch.planes.datum_at(
+                egui::pos2(x as f32, y as f32),
+                self.tabs.model_navigation(self.sessions.tab()),
+                source,
+            )
+        });
+        if placing
+            && let Some(
+                ferritecad_document::DatumReference::Axis { object }
+                | ferritecad_document::DatumReference::DatumPoint { object },
+            ) = datum
+        {
+            self.creates.sketch.placement.row(object);
+            self.input.request_redraw();
+            return;
+        }
         if !context
             && can_pick
             && !shift
             && idle
+            && datum.is_none()
             && hit.definition() == crate::PickId::NOTHING
             && let Some(source) = &live.scene.edit_source
             && let Some((id, curve)) = live.scene.sketches.pick(
@@ -1053,7 +1090,7 @@ impl crate::App {
         if pipe {
             let model = live.feature_input.scene(&live.scene);
             let at = egui::pos2(x as f32, y as f32);
-            let point = self.creates.sketch.planes.pipe_point(at);
+            let point = datum.or_else(|| self.creates.sketch.planes.pipe_point(at));
             self.creates.sketch.pipe.click(
                 model,
                 model.prepared.snapshot(),
@@ -1110,9 +1147,22 @@ impl crate::App {
             )
         {
             if idle {
-                self.tabs
-                    .model_navigation(self.sessions.tab())
-                    .clear_measurement = true;
+                let nav = self.tabs.model_navigation(self.sessions.tab());
+                if let Some((object, ..)) = nav.selected
+                    && let Some(source) = &live.scene.edit_source
+                    && (source.axes.contains_key(&object) || source.points.contains_key(&object))
+                {
+                    self.sessions.measure_pick(
+                        Some(ferritecad_scene::ElementRef::Datum {
+                            object,
+                            axis: source.axes.contains_key(&object),
+                        }),
+                        shift,
+                        nav,
+                    );
+                } else {
+                    nav.clear_measurement = true;
+                }
                 live.scene.selection = ferritecad_scene::Selection::Nothing;
             }
             self.input.request_redraw();
