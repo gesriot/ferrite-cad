@@ -326,6 +326,8 @@ fn describe(
         ObjectPayload::Sweep(s) => sweep_detail(s),
         ObjectPayload::Helix(h) => helix_detail(h, meta),
         ObjectPayload::Loft(loft) => loft_detail(loft),
+        ObjectPayload::Hook(h) => hook_detail(h, objects),
+        ObjectPayload::Catch(c) => format!("matching hook {}", c.hook),
         ObjectPayload::Lip(l) => lip_detail(l, meta),
         ObjectPayload::Groove(g) => format!("matching lip {}", g.lip),
         ObjectPayload::Thread(t) => t.spec.to_string(),
@@ -681,5 +683,16 @@ pub(super) fn boss_detail(
         units.length(h.bore.value()),
         units.angle(h.draft.value()),
         units.length(h.fillet.value())
+    )
+}
+
+pub(super) fn hook_detail(h: &ferritecad_document::Hook, objects: &[ObjectRecord]) -> String {
+    format!(
+        "{:?}, count {}, length {} mm, clearance {} mm – {}",
+        h.style,
+        h.dimensions.count.value(),
+        h.dimensions.length.value(),
+        h.dimensions.clearance.value(),
+        h.dimensions.strain_note(h.material(objects))
     )
 }

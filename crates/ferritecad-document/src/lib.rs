@@ -109,13 +109,13 @@ pub use envelope::Envelope;
 pub use ferritecad_types::Material;
 pub use graph::{Dependency, DependencyRole, evaluation_order};
 pub use model::{
-    Body, Chamfer, DatumPlane, DeleteFaces, Draft, EndCondition, Expression, Extrude, Fillet,
-    Groove, Helix, ImportedDefinitionRef, ImportedStep, ImporterIdentity, LineSide, Lip,
-    LipDimensions, Loft, MoveFaces, ObjectKind, ObjectPayload, Parameter, Point2, Projection,
+    Body, Catch, Chamfer, DatumPlane, DeleteFaces, Draft, EndCondition, Expression, Extrude,
+    Fillet, Groove, Helix, Hook, ImportedDefinitionRef, ImportedStep, ImporterIdentity, LineSide,
+    Lip, LipDimensions, Loft, MoveFaces, ObjectKind, ObjectPayload, Parameter, Point2, Projection,
     RadiusSide, Revolve, RevolveAngle, RevolveAxis, RevolveExtent, STEP_SOURCE_FORMAT, Shell,
     ShellDirection, Sketch, SketchConstraint, SketchConstraintRule, SketchCurve, SketchGeometry,
-    SketchPointRef, SketchPointSelector, SketchSegmentRef, SketchTangency, SolidOperation,
-    SplinePoint, Sweep, Thread, ThreadSpec, VariableFillet,
+    SketchPointRef, SketchPointSelector, SketchSegmentRef, SketchTangency, SnapDimensions,
+    SnapStyle, SolidOperation, SplinePoint, Sweep, Thread, ThreadSpec, VariableFillet,
 };
 pub use schema::{CACHE_EXTENSION, DOCUMENT_EXTENSION};
 pub use sketch_labels::SketchLabels;

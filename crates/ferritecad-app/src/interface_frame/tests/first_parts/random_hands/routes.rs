@@ -344,4 +344,9 @@ pub(super) const FEATURES: &[(&str, &str, &str)] = &[
         "!Cylinder…;Enter;#6,-8,10;!Thread…;Left-handed;Designation only;Apply;undo;redo",
     ),
     ("arrow", "Plate", "@Extrude1;Enter;arrow 5;Apply;undo;redo"),
+    (
+        "snap",
+        "",
+        "5v;a;#-6,0,0;3v;a;#0,0,10;Ledge;Window;Apply;undo;redo",
+    ),
 ];

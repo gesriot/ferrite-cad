@@ -180,6 +180,17 @@ pub struct BossRequest {
     pub limit: FacePlane,
 }
 
+/// A row of hooks or their receivers on a second, perpendicular face.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SnapRequest {
+    pub base: SubShapeHandle,
+    pub wall: Option<SubShapeHandle>,
+    pub ledge: bool,
+    /// Mount coordinates, direction, arm length, thickness, width, reach,
+    /// entry and release angles, clearance, count and pitch. Millimetres and radians.
+    pub dimensions: [f64; 12],
+}
+
 /// Build a lip from a rim or cut its mate into an opposing face.
 #[derive(Debug, Clone, Copy)]
 pub struct LipRequest {

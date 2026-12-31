@@ -45,6 +45,9 @@ impl ModelNaming {
                 Derivation::Thread(owner, section) => {
                     write!(text, "thread section {section:?}, producer {owner}").expect("String")
                 }
+                Derivation::Detail(owner, section) => {
+                    write!(text, "detail section {section:?}, producer {owner}").expect("String")
+                }
                 Derivation::Boss(owner, point, section) => {
                     write!(
                         text,

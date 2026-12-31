@@ -1282,6 +1282,7 @@ void put_validation_diagnostic(std::vector<uint8_t> &out, uint32_t &count,
 #include "perforated.hpp"
 #include "thread.hpp"
 #include "lip.hpp"
+#include "print_detail.hpp"
 
 namespace {
 // Use the same boundary sampling for the viewport, exports and drawings.
@@ -5792,6 +5793,74 @@ static bool roll_faces(const ShapeRecord &input, const FaceNeighbours &adjacent,
   for (size_t i = 0; i < current.size(); ++i)
     if (!current[i].IsNull()) links.emplace_back(i, current[i]);
   return true;
+}
+
+FcOcctStatus fc_occt_snap(FcOcctSession *session, uint64_t base, uint64_t base_face,
+                          uint64_t target, uint64_t target_face, int32_t ledge,
+                          const double *d, FcOcctCancelFn cancel, void *token,
+                          uint64_t *out_shape, double *removed, FcOcctError *error) noexcept {
+  return guarded(error, [&]() -> FcOcctStatus {
+    if (!session || !out_shape || !removed || !d) return FC_OCCT_INVALID_INPUT;
+    if (!session->shapes.count(base) || !session->shapes.count(target)) return FC_OCCT_UNKNOWN_HANDLE;
+    if (cancelled(cancel, token)) return FC_OCCT_CANCELLED;
+    const double length = d[3], t = d[4], w = d[5], p = d[6], gap = d[9], n = d[10];
+    for (int i = 0; i < 12; ++i)
+      if (!std::isfinite(d[i])) return FC_OCCT_INVALID_INPUT;
+    if (n < 1. || n > 1000. || n != std::floor(n) || length <= t + gap ||
+        t <= 0. || w <= 0. || p <= gap || gap < 0. || d[7] <= 0. || d[8] <= 0. ||
+        d[7] >= std::acos(0.) || d[8] >= std::acos(0.) || d[11] <= 0. ||
+        (n > 1. && d[11] <= w + 2. * gap)) return FC_OCCT_INVALID_INPUT;
+    auto &source = session->shapes.at(base), &stock = session->shapes.at(target);
+    naming_inventory(source);
+    naming_inventory(stock);
+    try {
+      detail::Frame frame(detail::face(source, base_face));
+      const auto start = frame.at(d[0], d[1]);
+      frame.origin = start;
+      frame.x.Rotate(gp_Ax1(start, frame.z), d[2]);
+      frame.y = frame.z.Crossed(frame.x);
+      const auto support = detail::face(stock, target_face);
+      const bool mate = base != target;
+      if (mate && (lip::outward(support).Dot(frame.x) > -1. + 1.e-12 ||
+                   BRepAdaptor_Surface(support).Plane().Distance(start) > detail::eps))
+        throw std::invalid_argument("Place the point on the inner wall plane and aim the hook into that wall.");
+      const double peak = length + p / std::tan(d[8]);
+      const double end = peak + p / std::tan(d[7]);
+      if (!std::isfinite(end) || end <= peak || peak <= length)
+        throw std::invalid_argument("Use less extreme hook angles.");
+      detail::Tools tools;
+      IntCurvesFace_ShapeIntersector ray;
+      if (mate && !ledge) ray.Load(stock.shape, detail::eps);
+      for (int i = 0; i < n; ++i) {
+        if (cancelled(cancel, token)) return FC_OCCT_CANCELLED;
+        const double y = i * d[11], half = w / 2. + gap;
+        const uint64_t key = 16 * i;
+        if (!mate) {
+          const double front = -gap - (ledge ? p : 0.);
+          const auto pt = [&](double x, double z) { return frame.at(x, y - w / 2., z); };
+          tools.polygon(key, {pt(front - t, 0.), pt(front, 0.), pt(front, length),
+                              pt(front + p, peak), pt(front, end), pt(front - t, end)},
+                        gp_Vec(frame.y) * w);
+          tools.footprint += t * w;
+          tools.volume += w * (t * end + p * (end - length) / 2.);
+        } else {
+          const double lo = length - gap - (ledge ? t : 0.);
+          const double hi = ledge ? length - gap : end + gap;
+          const double depth = ledge ? -p : detail::depth(ray, frame.at(0., y, peak), frame.x);
+          tools.polygon(key, {frame.at(0., y - half, lo), frame.at(0., y + half, lo),
+                              frame.at(0., y + half, hi), frame.at(0., y - half, hi)},
+                        gp_Vec(frame.x) * depth);
+          tools.footprint += 2. * half * (hi - lo);
+          tools.volume += 2. * half * (hi - lo) * std::abs(depth);
+        }
+      }
+      return detail::apply(session, base, target, support, tools, mate && !ledge,
+                           cancel, token, out_shape, removed, error);
+    } catch (const std::invalid_argument &e) {
+      write_error(error, e.what());
+      return FC_OCCT_INVALID_INPUT;
+    }
+  });
 }
 
 FcOcctStatus fc_occt_lip(FcOcctSession *session, uint64_t rim, uint64_t rim_face,

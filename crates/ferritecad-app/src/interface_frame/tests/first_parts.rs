@@ -13,6 +13,7 @@ mod pipe;
 mod random_hands;
 mod repeat;
 mod sizes;
+mod snap;
 
 const SIZE: (u32, u32) = (1792, 960);
 

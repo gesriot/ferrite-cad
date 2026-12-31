@@ -889,3 +889,69 @@ fn lip_preview_and_edit_keep_the_clearance_on_the_driving_feature() -> Result<()
     );
     Ok(())
 }
+
+#[test]
+fn snap_style_and_clearance_change_both_preview_meshes_and_allow_high_strain() -> Result<()> {
+    use ferritecad_fixtures::snap::{faces, id as part, stock};
+    if !native() {
+        return Ok(());
+    }
+    let dir = tempfile::tempdir()?;
+    let source = dir.path().join("snap.fcad");
+    let mut doc = Document::create(&source)?;
+    stock(&mut doc, 3., 20.)?;
+    doc.write_changes(&[EditChange::SetMaterial {
+        object: part(2),
+        material: Some(ferritecad_document::Material::new("PC/ABS", 1150.)?),
+    }])?;
+    let mut k = OcctKernel::new()?;
+    let [base, wall] = faces(&doc, &mut k)?;
+    doc.close()?;
+    let mut w = open(&source, Drawn::Native);
+    enter(&mut w, part(2), ModelEdit::Snap);
+    let scene = w.picture(&path(&w)).expect("scene");
+    let picker = w.creates.sketch.shells.picker().expect("picker");
+    for (i, item) in scene.catalogue.iter().enumerate() {
+        if let ferritecad_scene::SceneItem::Body(body) = item.item {
+            picker.index_body_faces(&scene.snapshot, i, &scene.faces, body);
+        }
+    }
+    let mut ui = Ui::new(&mut w);
+    pick(&mut w, &mut ui, base);
+    assert!(ui.preview.is_none());
+    pick(&mut w, &mut ui, wall);
+    ui.type_value(&mut w, "1.5", "2.5");
+    assert!(
+        text(&ui.settle(&mut w))
+            .iter()
+            .any(|s| s.contains("Warning") && s.contains("PC/ABS"))
+    );
+    let preview = crate::sessions::preview::tests::compute(&mut w, &mut ui).expect("pair");
+    assert_eq!(preview.meshes().len(), 2);
+    let req = request(&mut w, &mut ui, "Apply");
+    let hook = req.changes[0].object();
+    let catch = req.changes[1].object();
+    assert!(apply(&mut w, req), "{}", w.sessions.status);
+    enter(&mut w, hook, ModelEdit::EditHook);
+    ui.press(&mut w, "Ledge", true);
+    ui.type_value(&mut w, "0.2", "0.35");
+    let req = request(&mut w, &mut ui, "Apply");
+    assert_eq!(
+        req.changes,
+        [
+            EditChange::SetSnapStyle {
+                object: hook,
+                style: ferritecad_document::SnapStyle::Ledge
+            },
+            EditChange::constant(hook, ExpressionSlot::SnapClearance, 0.35)?
+        ]
+    );
+    assert!(apply(&mut w, req), "{}", w.sessions.status);
+    enter(&mut w, catch, ModelEdit::EditCatch);
+    assert!(
+        text(&ui.settle(&mut w))
+            .iter()
+            .any(|s| s.contains("dimensions and clearance"))
+    );
+    Ok(())
+}

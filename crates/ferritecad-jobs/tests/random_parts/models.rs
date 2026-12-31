@@ -290,6 +290,26 @@ pub(super) fn make(
         "scale" => scale(d, r),
         "curve" => pattern(d, r),
         "outline" => outline(d, r),
+        "snap" => {
+            use ferritecad_fixtures::snap;
+            snap::stock(d, r.range(2., 4.), r.range(19., 24.))?;
+            let style = if r.index(2) == 0 {
+                SnapStyle::Window
+            } else {
+                SnapStyle::Ledge
+            };
+            let dims = SnapDimensions {
+                thickness: number(r.range(1., 2.)),
+                width: number(r.range(3., 6.)),
+                length: number(r.range(8., 12.)),
+                reach: number(r.range(0.7, 1.3)),
+                clearance: number(r.range(0.1, 0.3)),
+                ..snap::dimensions()
+            };
+            let [_, _, _, l, t, w, p, a, b, ..] = dims.values();
+            d.write_changes(&snap::pair(snap::faces(d, k)?, style, dims))?;
+            Ok(2400. + w * (l * t + (t + p / 2.) * p * (1. / a.tan() + 1. / b.tan())))
+        }
         _ => unreachable!(),
     }
 }

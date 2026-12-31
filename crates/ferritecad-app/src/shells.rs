@@ -25,6 +25,7 @@ use std::{
 
 mod lip;
 mod pull;
+mod snap;
 mod thread;
 
 #[derive(Debug)]
@@ -46,6 +47,8 @@ enum Settings {
     },
     Draft(Pull),
     Lip(Box<lip::Form>),
+    Snap(Box<snap::Form>),
+    Catch(String),
     Groove(String),
     Thread(Box<thread::Form>),
     Delete,
@@ -56,7 +59,13 @@ impl Settings {
     fn direct(&self) -> bool {
         matches!(
             self,
-            Self::Delete | Self::Move | Self::Thread(_) | Self::Lip(_) | Self::Groove(_)
+            Self::Delete
+                | Self::Move
+                | Self::Thread(_)
+                | Self::Lip(_)
+                | Self::Groove(_)
+                | Self::Snap(_)
+                | Self::Catch(_)
         )
     }
 
@@ -67,7 +76,8 @@ impl Settings {
         match self {
             Self::Shell { saved, direction } => saved == direction,
             Self::Lip(l) => l.unchanged(),
-            Self::Groove(_) => true,
+            Self::Snap(l) => l.unchanged(),
+            Self::Groove(_) | Self::Catch(_) => true,
             Self::Thread(t) => t.unchanged(),
             Self::Draft(pull) => pull.unchanged(),
             Self::Delete | Self::Move => true,
@@ -77,7 +87,8 @@ impl Settings {
         let direction = match self {
             Self::Shell { direction, .. } => direction,
             Self::Lip(l) => return l.draw(ui),
-            Self::Groove(name) => {
+            Self::Snap(l) => return l.draw(ui),
+            Self::Groove(name) | Self::Catch(name) => {
                 ui.label(format!(
                     "Edit {name} to change the dimensions and clearance."
                 ));
@@ -129,15 +140,21 @@ impl Form {
         if matches!(self.settings, Settings::Thread(_)) && self.faces.len() != 1 {
             return Err(CadError::input("Select one cylindrical wall."));
         }
-        if matches!(self.settings, Settings::Lip(_) | Settings::Groove(_)) && self.faces.len() != 1
+        if matches!(
+            self.settings,
+            Settings::Lip(_) | Settings::Groove(_) | Settings::Snap(_) | Settings::Catch(_)
+        ) && self.faces.len() != 1
         {
-            return Err(CadError::input("Choose one planar wall end."));
+            return Err(CadError::input("Choose one flat face."));
         }
         let value = || self.inputs.value(&self.dimension, self.unit(), None);
         match &self.target {
             Target::Add(target) => match &self.settings {
                 Settings::Lip(l) => l.pair(target, self.new_feature, self.faces()),
-                Settings::Groove(_) => unreachable!("grooves are added with their lip"),
+                Settings::Snap(l) => l.pair(target, self.new_feature, self.faces()),
+                Settings::Groove(_) | Settings::Catch(_) => {
+                    unreachable!("added with the driving feature")
+                }
                 Settings::Thread(t) => target.addition_for(
                     self.new_feature,
                     FeatureAddition::Thread {
@@ -208,7 +225,11 @@ impl Form {
                     l.edit(*object, &mut changes)?;
                     return Ok(changes);
                 }
-                if matches!(self.settings, Settings::Groove(_)) {
+                if let Settings::Snap(l) = &self.settings {
+                    l.edit(*object, &mut changes)?;
+                    return Ok(changes);
+                }
+                if matches!(self.settings, Settings::Groove(_) | Settings::Catch(_)) {
                     return Ok(changes);
                 }
                 if let Settings::Thread(t) = &self.settings {
@@ -289,6 +310,14 @@ impl Editor {
                     &mut f.refusal,
                 ));
             }
+            Settings::Snap(l) => {
+                return Some(Field::length(
+                    "Length",
+                    &mut l.length,
+                    Anchor::Face(face?, 1.),
+                    &mut f.refusal,
+                ));
+            }
             Settings::Move => ("Offset", Anchor::Offset(face?)),
             Settings::Shell { direction, .. } => {
                 let sign = if *direction == ShellDirection::Inward {
@@ -349,6 +378,7 @@ impl Editor {
                 ObjectPayload::Body(_),
                 ModelEdit::Thread
                 | ModelEdit::Lip
+                | ModelEdit::Snap
                 | ModelEdit::Shell
                 | ModelEdit::Draft
                 | ModelEdit::MoveFaces
@@ -364,6 +394,8 @@ impl Editor {
                 };
                 let settings = if edit == ModelEdit::Lip {
                     Settings::Lip(lip::Form::new(source, None))
+                } else if edit == ModelEdit::Snap {
+                    Settings::Snap(snap::Form::new(source, id, None))
                 } else if edit == ModelEdit::Thread {
                     Settings::Thread(thread::Form::new(source, None))
                 } else if edit == ModelEdit::DeleteFaces {
@@ -390,6 +422,20 @@ impl Editor {
             }
             _ => {
                 let (saved, expression, settings) = match (&object.payload, edit) {
+                    (ObjectPayload::Hook(h), ModelEdit::EditHook) => (
+                        &h.faces,
+                        None,
+                        Settings::Snap(snap::Form::new(
+                            source,
+                            source.body_of(id).unwrap_or(id),
+                            Some((id, h.style)),
+                        )),
+                    ),
+                    (ObjectPayload::Catch(c), ModelEdit::EditCatch) => (
+                        &c.faces,
+                        None,
+                        Settings::Catch(source.object_name(c.hook).to_owned()),
+                    ),
                     (ObjectPayload::Lip(l), ModelEdit::EditLip) => (
                         &l.faces,
                         None,
@@ -459,7 +505,8 @@ impl Editor {
             page: 0,
             picker: edge_selection::Picker::new(source.version, body, Kind::Face)
                 .across_bodies(
-                    matches!(settings, Settings::Lip(_)) && matches!(target, Target::Add(_)),
+                    matches!(settings, Settings::Lip(_) | Settings::Snap(_))
+                        && matches!(target, Target::Add(_)),
                 )
                 .suggest_details(matches!(settings, Settings::Delete | Settings::Move))
                 .editing(source, matches!(target, Target::Edit { .. }).then_some(id)),
@@ -506,6 +553,9 @@ impl Editor {
             (Settings::Shell { .. }, false) => ("Edit Shell", "Thickness"),
             (Settings::Draft(_), true) => ("Draft", "Angle"),
             (Settings::Draft(_), false) => ("Edit Draft", "Angle"),
+            (Settings::Snap(_), true) => ("Snap fit", ""),
+            (Settings::Snap(_), false) => ("Edit Hook", ""),
+            (Settings::Catch(_), _) => ("Edit Catch", ""),
             (Settings::Lip(_), true) => ("Lip and groove", ""),
             (Settings::Lip(_), false) => ("Edit Lip", ""),
             (Settings::Groove(_), _) => ("Edit Groove", ""),
@@ -522,10 +572,14 @@ impl Editor {
                 ui.label(name);
             }
             form.picker.status(ui);
-            let changed = if let Settings::Lip(l) = &mut form.settings
-                && adding
-            {
-                l.pick(
+            let pair = match &mut form.settings {
+                Settings::Lip(l) if adding => Some((&mut l.selection, false)),
+                Settings::Snap(s) if adding => Some((&mut s.selection, true)),
+                _ => None,
+            };
+            let changed = if let Some((selection, snap)) = pair {
+                selection.pick(
+                    snap,
                     ui,
                     &mut form.picker,
                     &mut form.faces,
@@ -585,8 +639,10 @@ impl Editor {
             &changes,
             self.can_apply
                 && !form.unchanged()
-                && (!matches!(form.settings, Settings::Lip(_) | Settings::Groove(_))
-                    || changes.is_ok())
+                && (!matches!(
+                    form.settings,
+                    Settings::Lip(_) | Settings::Groove(_) | Settings::Snap(_) | Settings::Catch(_)
+                ) || changes.is_ok())
                 && (!form.settings.direct() || !form.faces.is_empty()),
             |ui| {
                 let problem = form.refusal.as_deref();

@@ -873,6 +873,20 @@ unsafe extern "C" {
         geometry: *mut f64,
         error: *mut RawError,
     ) -> i32;
+    fn fc_occt_snap(
+        session: *mut RawSession,
+        base: u64,
+        base_face: u64,
+        target: u64,
+        target_face: u64,
+        ledge: i32,
+        dimensions: *const f64,
+        cancel: Option<CancelFn>,
+        cancel_context: *mut c_void,
+        out_shape: *mut u64,
+        removed: *mut f64,
+        error: *mut RawError,
+    ) -> i32;
     fn fc_occt_lip(
         session: *mut RawSession,
         rim: u64,
@@ -2888,6 +2902,36 @@ impl Session {
             )
         };
         interpret(status, &error, "Could not build the lip and groove")?;
+        Ok((out, removed))
+    }
+
+    pub(crate) fn snap(
+        &mut self,
+        base: u64,
+        target: u64,
+        r: &ferritecad_kernel::SnapRequest,
+        cancel: &CancelToken,
+    ) -> Result<(u64, f64)> {
+        let mut error = RawError::empty();
+        let (mut out, mut removed) = (0, 0.);
+        // SAFETY: the token and all output slots outlive the synchronous builder.
+        let status = unsafe {
+            fc_occt_snap(
+                self.raw,
+                base,
+                r.base.index(),
+                target,
+                r.wall.unwrap_or(r.base).index(),
+                i32::from(r.ledge),
+                r.dimensions.as_ptr(),
+                Some(cancel_trampoline),
+                cancel as *const CancelToken as *mut c_void,
+                &mut out,
+                &mut removed,
+                &mut error,
+            )
+        };
+        interpret(status, &error, "Could not build the snap fit")?;
         Ok((out, removed))
     }
 

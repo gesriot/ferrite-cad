@@ -91,6 +91,14 @@ impl Driver {
                 1.,
             )
             .expect("model pick");
+        if let Some(picker) = sketch.shells.picker() {
+            use crate::edge_selection::Kind;
+            let shown = w.scene.edit_source.as_ref().map(|s| s.version);
+            let current = w.sessions.export_source().map(|s| s.version());
+            let names = w.scene.faces.of(hit.face(), snapshot);
+            picker.receive(Kind::Face, Kind::Face.pick(shown, current, Some(names)));
+            return;
+        }
         if sketch.pipe.active() {
             sketch.pipe.click(
                 &w.scene,

@@ -238,6 +238,9 @@ fn change_json(change: &EditChange) -> Value {
             json!({"kind":"set_hole_extent","object":object,
                 "extent":hole_dimensions(json!(extent))})
         }
+        EditChange::SetSnapStyle { object, style } => {
+            json!({"kind":"set_snap_style","object":object,"style":style})
+        }
         EditChange::SetThread { object, spec } => {
             json!({"kind":"set_thread","object":object,"spec":spec})
         }
@@ -679,6 +682,27 @@ fn feature_json(feature: &ferritecad_document::FeatureAddition) -> Value {
         F::DeleteFaces { faces } => json!({
             "kind":"delete_faces","faces":references_json(faces)
         }),
+        F::Hook {
+            faces,
+            style,
+            dimensions: d,
+        } => json!({"kind":"hook","faces":references_json(faces),"style":style,"dimensions":{
+            "x":{"expression":d.x.source},
+            "y":{"expression":d.y.source},
+            "direction":{"expression":d.direction.source},
+            "length":{"expression":d.length.source},
+            "thickness":{"expression":d.thickness.source},
+            "width":{"expression":d.width.source},
+            "reach":{"expression":d.reach.source},
+            "entry":{"expression":d.entry.source},
+            "release":{"expression":d.release.source},
+            "clearance":{"expression":d.clearance.source},
+            "count":{"expression":d.count.source},
+            "pitch":{"expression":d.pitch.source}
+        }}),
+        F::Catch { faces, hook } => {
+            json!({"kind":"catch","faces":references_json(faces),"hook":hook})
+        }
         F::Lip {
             faces,
             dimensions: d,
