@@ -349,4 +349,11 @@ pub(super) const FEATURES: &[(&str, &str, &str)] = &[
         "",
         "5v;a;#-6,0,0;3v;a;#0,0,10;Ledge;Window;Apply;undo;redo",
     ),
+    ("honeycomb", "", "5v;a;#30,20,10;Apply;undo;redo"),
+    ("joint", "", "+Count;=3;Apply;undo;redo"),
+    (
+        "grid",
+        "",
+        "5v;a;#30,20,10;Square;Circle;Triangle;Through;Apply;undo;redo",
+    ),
 ];

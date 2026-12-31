@@ -99,6 +99,35 @@ impl ModelNaming {
         Self::default()
     }
 
+    /// Grid walls and floors are named by lattice address. A trimmed stock
+    /// face can have the same producer but must keep its drawing lines.
+    pub fn grid_faces(&self, shape: ferritecad_kernel::ShapeHandle) -> Vec<SubShapeHandle> {
+        if !self
+            .operations
+            .values()
+            .any(|op| *op == NamingOperation::Grid)
+        {
+            return Vec::new();
+        }
+        let Some(named) = self.features.values().find(|f| f.shape() == Some(shape)) else {
+            return Vec::new();
+        };
+        named.entities.iter().filter_map(|(part, name)| {
+            if part.kind() != SubShapeKind::Face {
+                return None;
+            }
+            let Derivation::Expression { tag: "generated", inputs, .. } =
+                self.derivations.get(&name.digest)?.as_ref()
+            else {
+                return None;
+            };
+            inputs.iter().any(|root| {
+                matches!(self.derivations.get(&root.digest).map(AsRef::as_ref),
+                    Some(Derivation::Detail(owner, _)) if self.operations.get(owner) == Some(&NamingOperation::Grid))
+            }).then_some(*part)
+        }).collect()
+    }
+
     /// The published feature that minted `digest`: a reference's producer (ADR 0007 §4).
     pub fn producer(&self, digest: &ContentHash) -> Option<ObjectId> {
         self.owners.get(digest).copied()
@@ -345,6 +374,8 @@ impl ModelNaming {
                     NamingOperation::Pattern
                 }
                 ObjectPayload::Lip(_) => NamingOperation::Lip,
+                ObjectPayload::Fingers(_) => NamingOperation::Fingers,
+                ObjectPayload::Grid(_) => NamingOperation::Grid,
                 ObjectPayload::Groove(g) => {
                     self.tool_sources.insert(object.id, vec![g.lip]);
                     NamingOperation::Groove
@@ -353,6 +384,10 @@ impl ModelNaming {
                 ObjectPayload::Catch(g) => {
                     self.tool_sources.insert(object.id, vec![g.hook]);
                     NamingOperation::Catch
+                }
+                ObjectPayload::Sockets(g) => {
+                    self.tool_sources.insert(object.id, vec![g.fingers]);
+                    NamingOperation::Sockets
                 }
                 ObjectPayload::Thread(_) => NamingOperation::Thread,
                 ObjectPayload::MoveFaces(_) => NamingOperation::MoveFaces,
@@ -823,7 +858,13 @@ impl ModelNaming {
                     *owner == producer
                         && matches!(
                             self.operations.get(owner),
-                            Some(NamingOperation::Hook | NamingOperation::Catch)
+                            Some(
+                                NamingOperation::Hook
+                                    | NamingOperation::Catch
+                                    | NamingOperation::Grid
+                                    | NamingOperation::Fingers
+                                    | NamingOperation::Sockets
+                            )
                         )
                 }
                 Derivation::Thread(owner, _) => {
@@ -1678,7 +1719,13 @@ fn validate_history(
         } else if matches!(input, NamingInput::Detail(_)) {
             if !matches!(
                 history.operation,
-                Some(NamingOperation::Hook | NamingOperation::Catch)
+                Some(
+                    NamingOperation::Hook
+                        | NamingOperation::Catch
+                        | NamingOperation::Grid
+                        | NamingOperation::Fingers
+                        | NamingOperation::Sockets
+                )
             ) || *relation != NamingRelation::Generated
                 || !output.is_some_and(|o| o.kind() == SubShapeKind::Face)
             {

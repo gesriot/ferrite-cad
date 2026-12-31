@@ -109,13 +109,14 @@ pub use envelope::Envelope;
 pub use ferritecad_types::Material;
 pub use graph::{Dependency, DependencyRole, evaluation_order};
 pub use model::{
-    Body, Catch, Chamfer, DatumPlane, DeleteFaces, Draft, EndCondition, Expression, Extrude,
-    Fillet, Groove, Helix, Hook, ImportedDefinitionRef, ImportedStep, ImporterIdentity, LineSide,
-    Lip, LipDimensions, Loft, MoveFaces, ObjectKind, ObjectPayload, Parameter, Point2, Projection,
-    RadiusSide, Revolve, RevolveAngle, RevolveAxis, RevolveExtent, STEP_SOURCE_FORMAT, Shell,
-    ShellDirection, Sketch, SketchConstraint, SketchConstraintRule, SketchCurve, SketchGeometry,
-    SketchPointRef, SketchPointSelector, SketchSegmentRef, SketchTangency, SnapDimensions,
-    SnapStyle, SolidOperation, SplinePoint, Sweep, Thread, ThreadSpec, VariableFillet,
+    Body, Catch, CellShape, Chamfer, DatumPlane, DeleteFaces, Draft, EndCondition, Expression,
+    Extrude, Fillet, Fingers, Grid, GridDimensions, Groove, Helix, Hook, ImportedDefinitionRef,
+    ImportedStep, ImporterIdentity, JointDimensions, LineSide, Lip, LipDimensions, Loft, MoveFaces,
+    ObjectKind, ObjectPayload, Parameter, Point2, Projection, RadiusSide, Revolve, RevolveAngle,
+    RevolveAxis, RevolveExtent, STEP_SOURCE_FORMAT, Shell, ShellDirection, Sketch,
+    SketchConstraint, SketchConstraintRule, SketchCurve, SketchGeometry, SketchPointRef,
+    SketchPointSelector, SketchSegmentRef, SketchTangency, SnapDimensions, SnapStyle, Sockets,
+    SolidOperation, SplinePoint, Sweep, Thread, ThreadSpec, VariableFillet,
 };
 pub use schema::{CACHE_EXTENSION, DOCUMENT_EXTENSION};
 pub use sketch_labels::SketchLabels;

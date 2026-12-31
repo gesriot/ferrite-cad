@@ -99,6 +99,12 @@ impl Form {
             | self.fillet.draw(ui, "Top radius")
     }
 }
+#[derive(Debug, Clone, Copy)]
+pub(super) enum Pair {
+    Lip,
+    Snap,
+    Joint,
+}
 
 #[derive(Debug)]
 pub(super) struct Selection {
@@ -119,7 +125,7 @@ impl Selection {
     }
     pub fn pick(
         &mut self,
-        snap: bool,
+        pair: Pair,
         ui: &mut egui::Ui,
         picker: &mut edge_selection::Picker,
         rim: &mut Vec<PickedEntity>,
@@ -127,22 +133,22 @@ impl Selection {
         refusal: &mut Option<String>,
     ) -> bool {
         ui.label(if self.targets.len() < 2 {
-            if snap {
-                "Add a second body for the catch."
-            } else {
-                "Add a second body for the lid before fitting a groove."
+            match pair {
+                Pair::Snap => "Add a second body for the catch.",
+                Pair::Joint => "Add a second body for the sockets.",
+                Pair::Lip => "Add a second body for the lid before fitting a groove.",
             }
         } else if rim.is_empty() {
-            if snap {
-                "Choose the mounting face for the hook."
-            } else {
-                "Choose the end of the housing wall."
+            match pair {
+                Pair::Snap => "Choose the mounting face for the hook.",
+                Pair::Joint => "Choose the rectangular end for the fingers.",
+                Pair::Lip => "Choose the end of the housing wall.",
             }
         } else if self.lid.is_none() {
-            if snap {
-                "Choose the inside wall of the second body."
-            } else {
-                "Choose the facing end of the lid on another body."
+            match pair {
+                Pair::Snap => "Choose the inside wall of the second body.",
+                Pair::Joint => "Choose the matching end of the second plate.",
+                Pair::Lip => "Choose the facing end of the lid on another body.",
             }
         } else {
             "Click another face on either body to replace it."
@@ -176,7 +182,11 @@ impl Selection {
                 item,
                 format!(
                     "{} · {}",
-                    if snap { "Hook" } else { "Lip" },
+                    match pair {
+                        Pair::Snap => "Hook",
+                        Pair::Joint => "Fingers",
+                        Pair::Lip => "Lip",
+                    },
                     labels.describe(item)
                 ),
             );
@@ -187,7 +197,11 @@ impl Selection {
                 item,
                 format!(
                     "{} · {}",
-                    if snap { "Catch" } else { "Groove" },
+                    match pair {
+                        Pair::Snap => "Catch",
+                        Pair::Joint => "Sockets",
+                        Pair::Lip => "Groove",
+                    },
                     labels.describe(item)
                 ),
             );

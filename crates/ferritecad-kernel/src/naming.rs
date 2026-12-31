@@ -140,8 +140,11 @@ pub enum NamingOperation {
     Thread,
     Lip,
     Hook,
+    Fingers,
     Groove,
     Catch,
+    Sockets,
+    Grid,
     Rib,
     Boss,
     /// Tapered faces about a neutral plane.
@@ -185,8 +188,11 @@ impl NamingOperation {
             Self::Thread => 21,
             Self::Lip => 22,
             Self::Hook => 24,
+            Self::Fingers => 27,
             Self::Groove => 23,
             Self::Catch => 25,
+            Self::Sockets => 28,
+            Self::Grid => 26,
         }
     }
 
@@ -217,8 +223,11 @@ impl NamingOperation {
             Self::Thread,
             Self::Lip,
             Self::Hook,
+            Self::Fingers,
             Self::Groove,
             Self::Catch,
+            Self::Sockets,
+            Self::Grid,
         ]
         .into_iter()
         .find(|operation| operation.tag() == tag)

@@ -335,7 +335,9 @@ fn the_row_fits_and_shapes_are_the_first_to_lose_their_captions() {
             assert_eq!(named("Axis"), width == 1920., "{width}: {labels:?}");
             for label in [
                 "Lip",
+                "Grid",
                 "Snap",
+                "Joint",
                 "Thread",
                 "Move faces",
                 "Delete faces",

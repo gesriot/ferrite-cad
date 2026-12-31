@@ -680,6 +680,7 @@ fn gate(name: &str) {
             | ferritecad_document::EditChange::SetHoleExtent { .. }
             | ferritecad_document::EditChange::SetThread { .. }
             | ferritecad_document::EditChange::SetSnapStyle { .. }
+            | ferritecad_document::EditChange::SetGridOptions { .. }
             | ferritecad_document::EditChange::SetHoleScrew { .. }
             | ferritecad_document::EditChange::SetHoleHead { .. }
             | ferritecad_document::EditChange::SetRib { .. }

@@ -1283,6 +1283,8 @@ void put_validation_diagnostic(std::vector<uint8_t> &out, uint32_t &count,
 #include "thread.hpp"
 #include "lip.hpp"
 #include "print_detail.hpp"
+#include "grid.hpp"
+#include "joint.hpp"
 
 namespace {
 // Use the same boundary sampling for the viewport, exports and drawings.
@@ -3726,14 +3728,14 @@ FcOcctStatus fc_occt_section(FcOcctSession *session, const FcOcctDrawingPart *pa
 }
 
 FcOcctStatus fc_occt_drawing(FcOcctSession *session, const FcOcctDrawingPart *parts,
-    size_t count, uint8_t *omitted, const int32_t *views, size_t view_count, double scale,
+    size_t count, uint8_t *omitted, const uint64_t *walls, size_t wall_count, const int32_t *views, size_t view_count, double scale,
     uint8_t sheet, FcOcctProgressFn progress, FcOcctLineFn emit, void *output, FcOcctCancelFn cancel,
     void *token, FcOcctError *error) noexcept {
   return guarded(error, [&]() -> FcOcctStatus {
     if (!session || !parts || !count || !omitted || !progress || !emit || !output || !views || !view_count ||
         !(scale > 0) || !std::isfinite(scale))
       return FC_OCCT_INVALID_INPUT;
-    return drawing_lines(session, parts, count, omitted, views, view_count, scale, sheet, progress, emit, output, cancel, token, error);
+    return drawing_lines(session, parts, count, omitted, walls, wall_count, views, view_count, scale, sheet, progress, emit, output, cancel, token, error);
   });
 }
 
@@ -5856,6 +5858,133 @@ FcOcctStatus fc_occt_snap(FcOcctSession *session, uint64_t base, uint64_t base_f
       }
       return detail::apply(session, base, target, support, tools, mate && !ledge,
                            cancel, token, out_shape, removed, error);
+    } catch (const std::invalid_argument &e) {
+      write_error(error, e.what());
+      return FC_OCCT_INVALID_INPUT;
+    }
+  });
+}
+
+FcOcctStatus fc_occt_joint(FcOcctSession *session, uint64_t base, uint64_t base_face,
+                           uint64_t target, uint64_t target_face, const double *dimensions,
+                           FcOcctCancelFn cancel, void *token, uint64_t *out_shape,
+                           double *removed, FcOcctError *error) noexcept {
+  return guarded(error, [&]() -> FcOcctStatus {
+    if (!session || !out_shape || !removed || !dimensions) return FC_OCCT_INVALID_INPUT;
+    if (!session->shapes.count(base) || !session->shapes.count(target)) return FC_OCCT_UNKNOWN_HANDLE;
+    if (cancelled(cancel, token)) return FC_OCCT_CANCELLED;
+    auto &first = session->shapes.at(base);
+    auto &part = session->shapes.at(target);
+    naming_inventory(first);
+    naming_inventory(part);
+    try {
+      const bool cut = target != base;
+      const joint::End end(detail::face(first, base_face));
+      const auto support = detail::face(part, target_face);
+      if (cut) {
+        const joint::End mate(support);
+        if (end.center.Distance(mate.center) > detail::eps ||
+            std::abs(end.span - mate.span) > detail::eps ||
+            std::abs(end.thickness - mate.thickness) > detail::eps ||
+            end.normal.Dot(mate.normal) > -1. + 1.e-12 ||
+            std::abs(end.along.Dot(mate.along)) < 1. - 1.e-12)
+          throw std::invalid_argument("Choose matching plate ends that meet face to face.");
+      }
+      const double n = dimensions[0], w = dimensions[1], gap = dimensions[2], r = dimensions[3];
+      if (!std::isfinite(n + w + gap + r) || n < 0. || w < 0. || (n == 0.) == (w == 0.) ||
+          gap < 0. || r < 0. || std::floor(n) != n) return FC_OCCT_INVALID_INPUT;
+      const double count = n > 0. ? n : std::floor(end.span / (2. * w) + 1.e-12);
+      if (count < 1. || count > 1000.)
+        throw std::invalid_argument("Fit between one and 1000 fingers along the plate end.");
+      const double width = n > 0. ? end.span / (2. * n) : w;
+      const double reach = std::sqrt(2.) * r;
+      if (width <= 2. * gap + (2. - std::sqrt(2.)) * r + detail::eps ||
+          reach >= std::min(width / 2. + gap, end.thickness + gap) - detail::eps)
+        throw std::invalid_argument("Reduce the joint clearance or cutter radius, or use wider fingers.");
+      detail::Tools tools;
+      tools.joint_axis = end.along;
+      for (uint64_t i = 0; i < static_cast<uint64_t>(count); ++i) {
+        if (cancelled(cancel, token)) return FC_OCCT_CANCELLED;
+        const double offset = (2. * i + 1. - count) * width;
+        const double play = cut ? gap : 0.;
+        joint::profile(tools, end, i, offset, width + 2. * play, end.thickness + play, cut ? r : 0.);
+      }
+      return detail::apply(session, base, target, support, tools, cut, cancel, token,
+                           out_shape, removed, error);
+    } catch (const std::invalid_argument &e) {
+      write_error(error, e.what());
+      return FC_OCCT_INVALID_INPUT;
+    }
+  });
+}
+
+FcOcctStatus fc_occt_grid(FcOcctSession *session, uint64_t stock, uint64_t face,
+                          uint32_t sides, double size, double wall, double margin, double depth,
+                          FcOcctCancelFn cancel, void *token, uint64_t *out_shape,
+                          double *removed, FcOcctError *error) noexcept {
+  return guarded(error, [&]() -> FcOcctStatus {
+    if (!session || !out_shape || !removed || !std::isfinite(size + wall + margin + depth) ||
+        size <= 0. || wall <= 0. || margin < 0. || depth < 0. ||
+        (sides != 0 && sides != 3 && sides != 4 && sides != 6)) return FC_OCCT_INVALID_INPUT;
+    if (!session->shapes.count(stock)) return FC_OCCT_UNKNOWN_HANDLE;
+    if (cancelled(cancel, token)) return FC_OCCT_CANCELLED;
+    auto &part = session->shapes.at(stock);
+    naming_inventory(part);
+    try {
+      const auto support = detail::face(part, face);
+      const grid::Layout layout(support, sides, size);
+      const auto &frame = layout.frame;
+      const gp_Dir inward = frame.z.Reversed();
+      gp_Trsf local;
+      local.SetTransformation(gp_Ax3(frame.origin, frame.z, frame.x));
+      Bnd_Box box;
+      BRepBndLib::AddOptimal(support.Moved(TopLoc_Location(local)), box, false, false);
+      double x0, y0, z0, x1, y1, z1;
+      box.Get(x0, y0, z0, x1, y1, z1);
+      const double pitch = size + wall, root = std::sqrt(3.);
+      const double dx = sides == 3 ? root * pitch : pitch;
+      const double dy = sides == 3 ? 1.5 * pitch : sides == 4 ? pitch : root * pitch / 2.;
+      const auto index = [](double x) {
+        if (!std::isfinite(x) || std::abs(x) > 9999998.)
+          throw std::invalid_argument("The grid is too fine or too far from the origin.");
+        return static_cast<int>(std::floor(x));
+      };
+      const int r0 = index(y0 / dy) - 1, r1 = index(y1 / dy) + 1;
+      const int c0 = index(x0 / dx) - 1, c1 = index(x1 / dx) + 1;
+      if (int64_t(r1 - r0 + 1) * (c1 - c0 + 1) > 50000 || wall <= detail::eps || size <= detail::eps)
+        throw std::invalid_argument("Increase the cell size or wall to reduce the grid.");
+      detail::Tools tools;
+      IntCurvesFace_ShapeIntersector ray;
+      ray.Load(part.shape, detail::eps);
+      for (int row = r0; row <= r1; ++row) {
+        for (int col = c0; col <= c1; ++col) {
+          for (unsigned half = 0; half <= (sides == 3 ? 1u : 0u); ++half) {
+            if (cancelled(cancel, token)) return FC_OCCT_CANCELLED;
+            const bool stagger = sides != 4 && row % 2 != 0;
+            const double x = dx * (col + (stagger ? 0.5 : 0.) + 0.5 * half);
+            const double y = dy * row + pitch * (sides == 3 ? 0.5 * half : 0.);
+            const auto center = frame.at(x, y);
+            if (BRepClass_FaceClassifier(support, center, detail::eps).State() != TopAbs_IN) continue;
+            const auto wire = layout.opening(center, half);
+            if (!layout.fits(wire, margin)) continue;
+            if (tools.solids.Extent() >= 1000)
+              throw std::invalid_argument("More than 1000 cells fit. Increase cell size, wall or margin.");
+            const double travel = depth ? depth : detail::depth(ray, center, inward);
+            if (depth) {
+              ray.Perform(gp_Lin(center, inward), detail::eps, depth + detail::eps);
+              if (!ray.IsDone() || ray.NbPnt() > 0)
+                throw std::invalid_argument("Reduce the depth to leave a floor or choose Through.");
+            }
+            tools.prism(grid::address(row, col, half), wire, gp_Vec(inward) * travel);
+            tools.footprint += layout.area;
+            tools.volume += layout.area * travel;
+          }
+        }
+      }
+      if (tools.solids.IsEmpty())
+        throw std::invalid_argument("No complete cell fits. Reduce the cell size or margin.");
+      return detail::apply(session, stock, stock, support, tools, true, cancel, token,
+                           out_shape, removed, error);
     } catch (const std::invalid_argument &e) {
       write_error(error, e.what());
       return FC_OCCT_INVALID_INPUT;

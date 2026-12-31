@@ -44,6 +44,7 @@ struct Tools {
   TopTools_ListOfShape solids;
   std::vector<std::pair<uint64_t, TopoDS_Shape>> sections;
   double footprint = 0., volume = 0.;
+  std::optional<gp_Dir> joint_axis;
 
   void prism(uint64_t key, const TopoDS_Wire &wire, const gp_Vec &travel) {
     const auto profile = BRepBuilderAPI_MakeFace(wire, true).Face();
@@ -106,6 +107,21 @@ FcOcctStatus apply(FcOcctSession *session, uint64_t source_id, uint64_t target,
       auto &source = session->shapes.at(source_id);
       for (size_t i = 0; i < source.sub_shapes.size(); ++i)
         naming_deleted(result, source_id, i, naming_kind(source.sub_shapes[i]));
+    }
+    if (tools.joint_axis) {
+      // The lands between adjacent slots all descend from the same face.
+      // Their order along the canonical long axis distinguishes them.
+      std::map<double, TopoDS_Shape> lands;
+      for (const auto &land : operation.Modified(support)) {
+        GProp_GProps props;
+        BRepGProp::SurfaceProperties(land, props);
+        lands.emplace(gp_Vec(gp_Pnt(), props.CentreOfMass()).Dot(*tools.joint_axis), land);
+      }
+      uint64_t key = 12;
+      for (const auto &land : lands) {
+        naming_link(result, 0, key, 14, 2, land.second);
+        key += 16;
+      }
     }
     for (const auto &[key, part] : tools.sections) {
       naming_link(result, 0, key, 14, 2, part);

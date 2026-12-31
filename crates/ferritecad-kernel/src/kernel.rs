@@ -241,6 +241,23 @@ pub trait GeometryKernel {
         self.drawing(shapes, views, scale, context)
     }
 
+    /// Suppress hidden strokes and centre marks only for named grid walls.
+    fn drawing_with_grids(
+        &mut self,
+        shapes: &[crate::DrawingPart],
+        views: &[crate::DrawingView],
+        scale: f64,
+        sheet: bool,
+        _walls: &[crate::SubShapeHandle],
+        context: &OperationContext,
+    ) -> Result<crate::DrawingLines> {
+        if sheet {
+            self.sheet_drawing(shapes, views, scale, context)
+        } else {
+            self.drawing(shapes, views, scale, context)
+        }
+    }
+
     /// Tight bounds of the shape projected on a model-space unit direction.
     fn projected_bounds(
         &mut self,
@@ -588,6 +605,26 @@ pub trait GeometryKernel {
     ) -> Result<OperationResult> {
         Err(ferritecad_types::CadError::unsupported(
             "The kernel cannot build a snap fit.",
+        ))
+    }
+
+    fn joint(
+        &mut self,
+        _request: &crate::JointRequest,
+        _context: &OperationContext,
+    ) -> Result<OperationResult> {
+        Err(ferritecad_types::CadError::unsupported(
+            "The kernel cannot build a finger joint.",
+        ))
+    }
+
+    fn grid(
+        &mut self,
+        _request: &crate::GridRequest,
+        _context: &OperationContext,
+    ) -> Result<OperationResult> {
+        Err(ferritecad_types::CadError::unsupported(
+            "The kernel cannot build a grid.",
         ))
     }
 

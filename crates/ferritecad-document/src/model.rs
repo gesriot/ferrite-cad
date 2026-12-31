@@ -54,8 +54,11 @@ pub enum ObjectKind {
     Thread,
     Lip,
     Hook,
+    Fingers,
+    Grid,
     Groove,
     Catch,
+    Sockets,
     DeleteFaces,
     /// An offset along the material normal of each selected face.
     MoveFaces,
@@ -105,8 +108,11 @@ impl ObjectKind {
             Self::Thread => "feature.thread",
             Self::Lip => "feature.lip",
             Self::Hook => "feature.hook",
+            Self::Fingers => "feature.fingers",
+            Self::Grid => "feature.grid",
             Self::Groove => "feature.groove",
             Self::Catch => "feature.catch",
+            Self::Sockets => "feature.sockets",
             Self::DeleteFaces => "feature.delete_faces",
             Self::Draft => "feature.draft",
             Self::Pattern => "feature.pattern",
@@ -146,8 +152,11 @@ impl ObjectKind {
             "feature.thread" => Some(Self::Thread),
             "feature.lip" => Some(Self::Lip),
             "feature.hook" => Some(Self::Hook),
+            "feature.fingers" => Some(Self::Fingers),
+            "feature.grid" => Some(Self::Grid),
             "feature.groove" => Some(Self::Groove),
             "feature.catch" => Some(Self::Catch),
+            "feature.sockets" => Some(Self::Sockets),
             "feature.delete_faces" => Some(Self::DeleteFaces),
             "feature.draft" => Some(Self::Draft),
             "feature.pattern" => Some(Self::Pattern),
@@ -181,8 +190,11 @@ impl ObjectKind {
                 | Self::Thread
                 | Self::Lip
                 | Self::Hook
+                | Self::Fingers
+                | Self::Grid
                 | Self::Groove
                 | Self::Catch
+                | Self::Sockets
                 | Self::DeleteFaces
                 | Self::Draft
                 | Self::Pattern
@@ -221,8 +233,11 @@ impl ObjectKind {
             Self::Thread => "Thread",
             Self::Lip => "Lip",
             Self::Hook => "Hook",
+            Self::Fingers => "Fingers",
+            Self::Grid => "Grid",
             Self::Groove => "Groove",
             Self::Catch => "Catch",
+            Self::Sockets => "Sockets",
             Self::DeleteFaces => "Delete faces",
             Self::Draft => "Draft",
             Self::Pattern => "Pattern",
@@ -2062,6 +2077,163 @@ impl Hook {
     }
 }
 
+/// The in-circle diameter defines the opening on a regular polygon.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CellShape {
+    Hexagon,
+    Circle,
+    Square,
+    Triangle,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GridDimensions<T = Expression> {
+    pub size: T,
+    pub wall: T,
+    pub margin: T,
+    pub depth: T,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Grid {
+    pub previous: ObjectId,
+    pub faces: Vec<crate::EntityReference>,
+    pub cell: CellShape,
+    pub through: bool,
+    pub dimensions: GridDimensions,
+}
+
+fn validate_grid_face(faces: &[crate::EntityReference]) -> Result<()> {
+    if faces.len() != 1 || faces[0].meaning.selection != crate::Selection::One {
+        return Err(CadError::input("Select one flat face for the grid."));
+    }
+    crate::entity_reference::validate_faces(faces)
+}
+
+impl GridDimensions {
+    pub fn values(&self) -> [f64; 4] {
+        [
+            self.size.value(),
+            self.wall.value(),
+            self.margin.value(),
+            self.depth.value(),
+        ]
+    }
+    pub fn validate(&self, through: bool) -> Result<()> {
+        for e in [&self.size, &self.wall, &self.margin, &self.depth] {
+            e.validate()?;
+        }
+        let [size, wall, margin, depth] = self.values();
+        if size <= 0. || wall <= 0. || margin < 0. || depth < 0. || (!through && depth == 0.) {
+            return Err(CadError::input(
+                "Use a positive cell size, wall and pocket depth and a nonnegative margin.",
+            ));
+        }
+        Ok(())
+    }
+}
+
+impl Grid {
+    pub fn cache_key(&self, tolerance: ferritecad_types::Tolerance) -> ContentHash {
+        let mut h = CanonicalHasher::new("feature.grid");
+        h.algorithm_version(1);
+        tolerance.feed(&mut h);
+        feed_faces(&self.faces, &mut h);
+        h.u64(self.cell as u64).u64(u64::from(self.through));
+        for value in self.dimensions.values() {
+            h.f64(value).expect("validated grid dimension");
+        }
+        h.finish()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct JointDimensions<T = Expression> {
+    pub count: T,
+    pub width: T,
+    pub clearance: T,
+    pub radius: T,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Fingers {
+    pub previous: ObjectId,
+    pub faces: Vec<crate::EntityReference>,
+    pub dimensions: JointDimensions,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Sockets {
+    pub previous: ObjectId,
+    pub faces: Vec<crate::EntityReference>,
+    pub fingers: ObjectId,
+}
+
+fn validate_joint_face(faces: &[crate::EntityReference]) -> Result<()> {
+    if faces.len() != 1 || faces[0].meaning.selection != crate::Selection::One {
+        return Err(CadError::input("Select one flat end face for the joint."));
+    }
+    crate::entity_reference::validate_faces(faces)
+}
+
+impl JointDimensions {
+    fn expressions(&self) -> [&Expression; 4] {
+        [&self.count, &self.width, &self.clearance, &self.radius]
+    }
+
+    pub fn values(&self) -> [f64; 4] {
+        self.expressions().map(Expression::value)
+    }
+
+    pub fn validate(&self) -> Result<()> {
+        for item in self.expressions() {
+            item.validate()?;
+        }
+        let [count, width, gap, radius] = self.values();
+        if count.fract() != 0.
+            || !(0.0..=1000.).contains(&count)
+            || width < 0.
+            || (count == 0.) == (width == 0.)
+        {
+            return Err(CadError::input(
+                "Enter either a count from 1 to 1000 or a positive finger width. Set the other field to zero.",
+            ));
+        }
+        if gap < 0. || radius < 0. {
+            return Err(CadError::input(
+                "Clearance and cutter radius must be zero or positive.",
+            ));
+        }
+        Ok(())
+    }
+}
+impl Fingers {
+    pub fn cache_key(
+        &self,
+        tolerance: ferritecad_types::Tolerance,
+        mate: Option<(&Sockets, ContentHash)>,
+    ) -> ContentHash {
+        let mut h = CanonicalHasher::new("feature.fingers");
+        h.algorithm_version(1);
+        tolerance.feed(&mut h);
+        feed_faces(&self.faces, &mut h);
+        for value in self.dimensions.values() {
+            h.f64(value).expect("validated fingers dimension");
+        }
+        if let Some((g, key)) = mate {
+            h.field("sockets").bytes(&g.fingers.to_bytes()).hash(&key);
+            feed_faces(&g.faces, &mut h);
+        }
+        h.finish()
+    }
+}
+
 /// Removes named faces by extending their neighbours.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -2650,8 +2822,11 @@ pub enum ObjectPayload {
     Thread(Thread),
     Lip(Lip),
     Hook(Box<Hook>),
+    Fingers(Box<Fingers>),
+    Grid(Box<Grid>),
     Groove(Groove),
     Catch(Catch),
+    Sockets(Sockets),
     DeleteFaces(DeleteFaces),
     /// An offset along the material normal of each selected face.
     MoveFaces(MoveFaces),
@@ -2727,6 +2902,7 @@ impl ObjectPayload {
             Self::Loft(loft) => references.extend(loft.profiles.iter().map(|id| (*id, R::Profile))),
             Self::Groove(g) => references.push((g.lip, R::Support)),
             Self::Catch(g) => references.push((g.hook, R::Support)),
+            Self::Sockets(g) => references.push((g.fingers, R::Support)),
             Self::Draft(d) => references.push((d.plane, R::Plane)),
             Self::Hole(h) => references.push((h.sketch, R::Profile)),
             Self::Rib(h) => {
@@ -2776,6 +2952,8 @@ impl ObjectPayload {
             | Self::MoveFaces(_)
             | Self::Lip(_)
             | Self::Hook(_)
+            | Self::Fingers(_)
+            | Self::Grid(_)
             | Self::Thread(_)
             | Self::DeleteFaces(_)
             | Self::Shell(_)
@@ -2849,8 +3027,11 @@ impl ObjectPayload {
             Self::Thread(_) => ObjectKind::Thread.as_str(),
             Self::Lip(_) => ObjectKind::Lip.as_str(),
             Self::Hook(_) => ObjectKind::Hook.as_str(),
+            Self::Fingers(_) => ObjectKind::Fingers.as_str(),
+            Self::Grid(_) => ObjectKind::Grid.as_str(),
             Self::Groove(_) => ObjectKind::Groove.as_str(),
             Self::Catch(_) => ObjectKind::Catch.as_str(),
+            Self::Sockets(_) => ObjectKind::Sockets.as_str(),
             Self::DeleteFaces(_) => ObjectKind::DeleteFaces.as_str(),
             Self::Draft(_) => ObjectKind::Draft.as_str(),
             Self::Pattern(_) => ObjectKind::Pattern.as_str(),
@@ -2912,8 +3093,11 @@ impl ObjectPayload {
             Self::Thread(v) => Envelope::encode(name, v)?,
             Self::Lip(v) => Envelope::encode(name, v)?,
             Self::Hook(v) => Envelope::encode(name, v)?,
+            Self::Fingers(v) => Envelope::encode(name, v)?,
+            Self::Grid(v) => Envelope::encode(name, v)?,
             Self::Groove(v) => Envelope::encode(name, v)?,
             Self::Catch(v) => Envelope::encode(name, v)?,
+            Self::Sockets(v) => Envelope::encode(name, v)?,
             Self::DeleteFaces(v) => Envelope::encode(name, v)?,
             Self::Draft(v) => Envelope::encode(name, v)?,
             Self::Pattern(v) => Envelope::encode(name, v)?,
@@ -2974,8 +3158,11 @@ impl ObjectPayload {
             ObjectKind::Thread => Self::Thread(envelope.decode()?),
             ObjectKind::Lip => Self::Lip(envelope.decode()?),
             ObjectKind::Hook => Self::Hook(envelope.decode()?),
+            ObjectKind::Fingers => Self::Fingers(envelope.decode()?),
+            ObjectKind::Grid => Self::Grid(envelope.decode()?),
             ObjectKind::Groove => Self::Groove(envelope.decode()?),
             ObjectKind::Catch => Self::Catch(envelope.decode()?),
+            ObjectKind::Sockets => Self::Sockets(envelope.decode()?),
             ObjectKind::DeleteFaces => Self::DeleteFaces(envelope.decode()?),
             ObjectKind::Draft => Self::Draft(envelope.decode()?),
             ObjectKind::Pattern => Self::Pattern(envelope.decode()?),
@@ -3069,8 +3256,11 @@ impl ObjectPayload {
             }
             Self::Lip(l) => l.dimensions.validate(),
             Self::Hook(l) => l.dimensions.validate(),
+            Self::Fingers(l) => l.dimensions.validate(),
+            Self::Grid(l) => l.dimensions.validate(l.through),
             Self::Groove(_) => Ok(()),
             Self::Catch(_) => Ok(()),
+            Self::Sockets(_) => Ok(()),
             Self::Thread(t) => t.spec.validate(),
             Self::DeleteFaces(_) => Ok(()),
             Self::Draft(d) => {
@@ -3259,8 +3449,11 @@ impl ObjectPayload {
             Self::Chamfer(c) => crate::entity_reference::validate_edges(&c.edges),
             Self::Lip(l) => validate_rim(&l.faces),
             Self::Hook(l) => validate_mount(&l.faces),
+            Self::Fingers(l) => validate_joint_face(&l.faces),
+            Self::Grid(l) => validate_grid_face(&l.faces),
             Self::Groove(g) => validate_rim(&g.faces),
             Self::Catch(g) => validate_mount(&g.faces),
+            Self::Sockets(g) => validate_joint_face(&g.faces),
             Self::Thread(t) => {
                 if t.faces.len() != 1 {
                     return Err(CadError::input("Select one cylindrical face for Thread"));
@@ -3315,8 +3508,11 @@ impl ObjectPayload {
             Self::Thread(d) => Some(d.previous),
             Self::Lip(d) => Some(d.previous),
             Self::Hook(d) => Some(d.previous),
+            Self::Fingers(d) => Some(d.previous),
+            Self::Grid(d) => Some(d.previous),
             Self::Groove(d) => Some(d.previous),
             Self::Catch(d) => Some(d.previous),
+            Self::Sockets(d) => Some(d.previous),
             Self::DeleteFaces(d) => Some(d.previous),
             Self::Draft(d) => Some(d.previous),
             Self::Hole(hole) => Some(hole.previous),

@@ -101,6 +101,8 @@ pub(crate) fn actions(source: &ExtrudeEditSource, key: ModelKey) -> Vec<ModelEdi
                 ModelEdit::Thread,
                 ModelEdit::Lip,
                 ModelEdit::Snap,
+                ModelEdit::Joint,
+                ModelEdit::Grid,
                 ModelEdit::MoveFaces,
                 ModelEdit::DeleteFaces,
                 ModelEdit::Draft,
@@ -134,8 +136,11 @@ pub(crate) fn actions(source: &ExtrudeEditSource, key: ModelKey) -> Vec<ModelEdi
         Some(ObjectPayload::Thread(_)) => out.push(ModelEdit::EditThread),
         Some(ObjectPayload::Lip(_)) => out.push(ModelEdit::EditLip),
         Some(ObjectPayload::Hook(_)) => out.push(ModelEdit::EditHook),
+        Some(ObjectPayload::Fingers(_)) => out.push(ModelEdit::EditFingers),
+        Some(ObjectPayload::Grid(_)) => out.push(ModelEdit::EditGrid),
         Some(ObjectPayload::Groove(_)) => out.push(ModelEdit::EditGroove),
         Some(ObjectPayload::Catch(_)) => out.push(ModelEdit::EditCatch),
+        Some(ObjectPayload::Sockets(_)) => out.push(ModelEdit::EditSockets),
         Some(ObjectPayload::MoveFaces(_)) => out.push(ModelEdit::EditMoveFaces),
         Some(ObjectPayload::DeleteFaces(_)) => out.push(ModelEdit::EditDeleteFaces),
         Some(ObjectPayload::Draft(_)) => out.push(ModelEdit::EditDraft),
@@ -256,10 +261,15 @@ fn open_editor(
         | ModelEdit::EditThread
         | ModelEdit::Lip
         | ModelEdit::Snap
+        | ModelEdit::Joint
+        | ModelEdit::Grid
         | ModelEdit::EditLip
         | ModelEdit::EditHook
+        | ModelEdit::EditFingers
+        | ModelEdit::EditGrid
         | ModelEdit::EditGroove
         | ModelEdit::EditCatch
+        | ModelEdit::EditSockets
         | ModelEdit::MoveFaces
         | ModelEdit::EditMoveFaces => creates
             .sketch
@@ -684,8 +694,11 @@ pub(crate) fn offers(
                     | ModelEdit::EditThread
                     | ModelEdit::EditLip
                     | ModelEdit::EditHook
+                    | ModelEdit::EditFingers
+                    | ModelEdit::EditGrid
                     | ModelEdit::EditGroove
                     | ModelEdit::EditCatch
+                    | ModelEdit::EditSockets
                     | ModelEdit::EditMoveFaces
                     | ModelEdit::EditDeleteFaces
                     | ModelEdit::EditDraft

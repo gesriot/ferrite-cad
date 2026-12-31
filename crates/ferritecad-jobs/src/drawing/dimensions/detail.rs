@@ -89,6 +89,7 @@ impl Sheet {
             .filter(|p| {
                 p.view == view
                     && p.target.body == body
+                    && !self.model.grids.contains(&p.target.name.producer)
                     && p.straight
                     && (p.path[0][i] - p.path[1][i]).abs() < EPS
                     && norm(sub(p.path[0], p.path[1])) > EPS
@@ -134,6 +135,7 @@ impl Sheet {
                     let circular = self.picks.values().find(|p| {
                         p.view == view
                             && p.target.body == body
+                            && !self.model.grids.contains(&p.target.name.producer)
                             && self.model.members[&p.target].full
                             && p.radius
                                 .is_some_and(|r| (2. * r - length * v.scale).abs() < EPS)
@@ -193,6 +195,7 @@ impl Sheet {
                         .filter(|p| {
                             p.view == v.view
                                 && p.target.body == body
+                                && !self.model.grids.contains(&p.target.name.producer)
                                 && p.callout
                                 && p.radius.is_some()
                         })
@@ -261,6 +264,9 @@ impl Sheet {
             }
         }
         for (t, s) in &self.model.members {
+            if self.model.grids.contains(&t.name.producer) {
+                continue;
+            }
             if s.callout.is_some() {
                 if !dims
                     .iter()

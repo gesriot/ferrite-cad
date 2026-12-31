@@ -8,6 +8,7 @@ use std::fs;
 mod capture;
 mod drawing;
 mod geometry;
+mod joint;
 mod lip;
 mod pipe;
 mod random_hands;

@@ -348,6 +348,8 @@ unsafe extern "C" {
         parts: *const DrawingPart,
         count: usize,
         omitted: *mut u8,
+        walls: *const u64,
+        wall_count: usize,
         views: *const i32,
         view_count: usize,
         scale: f64,
@@ -880,6 +882,34 @@ unsafe extern "C" {
         target: u64,
         target_face: u64,
         ledge: i32,
+        dimensions: *const f64,
+        cancel: Option<CancelFn>,
+        cancel_context: *mut c_void,
+        out_shape: *mut u64,
+        removed: *mut f64,
+        error: *mut RawError,
+    ) -> i32;
+    fn fc_occt_grid(
+        session: *mut RawSession,
+        stock: u64,
+        face: u64,
+        sides: u32,
+        size: f64,
+        wall: f64,
+        margin: f64,
+        depth: f64,
+        cancel: Option<CancelFn>,
+        cancel_context: *mut c_void,
+        out_shape: *mut u64,
+        removed: *mut f64,
+        error: *mut RawError,
+    ) -> i32;
+    fn fc_occt_joint(
+        session: *mut RawSession,
+        base: u64,
+        base_face: u64,
+        target: u64,
+        target_face: u64,
         dimensions: *const f64,
         cancel: Option<CancelFn>,
         cancel_context: *mut c_void,
@@ -2317,6 +2347,7 @@ impl Session {
         views: &[ferritecad_kernel::DrawingView],
         scale: f64,
         sheet: bool,
+        walls: &[[u64; 2]],
         context: &ferritecad_kernel::OperationContext,
     ) -> Result<ferritecad_kernel::DrawingLines> {
         use ferritecad_kernel::{DrawingLine, DrawingView, LineKind};
@@ -2407,6 +2438,8 @@ impl Session {
                 parts.as_ptr(),
                 parts.len(),
                 omitted.as_mut_ptr(),
+                walls.as_ptr().cast(),
+                walls.len(),
                 codes.as_ptr(),
                 codes.len(),
                 scale,
@@ -2932,6 +2965,65 @@ impl Session {
             )
         };
         interpret(status, &error, "Could not build the snap fit")?;
+        Ok((out, removed))
+    }
+
+    pub(crate) fn joint(
+        &mut self,
+        base: u64,
+        target: u64,
+        r: &ferritecad_kernel::JointRequest,
+        cancel: &CancelToken,
+    ) -> Result<(u64, f64)> {
+        let mut error = RawError::empty();
+        let (mut out, mut removed) = (0, 0.);
+        // SAFETY: the token and all output slots outlive the synchronous builder.
+        let status = unsafe {
+            fc_occt_joint(
+                self.raw,
+                base,
+                r.base.index(),
+                target,
+                r.wall.unwrap_or(r.base).index(),
+                r.dimensions.as_ptr(),
+                Some(cancel_trampoline),
+                cancel as *const CancelToken as *mut c_void,
+                &mut out,
+                &mut removed,
+                &mut error,
+            )
+        };
+        interpret(status, &error, "Could not build the finger joint")?;
+        Ok((out, removed))
+    }
+
+    pub(crate) fn grid(
+        &mut self,
+        stock: u64,
+        r: &ferritecad_kernel::GridRequest,
+        cancel: &CancelToken,
+    ) -> Result<(u64, f64)> {
+        let mut error = RawError::empty();
+        let (mut out, mut removed) = (0, 0.);
+        // SAFETY: the token and all output slots outlive the synchronous builder.
+        let status = unsafe {
+            fc_occt_grid(
+                self.raw,
+                stock,
+                r.face.index(),
+                r.sides,
+                r.size,
+                r.wall,
+                r.margin,
+                r.depth.unwrap_or(0.),
+                Some(cancel_trampoline),
+                cancel as *const CancelToken as *mut c_void,
+                &mut out,
+                &mut removed,
+                &mut error,
+            )
+        };
+        interpret(status, &error, "Could not build the grid")?;
         Ok((out, removed))
     }
 

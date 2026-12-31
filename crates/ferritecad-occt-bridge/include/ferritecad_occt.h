@@ -471,7 +471,7 @@ FcOcctStatus fc_occt_section(FcOcctSession *session, const FcOcctDrawingPart *pa
     size_t axis, double offset, double *area, FcOcctLineFn emit, void *output,
     FcOcctCancelFn cancel, void *token, FcOcctError *error) FC_OCCT_NOEXCEPT;
 FcOcctStatus fc_occt_drawing(FcOcctSession *session, const FcOcctDrawingPart *parts,
-    size_t count, uint8_t *omitted, const int32_t *views, size_t view_count, double scale,
+    size_t count, uint8_t *omitted, const uint64_t *walls, size_t wall_count, const int32_t *views, size_t view_count, double scale,
     uint8_t sheet, FcOcctProgressFn progress, FcOcctLineFn emit, void *output, FcOcctCancelFn cancel,
     void *token, FcOcctError *error) FC_OCCT_NOEXCEPT;
 
@@ -827,6 +827,14 @@ FcOcctStatus fc_occt_thread_cylinder(FcOcctSession *session, uint64_t shape, uin
 /* Same target builds the lip. A different target cuts the matching groove. */
 FcOcctStatus fc_occt_snap(FcOcctSession *session, uint64_t base, uint64_t base_face,
                           uint64_t target, uint64_t target_face, int32_t ledge,
+                          const double *dimensions, FcOcctCancelFn cancel, void *token,
+                          uint64_t *out_shape, double *removed, FcOcctError *error) FC_OCCT_NOEXCEPT;
+FcOcctStatus fc_occt_grid(FcOcctSession *session, uint64_t stock, uint64_t face,
+                          uint32_t sides, double size, double wall, double margin, double depth,
+                          FcOcctCancelFn cancel, void *token, uint64_t *out_shape,
+                          double *removed, FcOcctError *error) FC_OCCT_NOEXCEPT;
+FcOcctStatus fc_occt_joint(FcOcctSession *session, uint64_t base, uint64_t base_face,
+                          uint64_t target, uint64_t target_face,
                           const double *dimensions, FcOcctCancelFn cancel, void *token,
                           uint64_t *out_shape, double *removed, FcOcctError *error) FC_OCCT_NOEXCEPT;
 FcOcctStatus fc_occt_lip(FcOcctSession *session, uint64_t rim, uint64_t rim_face,

@@ -79,6 +79,7 @@ impl OcctKernel {
         views: &[ferritecad_kernel::DrawingView],
         scale: f64,
         sheet: bool,
+        walls: &[SubShapeHandle],
         context: &OperationContext,
     ) -> Result<ferritecad_kernel::DrawingLines> {
         context.check_cancelled()?;
@@ -91,7 +92,12 @@ impl OcctKernel {
                 })
             })
             .collect::<Result<Vec<_>>>()?;
-        self.session.drawing(&parts, views, scale, sheet, context)
+        let walls = walls
+            .iter()
+            .map(|w| Ok([self.raw(w.shape())?, w.index()]))
+            .collect::<Result<Vec<_>>>()?;
+        self.session
+            .drawing(&parts, views, scale, sheet, &walls, context)
     }
 
     fn reinforcement_result(
@@ -1562,8 +1568,11 @@ impl GeometryKernel for OcctKernel {
             Some(NamingOperation::DeleteFaces) => "Delete faces",
             Some(NamingOperation::Lip) => "Lip",
             Some(NamingOperation::Hook) => "Hook",
+            Some(NamingOperation::Fingers) => "Fingers",
             Some(NamingOperation::Groove) => "Groove",
             Some(NamingOperation::Catch) => "Catch",
+            Some(NamingOperation::Sockets) => "Sockets",
+            Some(NamingOperation::Grid) => "Grid",
             Some(NamingOperation::Thread) => "Thread",
             Some(NamingOperation::MoveFaces) => "Move faces",
             Some(NamingOperation::Draft) => "Draft",
@@ -1634,7 +1643,19 @@ impl GeometryKernel for OcctKernel {
         scale: f64,
         context: &OperationContext,
     ) -> Result<ferritecad_kernel::DrawingLines> {
-        self.project_drawing(shapes, views, scale, false, context)
+        self.project_drawing(shapes, views, scale, false, &[], context)
+    }
+
+    fn drawing_with_grids(
+        &mut self,
+        shapes: &[ferritecad_kernel::DrawingPart],
+        views: &[ferritecad_kernel::DrawingView],
+        scale: f64,
+        sheet: bool,
+        walls: &[SubShapeHandle],
+        context: &OperationContext,
+    ) -> Result<ferritecad_kernel::DrawingLines> {
+        self.project_drawing(shapes, views, scale, sheet, walls, context)
     }
 
     fn sheet_drawing(
@@ -1644,7 +1665,7 @@ impl GeometryKernel for OcctKernel {
         scale: f64,
         context: &OperationContext,
     ) -> Result<ferritecad_kernel::DrawingLines> {
-        self.project_drawing(shapes, views, scale, true, context)
+        self.project_drawing(shapes, views, scale, true, &[], context)
     }
 
     fn projected_bounds(
@@ -1809,6 +1830,72 @@ impl GeometryKernel for OcctKernel {
                 NamingOperation::Hook
             },
         );
+        Ok(OperationResult {
+            shape,
+            removed_volume,
+        })
+    }
+
+    fn joint(
+        &mut self,
+        request: &ferritecad_kernel::JointRequest,
+        context: &OperationContext,
+    ) -> Result<OperationResult> {
+        use ferritecad_kernel::NamingOperation;
+        context.check_cancelled()?;
+        if request.base.kind() != SubShapeKind::Face
+            || request.wall.is_some_and(|f| {
+                f.kind() != SubShapeKind::Face || f.shape() == request.base.shape()
+            })
+        {
+            return Err(CadError::input("Choose end faces on two different plates."));
+        }
+        let base = self.raw(request.base.shape())?;
+        let target = self.raw(request.wall.unwrap_or(request.base).shape())?;
+        context.progress().report(0.);
+        let (raw, removed_volume) = self
+            .session
+            .joint(base, target, request, context.cancel())?;
+        let shape = ShapeHandle::new(self.session_id, raw);
+        context.progress().report(1.);
+        if let Err(error) = context.check_cancelled() {
+            self.release(shape);
+            return Err(error);
+        }
+        self.naming_operations.insert(
+            shape,
+            if request.wall.is_some() {
+                NamingOperation::Sockets
+            } else {
+                NamingOperation::Fingers
+            },
+        );
+        Ok(OperationResult {
+            shape,
+            removed_volume,
+        })
+    }
+
+    fn grid(
+        &mut self,
+        request: &ferritecad_kernel::GridRequest,
+        context: &OperationContext,
+    ) -> Result<OperationResult> {
+        use ferritecad_kernel::NamingOperation;
+        context.check_cancelled()?;
+        if request.face.kind() != SubShapeKind::Face || request.depth.is_some_and(|d| d <= 0.) {
+            return Err(CadError::input("Choose a face and a positive grid depth."));
+        }
+        let stock = self.raw(request.face.shape())?;
+        context.progress().report(0.);
+        let (raw, removed_volume) = self.session.grid(stock, request, context.cancel())?;
+        let shape = ShapeHandle::new(self.session_id, raw);
+        context.progress().report(1.);
+        if let Err(error) = context.check_cancelled() {
+            self.release(shape);
+            return Err(error);
+        }
+        self.naming_operations.insert(shape, NamingOperation::Grid);
         Ok(OperationResult {
             shape,
             removed_volume,

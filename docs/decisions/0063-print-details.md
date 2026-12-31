@@ -72,3 +72,30 @@ and 3.5% for Makroblend. Read the hook body's material name at display
 time. Density alone cannot supply a limit. Print anisotropy, stress
 concentrations, temperature and fatigue require separate checks.
 Warn on excess strain without blocking [Apply](../snap-fit.md).
+
+## Grids and finger joints
+
+Use a face frame anchored to the projected world origin. Index a grid
+wall by signed row, column, triangle orientation and profile side. An
+outline edit leaves surviving addresses intact. Build one cut with all
+accepted tools. Test the centre against the trimmed face and measure the
+filled opening against every boundary. Reject tangent cells even at zero
+margin. The first parallel exit limits a through cut. A blind cut must
+leave a floor. Compare the swept area and volume to the resulting solid
+and require a change above 10⁻⁷ of the stock volume.
+
+Suppress hidden lines and centre marks from named cell faces in a
+drawing. Keep visible boundaries and unrelated axes. Blind floors and
+through holes share the same profile addresses.
+
+Fingers drive sockets across coincident rectangular plate ends. Use the
+longer side for the row and the shorter for insertion depth. For n fingers
+on a span L use width w = L/(2n). For a specified width use the integer
+part of L/(2w) and centre the row at pitch 2w. Offset both socket walls
+and the bottom by the same clearance. Replace each inside corner by a
+semicircle through the corner with endpoints √2 times the cutter radius r
+along each edge. Each socket gains (π − 2)r² in section. Reject overlapping
+reliefs. Name the remaining lands along the oriented long axis.
+
+Store only the new feature payloads and dependencies. Earlier documents
+and naming tags stay unchanged. See [the examples](../grids-and-joints.md).

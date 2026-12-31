@@ -241,6 +241,11 @@ fn change_json(change: &EditChange) -> Value {
         EditChange::SetSnapStyle { object, style } => {
             json!({"kind":"set_snap_style","object":object,"style":style})
         }
+        EditChange::SetGridOptions {
+            object,
+            cell,
+            through,
+        } => json!({"kind":"set_grid_options","object":object,"cell":cell,"through":through}),
         EditChange::SetThread { object, spec } => {
             json!({"kind":"set_thread","object":object,"spec":spec})
         }
@@ -702,6 +707,31 @@ fn feature_json(feature: &ferritecad_document::FeatureAddition) -> Value {
         }}),
         F::Catch { faces, hook } => {
             json!({"kind":"catch","faces":references_json(faces),"hook":hook})
+        }
+        F::Grid {
+            faces,
+            cell,
+            through,
+            dimensions: d,
+        } => {
+            json!({"kind":"grid","faces":references_json(faces),"cell":cell,"through":through,"dimensions":{
+                "size":{"expression":d.size.source},
+                "wall":{"expression":d.wall.source},
+                "margin":{"expression":d.margin.source},
+                "depth":{"expression":d.depth.source}
+            }})
+        }
+        F::Fingers {
+            faces,
+            dimensions: d,
+        } => json!({"kind":"fingers","faces":references_json(faces),"dimensions":{
+            "count":{"expression":d.count.source},
+            "width":{"expression":d.width.source},
+            "clearance":{"expression":d.clearance.source},
+            "radius":{"expression":d.radius.source}
+        }}),
+        F::Sockets { faces, fingers } => {
+            json!({"kind":"sockets","faces":references_json(faces),"fingers":fingers})
         }
         F::Lip {
             faces,

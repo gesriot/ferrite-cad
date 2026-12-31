@@ -338,6 +338,24 @@ Rows give `feature_id`, `previous_feature_id`, `kind` and `faces`.
 A `hook` reports `style`, `dimensions`, `root_strain` as a fraction and
 `advice` in percent. A `catch` reports its driving `hook` ID.
 
+## Grids and finger joints
+
+`inspect` and `rebuild` return optional `grids` and `joints` arrays.
+Each record includes `feature_id`, `previous_feature_id` and `faces`.
+Use one face with selection `one` per feature and `set_faces` to replace it.
+
+- `grid` stores `cell` (`hexagon`, `circle`, `square` or `triangle`),
+  `through` and `dimensions` with `size`, `wall`, `margin` and `depth`.
+  Use `set_grid_options` with `object`, `cell` and `through` to change the mode.
+  Depth is retained while through. Prefix dimension names with `grid_` for slots.
+- `fingers` stores `dimensions` with scalar `count`, `width`, `clearance`
+  and `radius`. Exactly one of count and width must be positive.
+  Prefix dimension names with `joint_` for slots.
+- `sockets` stores `fingers`, the driving feature ID on the other body.
+  Both kinds appear in `joints`. All dimensions except count are lengths.
+
+See the [worked edit](grids-and-joints.md#executable-example).
+
 ## Lip and groove
 
 With [Lip and groove](lip-and-groove.md), inspect and cold rebuild

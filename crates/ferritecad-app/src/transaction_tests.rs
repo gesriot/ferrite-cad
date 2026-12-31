@@ -90,6 +90,7 @@ pub fn sketch(request: &EditRequest) -> ObjectId {
             | EditChange::SetHoleExtent { .. }
             | EditChange::SetThread { .. }
             | EditChange::SetSnapStyle { .. }
+            | EditChange::SetGridOptions { .. }
             | EditChange::SetHoleScrew { .. }
             | EditChange::SetHoleHead { .. }
             | EditChange::SetRib { .. }
@@ -270,6 +271,7 @@ pub fn constraints(request: &EditRequest) -> SketchConstraintEdits {
             | EditChange::SetHoleExtent { .. }
             | EditChange::SetThread { .. }
             | EditChange::SetSnapStyle { .. }
+            | EditChange::SetGridOptions { .. }
             | EditChange::SetHoleScrew { .. }
             | EditChange::SetHoleHead { .. }
             | EditChange::SetRib { .. }
@@ -425,6 +427,7 @@ pub fn vertices_in(request: &EditRequest, stored: &Sketch) -> Vec<SketchVertex> 
                     | EditChange::SetHoleExtent { .. }
                     | EditChange::SetThread { .. }
                     | EditChange::SetSnapStyle { .. }
+                    | EditChange::SetGridOptions { .. }
                     | EditChange::SetHoleScrew { .. }
                     | EditChange::SetHoleHead { .. }
                     | EditChange::SetRib { .. }
@@ -549,6 +552,7 @@ fn circles(request: &EditRequest) -> Vec<CircleValues> {
                     | EditChange::SetHoleExtent { .. }
                     | EditChange::SetThread { .. }
                     | EditChange::SetSnapStyle { .. }
+                    | EditChange::SetGridOptions { .. }
                     | EditChange::SetHoleScrew { .. }
                     | EditChange::SetHoleHead { .. }
                     | EditChange::SetRib { .. }
