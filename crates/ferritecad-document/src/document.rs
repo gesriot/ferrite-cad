@@ -18,9 +18,11 @@ use crate::model::{
 use crate::schema::{self, CACHE_EXTENSION, DOCUMENT_APPLICATION_ID};
 use crate::validate::ValidationReport;
 
+mod assembly;
 mod checkpoint;
 pub mod drawing;
 pub(crate) mod sizes;
+pub use assembly::{EmbeddedPartDocument, open_bytes_read_only};
 pub use checkpoint::{
     CheckpointEntry, MAX_CHECKPOINT_BYTES, MAX_CHECKPOINT_NAME_CHARS, MAX_CHECKPOINTS,
     checkpoint_name,
@@ -366,6 +368,11 @@ impl Document {
         if let Some(table) = document.sizes()? {
             table.check_model(&objects)?;
         }
+        let assembly = document.assembly()?;
+        if let Some(assembly) = &assembly {
+            assembly.validate(&objects)?;
+        }
+        document.check_assembly_sources(assembly.as_ref())?;
         Ok(document)
     }
 
@@ -666,8 +673,12 @@ impl Document {
         // change that would contradict the accepted row before committing.
         self.write_reading(|document, writer| {
             let result = edit(writer)?;
+            let objects = document.objects()?;
             if let Some(table) = document.sizes()? {
-                table.check_model(&document.objects()?)?;
+                table.check_model(&objects)?;
+            }
+            if let Some(assembly) = document.assembly()? {
+                assembly.validate(&objects)?;
             }
             Ok(result)
         })

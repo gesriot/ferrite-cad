@@ -107,6 +107,10 @@ pub fn json(args: RebuildArgs) -> Result<serde_json::Value> {
         if !threads.is_empty() {
             response["threads"] = serde_json::json!(threads);
         }
+        if let Some(asm) = document.assembly()? {
+            response["assembly"] =
+                crate::json::assembly_json(&document, &asm, built.assembly(), Some(&mut kernel))?;
+        }
         Ok(response)
     })();
     built.release_all(&mut kernel);
@@ -499,6 +503,34 @@ fn report(
             write!(line, "; {count} {noun}").expect("String write");
         }
         writeln!(out, "{}", line.trim_end()).expect("writing to a String cannot fail");
+    }
+
+    if let Some(eval_asm) = built.assembly() {
+        writeln!(out, "\nassembly {} ({})", eval_asm.name, eval_asm.id).expect("String write");
+        for inst_id in &eval_asm.instance_order {
+            let Some(inst) = eval_asm.instances.get(inst_id) else {
+                continue;
+            };
+            let r = inst.world.rows();
+            writeln!(
+                out,
+                "  {}  {}  origin=({:.6}, {:.6}, {:.6}) mm  {} DOF{}",
+                inst.id,
+                inst.name,
+                r[0][3],
+                r[1][3],
+                r[2][3],
+                inst.remaining_dof,
+                if inst.grounded { " (grounded)" } else { "" },
+            )
+            .expect("String write");
+        }
+        for mate in eval_asm.mates.values() {
+            if let Some(err) = &mate.error {
+                writeln!(out, "  mate {} ({}) failed: {err}", mate.name, mate.id)
+                    .expect("String write");
+            }
+        }
     }
 
     out.push_str(&crate::topology::report(built, kernel, false, &objects)?);

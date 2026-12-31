@@ -264,6 +264,14 @@ impl Candidate<'_> {
 
     fn failure(&self, f: &FailedFeature) -> String {
         let Some(o) = self.objects.iter().find(|o| o.id == f.id) else {
+            if f.message.starts_with("Mate ")
+                || f.message.starts_with("Assembly ")
+                || f.message.starts_with("Component ")
+                || f.message.starts_with("Closed mate loop")
+                || f.message.starts_with("Grounded instances")
+            {
+                return f.message.clone();
+            }
             return "An operation could not be built. See Details.".into();
         };
         if matches!(o.payload, Payload::StepBody(_)) && f.message.starts_with("STEP part ‘") {

@@ -106,7 +106,8 @@ pub fn sketch(request: &EditRequest) -> ObjectId {
             | EditChange::SetEndCondition { .. }
             | EditChange::ReplaceProjection { .. }
             | EditChange::DetachProjection { .. }
-            | EditChange::SetExpression { .. } => None,
+            | EditChange::SetExpression { .. }
+            | EditChange::Assembly(_) => None,
         })
         .unwrap_or_else(|| {
             Document::open_read_only(&request.source)
@@ -297,7 +298,8 @@ pub fn constraints(request: &EditRequest) -> SketchConstraintEdits {
             | EditChange::OffsetCurves { .. }
             | EditChange::RemoveCurve { .. }
             | EditChange::SetConstruction { .. }
-            | EditChange::SetCurveGeometry { .. } => {}
+            | EditChange::SetCurveGeometry { .. }
+            | EditChange::Assembly(_) => {}
         }
     }
     result
@@ -456,7 +458,8 @@ pub fn vertices_in(request: &EditRequest, stored: &Sketch) -> Vec<SketchVertex> 
                     | EditChange::SetCurveGeometry { .. }
                     | EditChange::AddConstraint { .. }
                     | EditChange::SetReference { .. }
-                    | EditChange::RemoveConstraint { .. } => None,
+                    | EditChange::RemoveConstraint { .. }
+                    | EditChange::Assembly(_) => None,
                 })
                 .unwrap_or(&curve.geometry);
             let SketchGeometry::Line { start, .. } = geometry else {
@@ -581,7 +584,8 @@ fn circles(request: &EditRequest) -> Vec<CircleValues> {
                     | EditChange::SetCurveGeometry { .. }
                     | EditChange::AddConstraint { .. }
                     | EditChange::SetReference { .. }
-                    | EditChange::RemoveConstraint { .. } => None,
+                    | EditChange::RemoveConstraint { .. }
+                    | EditChange::Assembly(_) => None,
                 })
                 .unwrap_or(&c.geometry);
             let SketchGeometry::Circle { center, radius } = geometry else {

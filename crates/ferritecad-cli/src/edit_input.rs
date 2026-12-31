@@ -391,6 +391,73 @@ pub(super) enum Change {
         sketch: ObjectId,
         constraint: StableEntityId,
     },
+    RenameAssembly {
+        id: ObjectId,
+        name: String,
+    },
+    RemoveAssembly {
+        id: ObjectId,
+    },
+    AddComponent {
+        id: ObjectId,
+        name: Option<String>,
+        source: ComponentSourceInput,
+    },
+    UpdateComponent {
+        component: ObjectId,
+        file: Option<std::path::PathBuf>,
+        body: Option<ObjectId>,
+    },
+    RemoveComponent {
+        component: ObjectId,
+    },
+    AddInstance {
+        id: ferritecad_types::OccurrenceId,
+        component: ObjectId,
+        name: Option<String>,
+        placement: Option<[[f64; 4]; 3]>,
+        #[serde(default)]
+        grounded: bool,
+        #[serde(default = "default_true")]
+        visible: bool,
+    },
+    MoveInstance {
+        instance: ferritecad_types::OccurrenceId,
+        placement: Option<[[f64; 4]; 3]>,
+        delta: Option<[[f64; 4]; 3]>,
+        grounded: Option<bool>,
+        visible: Option<bool>,
+        name: Option<String>,
+    },
+    RemoveInstance {
+        instance: ferritecad_types::OccurrenceId,
+    },
+    AddMate {
+        mate: Box<MateInput>,
+    },
+    UpdateMate {
+        mate: ObjectId,
+        name: Option<String>,
+        mate_kind: Option<ferritecad_document::MateKind>,
+        first: Option<MateEndInput>,
+        second: Option<MateEndInput>,
+        offset: Option<Number>,
+        slide_x: Option<Number>,
+        slide_y: Option<Number>,
+        angle: Option<Number>,
+        flipped: Option<bool>,
+        #[serde(default, deserialize_with = "present")]
+        linear_limits: Option<Option<LimitsInput>>,
+        #[serde(default, deserialize_with = "present")]
+        angular_limits: Option<Option<LimitsInput>>,
+    },
+    RemoveMate {
+        mate: ObjectId,
+    },
+}
+
+fn default_true() -> bool {
+    true
 }
 
 fn present<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
@@ -906,7 +973,287 @@ impl Change {
             Self::RemoveConstraint { sketch, constraint } => {
                 EditChange::RemoveConstraint { sketch, constraint }
             }
+            Self::RenameAssembly { id, name } => EditChange::Assembly(Box::new(
+                ferritecad_document::AssemblyEdit::RenameAssembly { id, name },
+            )),
+            Self::RemoveAssembly { id } => EditChange::Assembly(Box::new(
+                ferritecad_document::AssemblyEdit::RemoveAssembly { id },
+            )),
+            Self::AddComponent { id, name, source } => {
+                let edit = match source {
+                    ComponentSourceInput::LocalBody { body } => {
+                        ferritecad_document::AssemblyEdit::AddLocalComponent { id, name, body }
+                    }
+                    ComponentSourceInput::StepDefinition {
+                        import,
+                        definition_key,
+                    } => ferritecad_document::AssemblyEdit::AddStepComponent {
+                        id,
+                        name,
+                        import,
+                        definition_key,
+                    },
+                    ComponentSourceInput::ExternalPart { file, body } => {
+                        let part = ferritecad_jobs::prepare_external_part(&file, body)?;
+                        ferritecad_document::AssemblyEdit::AddExternalComponent {
+                            id,
+                            name,
+                            part: Box::new(part),
+                        }
+                    }
+                };
+                EditChange::Assembly(Box::new(edit))
+            }
+            Self::UpdateComponent {
+                component,
+                file,
+                body,
+            } => {
+                let part = ferritecad_jobs::update_external_part(
+                    document,
+                    component,
+                    file.as_deref(),
+                    body,
+                )?;
+                EditChange::Assembly(Box::new(
+                    ferritecad_document::AssemblyEdit::UpdateExternalComponent {
+                        component,
+                        part: Box::new(part),
+                    },
+                ))
+            }
+            Self::RemoveComponent { component } => EditChange::Assembly(Box::new(
+                ferritecad_document::AssemblyEdit::RemoveComponent { component },
+            )),
+            Self::AddInstance {
+                id,
+                component,
+                name,
+                placement,
+                grounded,
+                visible,
+            } => {
+                let placement = match placement {
+                    Some(rows) => ferritecad_types::Transform::from_rows(rows)?,
+                    None => ferritecad_types::Transform::IDENTITY,
+                };
+                EditChange::Assembly(Box::new(ferritecad_document::AssemblyEdit::AddInstance {
+                    id,
+                    component,
+                    name,
+                    placement,
+                    grounded,
+                    visible,
+                }))
+            }
+            Self::MoveInstance {
+                instance,
+                placement,
+                delta,
+                grounded,
+                visible,
+                name,
+            } => {
+                let placement = placement
+                    .map(ferritecad_types::Transform::from_rows)
+                    .transpose()?;
+                let delta = delta
+                    .map(ferritecad_types::Transform::from_rows)
+                    .transpose()?;
+                EditChange::Assembly(Box::new(ferritecad_document::AssemblyEdit::MoveInstance {
+                    instance,
+                    placement,
+                    delta,
+                    grounded,
+                    visible,
+                    name,
+                }))
+            }
+            Self::RemoveInstance { instance } => EditChange::Assembly(Box::new(
+                ferritecad_document::AssemblyEdit::RemoveInstance { instance },
+            )),
+            Self::AddMate { mate } => {
+                EditChange::Assembly(Box::new(ferritecad_document::AssemblyEdit::AddMate {
+                    mate: Box::new(mate.into_mate()?),
+                }))
+            }
+            Self::UpdateMate {
+                mate,
+                name,
+                mate_kind,
+                first,
+                second,
+                offset,
+                slide_x,
+                slide_y,
+                angle,
+                flipped,
+                linear_limits,
+                angular_limits,
+            } => {
+                let linear_limits = match linear_limits {
+                    None => None,
+                    Some(None) => Some(None),
+                    Some(Some(lim)) => Some(Some(lim.into_limits(Dimension::Length)?)),
+                };
+                let angular_limits = match angular_limits {
+                    None => None,
+                    Some(None) => Some(None),
+                    Some(Some(lim)) => Some(Some(lim.into_limits(Dimension::Angle)?)),
+                };
+                EditChange::Assembly(Box::new(ferritecad_document::AssemblyEdit::UpdateMate {
+                    mate,
+                    name,
+                    kind: mate_kind,
+                    first: first.map(MateEndInput::into_end).transpose()?,
+                    second: second.map(MateEndInput::into_end).transpose()?,
+                    offset_mm: offset.map(|n| n.base(Dimension::Length)).transpose()?,
+                    slide_x_mm: slide_x.map(|n| n.base(Dimension::Length)).transpose()?,
+                    slide_y_mm: slide_y.map(|n| n.base(Dimension::Length)).transpose()?,
+                    angle_rad: angle.map(|n| n.base(Dimension::Angle)).transpose()?,
+                    flipped,
+                    linear_limits,
+                    angular_limits,
+                }))
+            }
+            Self::RemoveMate { mate } => {
+                EditChange::Assembly(Box::new(ferritecad_document::AssemblyEdit::RemoveMate {
+                    mate,
+                }))
+            }
         }])
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub(super) enum ComponentSourceInput {
+    LocalBody {
+        body: ObjectId,
+    },
+    StepDefinition {
+        import: ObjectId,
+        definition_key: String,
+    },
+    ExternalPart {
+        file: std::path::PathBuf,
+        body: Option<ObjectId>,
+    },
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub(super) enum MateAnchorInput {
+    CircleCenter { entity: Reference },
+    Face { entity: Reference },
+    Axis { entity: Reference },
+    Point { entity: Reference },
+}
+
+impl MateAnchorInput {
+    fn into_anchor(self) -> Result<ferritecad_document::MateAnchor> {
+        Ok(match self {
+            Self::CircleCenter { entity } => ferritecad_document::MateAnchor::CircleCenter {
+                entity: entity.into_reference()?,
+            },
+            Self::Face { entity } => ferritecad_document::MateAnchor::Face {
+                entity: entity.into_reference()?,
+            },
+            Self::Axis { entity } => ferritecad_document::MateAnchor::Axis {
+                entity: entity.into_reference()?,
+            },
+            Self::Point { entity } => ferritecad_document::MateAnchor::Point {
+                entity: entity.into_reference()?,
+            },
+        })
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct MateEndInput {
+    instance: ferritecad_types::OccurrenceId,
+    anchor: MateAnchorInput,
+}
+
+impl MateEndInput {
+    fn into_end(self) -> Result<ferritecad_document::MateEnd> {
+        Ok(ferritecad_document::MateEnd {
+            instance: self.instance,
+            anchor: self.anchor.into_anchor()?,
+        })
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct LimitsInput {
+    min: Number,
+    max: Number,
+}
+
+impl LimitsInput {
+    fn into_limits(self, dimension: Dimension) -> Result<ferritecad_document::MateLimits> {
+        ferritecad_document::MateLimits::new(self.min.base(dimension)?, self.max.base(dimension)?)
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct MateInput {
+    id: ObjectId,
+    name: String,
+    kind: ferritecad_document::MateKind,
+    first: MateEndInput,
+    second: MateEndInput,
+    offset: Option<Number>,
+    slide_x: Option<Number>,
+    slide_y: Option<Number>,
+    angle: Option<Number>,
+    #[serde(default)]
+    flipped: bool,
+    linear_limits: Option<LimitsInput>,
+    angular_limits: Option<LimitsInput>,
+}
+
+impl MateInput {
+    fn into_mate(self) -> Result<ferritecad_document::AssemblyMate> {
+        Ok(ferritecad_document::AssemblyMate {
+            id: self.id,
+            name: self.name,
+            kind: self.kind,
+            first: self.first.into_end()?,
+            second: self.second.into_end()?,
+            offset_mm: self
+                .offset
+                .map(|n| n.base(Dimension::Length))
+                .transpose()?
+                .unwrap_or(0.0),
+            slide_x_mm: self
+                .slide_x
+                .map(|n| n.base(Dimension::Length))
+                .transpose()?
+                .unwrap_or(0.0),
+            slide_y_mm: self
+                .slide_y
+                .map(|n| n.base(Dimension::Length))
+                .transpose()?
+                .unwrap_or(0.0),
+            angle_rad: self
+                .angle
+                .map(|n| n.base(Dimension::Angle))
+                .transpose()?
+                .unwrap_or(0.0),
+            flipped: self.flipped,
+            linear_limits: self
+                .linear_limits
+                .map(|l| l.into_limits(Dimension::Length))
+                .transpose()?,
+            angular_limits: self
+                .angular_limits
+                .map(|l| l.into_limits(Dimension::Angle))
+                .transpose()?,
+        })
     }
 }
 

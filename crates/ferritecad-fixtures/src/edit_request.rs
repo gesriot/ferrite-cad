@@ -452,6 +452,157 @@ fn change_json(change: &EditChange) -> Value {
         EditChange::RemoveConstraint { sketch, constraint } => json!({
             "kind":"remove_constraint", "sketch":sketch, "constraint":constraint,
         }),
+        EditChange::Assembly(edit) => assembly_edit_json(edit),
+    }
+}
+
+fn assembly_edit_json(edit: &ferritecad_document::AssemblyEdit) -> Value {
+    use ferritecad_document::AssemblyEdit;
+    let mate_end = |end: &ferritecad_document::MateEnd| {
+        json!({
+            "instance": end.instance,
+            "anchor": {
+                "kind": end.anchor.kind_name(),
+                "entity": references_json(&[end.anchor.entity()])[0],
+            },
+        })
+    };
+    let len = |v: f64| json!({"value": v, "unit": "mm"});
+    let ang = |v: f64| json!({"value": v, "unit": "rad"});
+    let len_lim =
+        |l: ferritecad_document::MateLimits| json!({"min": len(l.min), "max": len(l.max)});
+    let ang_lim =
+        |l: ferritecad_document::MateLimits| json!({"min": ang(l.min), "max": ang(l.max)});
+    match edit {
+        AssemblyEdit::RenameAssembly { id, name } => {
+            json!({"kind": "rename_assembly", "id": id, "name": name})
+        }
+        AssemblyEdit::RemoveAssembly { id } => {
+            json!({"kind": "remove_assembly", "id": id})
+        }
+        AssemblyEdit::AddLocalComponent { id, name, body } => json!({
+            "kind": "add_component",
+            "id": id,
+            "name": name,
+            "source": {"kind": "local_body", "body": body},
+        }),
+        AssemblyEdit::AddStepComponent {
+            id,
+            name,
+            import,
+            definition_key,
+        } => json!({
+            "kind": "add_component",
+            "id": id,
+            "name": name,
+            "source": {
+                "kind": "step_definition",
+                "import": import,
+                "definition_key": definition_key,
+            },
+        }),
+        AssemblyEdit::AddExternalComponent { id, name, part } => json!({
+            "kind": "add_component",
+            "id": id,
+            "name": name,
+            "source": {
+                "kind": "external_part",
+                "file": part.source_name,
+                "body": part.body,
+            },
+        }),
+        AssemblyEdit::UpdateExternalComponent { component, part } => json!({
+            "kind": "update_component",
+            "component": component,
+            "file": part.source_name,
+            "body": part.body,
+        }),
+        AssemblyEdit::RemoveComponent { component } => {
+            json!({"kind": "remove_component", "component": component})
+        }
+        AssemblyEdit::AddInstance {
+            id,
+            component,
+            name,
+            placement,
+            grounded,
+            visible,
+        } => json!({
+            "kind": "add_instance",
+            "id": id,
+            "component": component,
+            "name": name,
+            "placement": placement.rows(),
+            "grounded": grounded,
+            "visible": visible,
+        }),
+        AssemblyEdit::MoveInstance {
+            instance,
+            placement,
+            delta,
+            grounded,
+            visible,
+            name,
+        } => json!({
+            "kind": "move_instance",
+            "instance": instance,
+            "placement": placement.map(|t| *t.rows()),
+            "delta": delta.map(|t| *t.rows()),
+            "grounded": grounded,
+            "visible": visible,
+            "name": name,
+        }),
+        AssemblyEdit::RemoveInstance { instance } => {
+            json!({"kind": "remove_instance", "instance": instance})
+        }
+        AssemblyEdit::AddMate { mate } => json!({
+            "kind": "add_mate",
+            "mate": {
+                "id": mate.id,
+                "name": mate.name,
+                "kind": mate.kind,
+                "first": mate_end(&mate.first),
+                "second": mate_end(&mate.second),
+                "offset": len(mate.offset_mm),
+                "slide_x": len(mate.slide_x_mm),
+                "slide_y": len(mate.slide_y_mm),
+                "angle": ang(mate.angle_rad),
+                "flipped": mate.flipped,
+                "linear_limits": mate.linear_limits.map(len_lim),
+                "angular_limits": mate.angular_limits.map(ang_lim),
+            }
+        }),
+        AssemblyEdit::UpdateMate {
+            mate,
+            name,
+            kind,
+            first,
+            second,
+            offset_mm,
+            slide_x_mm,
+            slide_y_mm,
+            angle_rad,
+            flipped,
+            linear_limits,
+            angular_limits,
+        } => json!({
+            "kind": "update_mate",
+            "mate": mate,
+            "name": name,
+            "mate_kind": kind,
+            "first": first.as_ref().map(mate_end),
+            "second": second.as_ref().map(mate_end),
+            "offset": offset_mm.map(len),
+            "slide_x": slide_x_mm.map(len),
+            "slide_y": slide_y_mm.map(len),
+            "angle": angle_rad.map(ang),
+            "flipped": flipped,
+            "linear_limits": linear_limits.map(|opt| opt.map(len_lim)),
+            "angular_limits": angular_limits.map(|opt| opt.map(ang_lim)),
+        }),
+        AssemblyEdit::RemoveMate { mate } => {
+            json!({"kind": "remove_mate", "mate": mate})
+        }
     }
 }
 

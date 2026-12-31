@@ -896,20 +896,20 @@ fn model_details(ui: &mut egui::Ui, view: &mut View<'_>, answers: &mut Answers) 
                 });
             }
             if !sketching && let Some((tab, nav)) = &sections.model {
-                ui.menu_button(tr!(lang, "Actions"), |ui| {
-                    if let Some(edit) = ferritecad_ui::model_commands(
-                        ui,
-                        &commands::offers_in(source, key, sections.model_available, lang),
-                    ) {
-                        answers.chosen.model = Some(ferritecad_ui::ModelAction {
-                            tab: *tab,
-                            epoch: nav.epoch,
-                            row: key,
-                            edit,
-                        });
-                        ui.close();
-                    }
-                });
+                let offers = commands::offers_in(source, key, sections.model_available, lang);
+                if !offers.is_empty() {
+                    ui.menu_button(tr!(lang, "Actions"), |ui| {
+                        if let Some(edit) = ferritecad_ui::model_commands(ui, &offers) {
+                            answers.chosen.model = Some(ferritecad_ui::ModelAction {
+                                tab: *tab,
+                                epoch: nav.epoch,
+                                row: key,
+                                edit,
+                            });
+                            ui.close();
+                        }
+                    });
+                }
             }
         }
         let material = match (picture, scene.pick) {

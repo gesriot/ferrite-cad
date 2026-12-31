@@ -1046,6 +1046,54 @@ impl Picture<'_> {
     }
 }
 
+fn mass_cache_key(
+    objects: &[ObjectRecord],
+    built: &ferritecad_eval::RebuildResult,
+) -> Option<ContentHash> {
+    let consumed = ferritecad_document::consumed_bodies(objects);
+    let degraded: BTreeSet<ObjectId> = built
+        .report()
+        .degraded_bodies
+        .into_iter()
+        .map(|b| b.id)
+        .collect();
+    let mut hash = CanonicalHasher::new("ferritecad.scene.mass");
+    for object in objects {
+        let ObjectPayload::Body(body) = &object.payload else {
+            continue;
+        };
+        if consumed.contains(&object.id)
+            || body.tip_feature.is_none()
+            || matches!(
+                built.status(object.id),
+                Some(ferritecad_eval::RebuildStatus::Suppressed)
+            )
+        {
+            continue;
+        }
+        hash.bytes(&object.id.to_bytes())
+            .str(object.name.as_deref().unwrap_or("Body"))
+            .bool(degraded.contains(&object.id))
+            .bool(matches!(
+                built.status(object.id),
+                Some(ferritecad_eval::RebuildStatus::Built)
+            ));
+        if let Some(material) = &body.material {
+            hash.bool(true)
+                .str(material.name())
+                .f64(material.density_kg_m3())
+                .ok()?;
+            let key = built
+                .result_key(object.id)
+                .or_else(|| body.shown_feature().and_then(|f| built.result_key(f)))?;
+            hash.hash(&key);
+        } else {
+            hash.bool(false);
+        }
+    }
+    Some(hash.finish())
+}
+
 /// The names of the shapes the picture draws. A handle carries its shape, so a
 /// name of an intermediate feature could never be joined to a drawn entity, and
 /// describing it would be work and memory for nothing.
@@ -1095,7 +1143,19 @@ impl prepare::LoadSink for Picture<'_> {
         built: &ferritecad_eval::RebuildResult,
         kernel: &mut (impl GeometryKernel + ?Sized),
     ) -> Result<()> {
-        self.mass = built.mass_properties(objects, kernel);
+        let mass_key = mass_cache_key(objects, built);
+        if let (Some(key), Some((prior, next))) = (mass_key, self.meshes.as_mut())
+            && let Some((cached_key, report)) = &prior.mass
+            && *cached_key == key
+        {
+            self.mass = report.clone();
+            next.mass = Some((key, report.clone()));
+        } else {
+            self.mass = built.mass_properties(objects, kernel);
+            if let (Some(key), Some((_, next))) = (mass_key, self.meshes.as_mut()) {
+                next.mass = Some((key, self.mass.clone()));
+            }
+        }
         self.rebuild_facts = Some(ferritecad_eval::RebuildFacts::of(document, built)?);
         self.rebuild = built.report();
         for object in objects {
@@ -1114,6 +1174,23 @@ impl prepare::LoadSink for Picture<'_> {
                 _ => {}
             }
         }
+        let assembly = document.assembly()?;
+        let claimed_bodies = assembly
+            .as_ref()
+            .map(ferritecad_document::Assembly::claimed_bodies)
+            .unwrap_or_default();
+        if let Some(asm) = &assembly {
+            for comp in &asm.components {
+                if let ferritecad_document::ComponentSource::ExternalPart {
+                    source,
+                    source_hash,
+                    ..
+                } = comp.source
+                {
+                    self.source_hashes.insert(source, source_hash);
+                }
+            }
+        }
         let mut source = ferritecad_document::ExtrudeEditSource::read(document)?;
         source.model_tree.labels = built.reference_labels(objects, document.meta().into());
         source.unbuilt_statuses = project_rebuild_status(
@@ -1122,6 +1199,37 @@ impl prepare::LoadSink for Picture<'_> {
             &self.rebuild,
             document.meta().into(),
         );
+        if let (Some(asm), Some(eval_asm)) = (&assembly, built.assembly()) {
+            for row in &mut source.model_tree.rows {
+                if row.id.1 != Some(asm.id) {
+                    continue;
+                }
+                if row.kind == "Instance"
+                    && let Some(inst) = eval_asm
+                        .instances
+                        .values()
+                        .find(|i| i.id.to_bytes() == row.id.0.to_bytes())
+                {
+                    let comp_name = asm
+                        .component(inst.component)
+                        .map(|c| c.name.as_str())
+                        .unwrap_or("Component");
+                    let dof_note = if inst.grounded {
+                        "Grounded (0 DOF)".to_owned()
+                    } else if inst.remaining_dof == 0 {
+                        "0 DOF".to_owned()
+                    } else {
+                        format!("{} DOF", inst.remaining_dof)
+                    };
+                    row.note = format!("{comp_name} · {dof_note}");
+                } else if row.kind == "Mate"
+                    && let Some(mate) = eval_asm.mates.get(&row.id.0)
+                    && let Some(err) = &mate.error
+                {
+                    row.note = format!("Failed: {err}");
+                }
+            }
+        }
         let inputs: BTreeMap<_, _> = objects
             .iter()
             .filter_map(|o| {
@@ -1149,28 +1257,72 @@ impl prepare::LoadSink for Picture<'_> {
                 ObjectPayload::Thread(thread) => Some(thread.previous),
                 _ => None,
             };
-            let Some(feature) = at.and_then(|id| built.topology().features.get(&id)) else {
+            let Some(at_id) = at else {
                 continue;
             };
+            let key = built.result_key(at_id);
+            if let (Some(key), Some((prior, next))) = (key, self.meshes.as_mut())
+                && let Some((cached_key, list)) = prior.cylinders.get(&at_id)
+                && *cached_key == key
+            {
+                for &(digest, cylinder) in list.iter() {
+                    source.cylinders.insert(digest, cylinder);
+                }
+                next.cylinders.insert(at_id, (key, Arc::clone(list)));
+                continue;
+            }
+            let Some(feature) = built.topology().features.get(&at_id) else {
+                continue;
+            };
+            let mut list = Vec::new();
             for (&face, name) in &feature.entities {
                 if face.kind() == ferritecad_kernel::SubShapeKind::Face
                     && let Ok(c) = kernel.thread_cylinder(face)
                 {
                     source.cylinders.insert(name.digest, c);
+                    list.push((name.digest, c));
                 }
+            }
+            if let (Some(key), Some((_, next))) = (key, self.meshes.as_mut()) {
+                next.cylinders.insert(at_id, (key, Arc::new(list)));
             }
         }
         self.edit_source = Some(source);
-        // The shapes `prepare` tessellates: each Body's shown result.
-        let drawn = objects
+        // The shapes `prepare` tessellates: each unclaimed Body's shown result
+        // plus any uncached local assembly component body.
+        let mut drawn: BTreeSet<_> = objects
             .iter()
-            .filter(|object| matches!(object.payload, ObjectPayload::Body(_)))
+            .filter(|object| {
+                !claimed_bodies.contains(&object.id)
+                    && matches!(object.payload, ObjectPayload::Body(_))
+            })
             .filter(|object| {
                 self.cached_body(object.id, built.result_key(object.id))
                     .is_none()
             })
             .filter_map(|object| built.shape(object.id))
             .collect();
+        if let (Some(asm), Some(eval_asm)) = (&assembly, built.assembly()) {
+            let visible_comps: BTreeSet<_> = eval_asm
+                .instances
+                .values()
+                .filter(|i| i.visible)
+                .map(|i| i.component)
+                .collect();
+            for comp in &asm.components {
+                if visible_comps.contains(&comp.id)
+                    && matches!(
+                        comp.source,
+                        ferritecad_document::ComponentSource::LocalBody { .. }
+                    )
+                    && let Some(eval_comp) = eval_asm.components.get(&comp.id)
+                    && self.cached_body(comp.id, eval_comp.key).is_none()
+                    && let Some(shape) = eval_comp.shape
+                {
+                    drawn.insert(shape);
+                }
+            }
+        }
         self.named = generative_meanings(built.topology(), &drawn)?;
 
         // Read from the records already in hand and the rebuild that has

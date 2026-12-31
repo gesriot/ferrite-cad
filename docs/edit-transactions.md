@@ -259,6 +259,7 @@ A build without the solver adds only the outline, as in the sketch window.
 | [Shell](shell.md) | Use `direction` (`inward` by default or `outward`) on creation and `set_shell_direction` to change it. `set_faces` replaces the openings (empty for a closed cavity in one solid) and `set_expression` on `shell_thickness` changes the wall thickness. |
 | [Datum planes](datum-planes.md#edit-and-inspection) | `add_datum_plane` supplies a fixed, offset, face, angle, points, midplane or normal definition. `set_datum_plane` replaces the definition. Edit an angle with `datum_angle`. `set_datum_face` changes the witness on its support; the `datum_offset` expression slot changes its offset. |
 | [KeepSolids](keep-solids.md#requests-and-refusals) | Append a selection feature or replace its selection with `set_keep_selection`. Select all pieces or the union identified by named faces in the predecessor. |
+| [Assemblies](assemblies.md#cli-edits) | Manage components, instances and tree-structured mates with `rename_assembly`, `remove_assembly`, `add_component`, `update_component`, `remove_component`, `add_instance`, `move_instance`, `remove_instance`, `add_mate`, `update_mate` and `remove_mate`. |
 | [Named parameters](expressions.md#cli-and-refusals) | `add_parameter`, `set_parameter`, `rename_parameter` and `set_expression` can share a batch with curve or feature changes. Dependencies and evaluated values advance together. |
 
 For example, reduce a fillet radius and resize its input profile in one request if

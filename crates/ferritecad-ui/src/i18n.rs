@@ -317,6 +317,9 @@ pub fn model_kind(kind: &str, lang: Language) -> &str {
         "Copy" => "Копия",
         "Split" => "Разделение",
         "KeepSolids" => "Выбор частей",
+        "Assembly" => "Сборка",
+        "Instance" => "Экземпляр",
+        "Mate" => "Сопряжение",
         "object" => "объект",
         other => other,
     }

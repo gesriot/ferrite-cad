@@ -123,11 +123,12 @@ error fields. `rebuild_error` is omitted when absent.
 | `sketches` | `sketch_id`, `plane_id`, nullable `name`, stored `curves` and `constraints`. |
 | `keep_solids` | `feature_id`, nullable `name`, `previous_feature_id` and `selection`. Selection has `kind: "all"` or `kind: "containing_faces"` with `faces`, an array of references. |
 | `feature_results` | Built result `feature_id` and `solid_count`. Stub inspection returns an empty array. Counts serve no purpose as selection addresses. |
+| `assembly` | Omitted when the document has no assembly. Carries `id`, `name`, `components` (including external `disk_status` and durable `entities` when built), `instances` (with `parent`, `parent_mate`, `stored_placement`, solved `world_placement` and `remaining_dof`), and `mates`. See [Assemblies](assemblies.md). |
 
 The `rebuild --cold --json` result contains `rebuild`, `feature_results`,
-`fillets`, `holes`, `drafts`, `lofts`, `helices` and `shells` with the same fields
-as inspection. An incomplete rebuild exits 2 and carries the report in
-`error.rebuild`.
+`fillets`, `holes`, `drafts`, `lofts`, `helices`, `shells` and, when present,
+`assembly` with the same fields as inspection. An incomplete rebuild exits 2
+and carries the report in `error.rebuild`.
 
 ### Mass
 
