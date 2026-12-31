@@ -850,6 +850,7 @@ unsafe extern "C" {
         solid_count: usize,
         opening_kept: i32,
         require_loss: i32,
+        volume_before: f64,
         removed_volume: f64,
         error: *mut RawError,
     ) -> i32;
@@ -3325,7 +3326,7 @@ mod tests {
         for (kept, expected) in [(0, STATUS_OK), (1, STATUS_KERNEL)] {
             let mut error = RawError::empty();
             // SAFETY: this validation takes scalar facts and one writable error record.
-            let status = unsafe { fc_occt_check_shell_member(1, kept, 1, 128., &mut error) };
+            let status = unsafe { fc_occt_check_shell_member(1, kept, 1, 1000., 128., &mut error) };
             assert_eq!(status, expected);
             if kept == 1 {
                 assert_eq!(
@@ -3337,7 +3338,7 @@ mod tests {
     }
 
     #[test]
-    fn shell_member_rejects_split_results_and_nonpositive_or_nonfinite_volume_loss() {
+    fn shell_member_rejects_split_results_and_a_volume_loss_that_is_not_real() {
         for (solids, loss, text) in [
             (0, 1., "hollowing a solid must produce exactly one solid"),
             (2, 1., "hollowing a solid must produce exactly one solid"),
@@ -3353,13 +3354,19 @@ mod tests {
             ),
             (
                 1,
+                5e-13,
+                "hollowing did not reduce the volume of the selected solid",
+            ),
+            (
+                1,
                 f64::NAN,
                 "hollowing did not reduce the volume of the selected solid",
             ),
         ] {
             let mut error = RawError::empty();
             // SAFETY: all inputs are scalars and the error record is writable.
-            let status = unsafe { fc_occt_check_shell_member(solids, 0, 1, loss, &mut error) };
+            let status =
+                unsafe { fc_occt_check_shell_member(solids, 0, 1, 1000., loss, &mut error) };
             assert_eq!(status, STATUS_KERNEL);
             assert_eq!(error.text(), text);
         }

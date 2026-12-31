@@ -797,9 +797,11 @@ FcOcctStatus fc_occt_fillet_all(FcOcctSession *session, uint64_t shape,
                                 void *cancel_context, uint64_t *out_shape,
                                 FcOcctError *out_error) FC_OCCT_NOEXCEPT;
 
-/* Checks the measured solid count, opening membership and volume loss of one member. */
+/* Checks the measured solid count, opening membership and volume loss of one member.
+ * A loss below 1e-7 of the volume before is integration noise. */
 FcOcctStatus fc_occt_check_shell_member(size_t solid_count, int32_t opening_kept,
-    int32_t require_loss, double removed_volume, FcOcctError *error) FC_OCCT_NOEXCEPT;
+    int32_t require_loss, double volume_before, double removed_volume,
+    FcOcctError *error) FC_OCCT_NOEXCEPT;
 
 /*
  * Grow a wall of positive thickness in millimetres. A nonzero outward

@@ -5203,7 +5203,8 @@ FcOcctStatus fc_occt_fillet_all(FcOcctSession *session, uint64_t shape,
 }
 
 FcOcctStatus fc_occt_check_shell_member(size_t solid_count, int32_t opening_kept,
-    int32_t require_loss, double removed_volume, FcOcctError *error) noexcept {
+    int32_t require_loss, double volume_before, double removed_volume,
+    FcOcctError *error) noexcept {
   return guarded(error, [&]() -> FcOcctStatus {
     if (solid_count != 1) {
       write_error(error, "hollowing a solid must produce exactly one solid");
@@ -5213,7 +5214,9 @@ FcOcctStatus fc_occt_check_shell_member(size_t solid_count, int32_t opening_kept
       write_error(error, "an opening face remains in the hollowed solid");
       return FC_OCCT_KERNEL;
     }
-    if (require_loss && (!std::isfinite(removed_volume) || removed_volume <= 0.)) {
+    // Open CASCADE can return the input unchanged for a wall that is already
+    // hollow. The sign of the difference is then arbitrary.
+    if (require_loss && !(removed_volume > 1.e-7 * volume_before)) {
       write_error(error, "hollowing did not reduce the volume of the selected solid");
       return FC_OCCT_KERNEL;
     }
@@ -6404,7 +6407,7 @@ FcOcctStatus fc_occt_shell(FcOcctSession *session, uint64_t shape,
       bool opening_kept = false;
       for (const auto &face : faces) opening_kept |= remaining.Contains(face);
       const auto member = fc_occt_check_shell_member(facts.count, opening_kept,
-                                                      !closed && !outward, change, out_error);
+                                                     !closed && !outward, before, change, out_error);
       if (member != FC_OCCT_OK) return member;
       // A retained exterior face must now bound the inside of the wall.
       // Flipping a negative result could also hide a folded wall.

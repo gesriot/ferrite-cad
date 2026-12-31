@@ -4,9 +4,10 @@ use std::f64::consts::PI;
 
 use ferritecad_document::{
     CacheStore, Document, EditChange, EntityKind, EntityReference, Expression, FeatureAddition,
-    Selection,
+    Selection, SolidOperation,
 };
 use ferritecad_eval::{CacheOutcome, RebuildResult, rebuild_cached, rebuild_cold};
+use ferritecad_fixtures::{datum_planes::circle, result_sets::extrusion};
 use ferritecad_kernel::{
     GeometryKernel, NamingInput, NamingRelation, OperationContext, SubShapeKind,
 };
@@ -269,6 +270,51 @@ fn a_wall_that_does_not_fit_is_a_kernel_failure() -> Result<()> {
     assert!(report.failed[0].message.contains("wall thickness 16 mm"));
     assert!(built.shape(shell).is_none());
     built.release_all(&mut kernel);
+    Ok(())
+}
+
+/// A corner notch opens the cavity of a hollow box. A second shell then finds
+/// nothing to remove. Open CASCADE returns the same solid, and the last digit
+/// of its volume varies between runs.
+#[test]
+fn a_second_shell_that_removes_nothing_is_refused_every_time() -> Result<()> {
+    if !available() {
+        return Ok(());
+    }
+    let mut kernel = OcctKernel::new()?;
+    for face in 0..3 {
+        let root = tempfile::tempdir()?;
+        let mut m = Model::new(&root.path().join("model.fcad"), &mut kernel, Blank::Box)?;
+        m.hollow(vec![], 1.)?;
+        let sketch = ObjectId::new();
+        let plane = m.document.objects()?[0].id;
+        m.document.write_changes(&[
+            EditChange::AddSketch {
+                object: sketch,
+                name: None,
+                sketch: circle(plane, [0.5, 0.5], 3.)?,
+            },
+            EditChange::AddFeature {
+                object: ObjectId::new(),
+                body: m.body,
+                name: None,
+                feature: extrusion(sketch, SolidOperation::Cut, 20.)?,
+            },
+        ])?;
+        let again = m.hollow(vec![[m.top, m.side, m.bottom][face]], 1.)?;
+        for turn in 0..12 {
+            let built = rebuild_cold(&m.document, &mut kernel, &OperationContext::default())?;
+            let report = built.report();
+            built.release_all(&mut kernel);
+            assert!(
+                report
+                    .failed
+                    .iter()
+                    .any(|f| f.id == again && f.message.contains("did not reduce the volume")),
+                "face {face} turn {turn}: {report:?}"
+            );
+        }
+    }
     Ok(())
 }
 
