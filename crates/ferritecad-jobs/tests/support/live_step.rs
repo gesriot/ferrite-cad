@@ -134,6 +134,14 @@ impl<K: GeometryKernel + ?Sized> GeometryKernel for Borrowed<'_, K> {
     ) -> Result<Mesh> {
         self.0.tessellate(shape, params, context)
     }
+    fn tessellate_for_view(
+        &mut self,
+        shape: ShapeHandle,
+        params: &TessellationParams,
+        context: &OperationContext,
+    ) -> Result<Mesh> {
+        self.0.tessellate_for_view(shape, params, context)
+    }
     fn encode_shape_with(
         &mut self,
         shape: ShapeHandle,
