@@ -184,6 +184,8 @@ viewer is $(basename "$viewer")"
     macos_bundle_arm64_ok "$staging/FerriteCAD.app" \
         || die 'the staged macOS images are not arm64-only'
     fact "layout macos-bundle architecture=arm64-only"
+    macos_bundle_imports_ok "$staging/FerriteCAD.app" \
+        || die 'unexpected imports in the staged macOS bundle'
     macos_bundle_signed_ok "$staging/FerriteCAD.app" "$work/codesign.txt"
     case $? in
         0) fact "layout macos-bundle ad-hoc-signature=verified" ;;

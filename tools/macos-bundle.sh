@@ -203,6 +203,33 @@ macos_bundle_arm64_ok() { # bundle-directory
     macos_bundle_say "verified arm64-only architecture of $count Mach-O images"
 }
 
+# Inspect the final load commands after install_name_tool has rewritten them.
+# Both executables must still import the replaceable solver directly. The
+# viewer uses AppKit and Metal, but neither product needs TKService's IOKit.
+macos_bundle_imports_ok() { # bundle-directory
+    local directory="$1/$MACOS_BUNDLE_MACOS_DIR" binary imports
+    for binary in ferritecad ferritecad-viewer; do
+        imports="$(otool -L "$directory/$binary" | awk 'NR > 1 { print $1 }')" || {
+            macos_bundle_say "cannot read load commands for $binary"
+            return 1
+        }
+        if ! grep -Fxq '@rpath/libplanegcs.dylib' <<< "$imports"; then
+            macos_bundle_say "$binary must load PlaneGCS from the bundle via @rpath"
+            return 1
+        fi
+        if [ "$binary" = ferritecad ]; then
+            if ! printf '%s\n' /usr/lib/libSystem.B.dylib /usr/lib/libc++.1.dylib \
+                @rpath/libplanegcs.dylib | diff -u - <(LC_ALL=C sort <<< "$imports"); then
+                macos_bundle_say "unexpected command line dependencies"
+                return 1
+            fi
+        elif grep -E '/(IOKit|QuartzCore|ApplicationServices|libiconv\.2\.dylib)$' <<< "$imports"; then
+            macos_bundle_say "the viewer still links unused system libraries"
+            return 1
+        fi
+    done
+}
+
 # Whether the ad-hoc signature the delivery carries still answers for it.
 #
 # Asked separately from macos_bundle_check, and only of a real product. The

@@ -215,8 +215,13 @@ carry exactly one `arm64` slice. Staging and the native checks of staged and
 extracted bundles inspect every image with `lipo -archs`; Intel-only and
 universal images are refused.
 
-`objc`, `AppKit` and `IOKit` come from the imported TKService interface;
-`libc++` supplies the C++ runtime.
+The imported TKService interface offers `objc`, `AppKit` and `IOKit` to the
+linker. The [workspace Cargo configuration](../.cargo/config.toml) passes
+`-Wl,-dead_strip_dylibs` on macOS so each executable keeps only the libraries
+it references. The [release CLI](runtime-layout.md#current-static-occt-layout)
+loads `libSystem`, `libc++` and PlaneGCS. The viewer also uses AppKit and Metal.
+An explicit `RUSTFLAGS` overrides Cargo's target flags. The native package
+checks inspect the resulting executables.
 
 Public distribution still requires signing the executables and dynamic
 PlaneGCS library and notarising the delivery. The current staging signature is ad hoc;

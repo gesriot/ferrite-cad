@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: MIT
+# The static OCCT link offers TKService's frameworks to both executables.
+# Let ld keep only the dylibs each macOS image actually references.
+[target.'cfg(target_os = "macos")']
+rustflags = ["-C", "link-arg=-Wl,-dead_strip_dylibs"]
