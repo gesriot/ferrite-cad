@@ -126,6 +126,10 @@ pub(super) enum Change {
         object: ObjectId,
         extent: HoleExtent<Measure>,
     },
+    SetSnapStyle {
+        object: ObjectId,
+        style: ferritecad_document::SnapStyle,
+    },
     SetThread {
         object: ObjectId,
         spec: ferritecad_document::ThreadSpec,
@@ -545,6 +549,7 @@ impl Change {
                 object,
                 extent: hole_extent(extent)?,
             },
+            Self::SetSnapStyle { object, style } => EditChange::SetSnapStyle { object, style },
             Self::SetThread { object, spec } => EditChange::SetThread { object, spec },
             Self::SetHoleScrew {
                 object,
@@ -1532,6 +1537,15 @@ pub(super) enum Feature {
         source: PatternSource,
         transform: PatternInput,
     },
+    Hook {
+        faces: Vec<Reference>,
+        style: ferritecad_document::SnapStyle,
+        dimensions: Box<ferritecad_document::SnapDimensions<Measure>>,
+    },
+    Catch {
+        faces: Vec<Reference>,
+        hook: ObjectId,
+    },
     Lip {
         faces: Vec<Reference>,
         dimensions: ferritecad_document::LipDimensions<Measure>,
@@ -1756,6 +1770,38 @@ impl Feature {
             Self::Pattern { source, transform } => F::Pattern {
                 source,
                 transform: transform.convert()?,
+            },
+            Self::Hook {
+                faces,
+                style,
+                dimensions: d,
+            } => F::Hook {
+                faces: faces
+                    .into_iter()
+                    .map(Reference::into_reference)
+                    .collect::<Result<_>>()?,
+                style,
+                dimensions: Box::new(ferritecad_document::SnapDimensions {
+                    x: d.x.read(Dimension::Length)?,
+                    y: d.y.read(Dimension::Length)?,
+                    direction: d.direction.read(Dimension::Angle)?,
+                    length: d.length.read(Dimension::Length)?,
+                    thickness: d.thickness.read(Dimension::Length)?,
+                    width: d.width.read(Dimension::Length)?,
+                    reach: d.reach.read(Dimension::Length)?,
+                    entry: d.entry.read(Dimension::Angle)?,
+                    release: d.release.read(Dimension::Angle)?,
+                    clearance: d.clearance.read(Dimension::Length)?,
+                    count: d.count.read(Dimension::Scalar)?,
+                    pitch: d.pitch.read(Dimension::Length)?,
+                }),
+            },
+            Self::Catch { faces, hook } => F::Catch {
+                faces: faces
+                    .into_iter()
+                    .map(Reference::into_reference)
+                    .collect::<Result<_>>()?,
+                hook,
             },
             Self::Lip {
                 faces,

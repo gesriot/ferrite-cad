@@ -117,6 +117,7 @@ document session. See [edit transactions](edit-transactions.md) for units,
 selectors, curve and constraint changes, suppression, removal and rollback.
 See [patterns and mirrors](patterns.md) for repeating a tool or a whole Body.
 Fit two bodies together with [Lip and groove](lip-and-groove.md).
+Latch a wall with a [Snap fit](snap-fit.md).
 Use [Shell](shell.md#edit-requests) to grow a wall inward or outward and choose openings.
 Use [Draft](draft.md#edit-requests) to taper faces about a neutral plane.
 Use [Loft](loft.md#edit-requests) to join a series of closed sections.

@@ -5,8 +5,7 @@ use ferritecad_document::LipDimensions;
 
 #[derive(Debug)]
 pub(super) struct Form {
-    targets: Vec<EdgeTarget>,
-    lid: Option<(EdgeTarget, PickedEntity)>,
+    pub selection: Selection,
     groove: ObjectId,
     pub height: Field,
     thickness: Field,
@@ -20,12 +19,7 @@ impl Form {
         let inputs = source.inputs();
         let field = |slot, value| Field::new(&inputs, source, id, slot, value);
         Box::new(Self {
-            targets: source
-                .fillet_bodies
-                .iter()
-                .filter_map(|c| c.target.clone())
-                .collect(),
-            lid: None,
+            selection: Selection::new(source),
             groove: ObjectId::new(),
             height: field(ExpressionSlot::LipHeight, 1.5),
             thickness: field(ExpressionSlot::LipThickness, 1.),
@@ -35,55 +29,6 @@ impl Form {
         })
     }
 
-    pub fn pick(
-        &mut self,
-        ui: &mut egui::Ui,
-        picker: &mut edge_selection::Picker,
-        rim: &mut Vec<PickedEntity>,
-        labels: &edge_selection::Labels,
-        refusal: &mut Option<String>,
-    ) -> bool {
-        ui.label(if self.targets.len() < 2 {
-            "Add a second body for the lid before fitting a groove."
-        } else if rim.is_empty() {
-            "Choose the end of the housing wall."
-        } else if self.lid.is_none() {
-            "Choose the facing end of the lid on another body."
-        } else {
-            "Click another face on either body to replace it."
-        });
-        let mut changed = false;
-        for choice in picker.input(ui, Kind::Face) {
-            let face = match choice {
-                Ok(face) => face,
-                Err(error) => {
-                    *refusal = Some(error);
-                    continue;
-                }
-            };
-            let owner = picker.face_owner(face.reference.meaning);
-            let Some(target) = self.targets.iter().find(|t| Some(t.body) == owner) else {
-                *refusal = Some("Choose a face on a native body with a solid.".into());
-                continue;
-            };
-            if target.body == picker.body() {
-                rim.clear();
-                rim.push(face);
-            } else {
-                self.lid = Some((target.clone(), face));
-            }
-            changed = true;
-            *refusal = None;
-        }
-        if let Some(item) = rim.first() {
-            picker.row(ui, item, format!("Lip · {}", labels.describe(item)));
-        }
-        if let Some((_, item)) = &self.lid {
-            picker.row(ui, item, format!("Groove · {}", labels.describe(item)));
-        }
-        changed
-    }
-
     pub fn pair(
         &self,
         wall: &EdgeTarget,
@@ -91,6 +36,7 @@ impl Form {
         faces: Vec<EntityReference>,
     ) -> Result<Vec<EditChange>> {
         let (lid, pick) = self
+            .selection
             .lid
             .as_ref()
             .ok_or_else(|| CadError::input("Choose a face on a second body for the groove."))?;
@@ -151,5 +97,101 @@ impl Form {
             | self.clearance.draw(ui, "Clearance")
             | self.draft.draw(ui, "Draft")
             | self.fillet.draw(ui, "Top radius")
+    }
+}
+
+#[derive(Debug)]
+pub(super) struct Selection {
+    targets: Vec<EdgeTarget>,
+    pub lid: Option<(EdgeTarget, PickedEntity)>,
+}
+
+impl Selection {
+    pub fn new(source: &Source) -> Self {
+        Self {
+            targets: source
+                .fillet_bodies
+                .iter()
+                .filter_map(|c| c.target.clone())
+                .collect(),
+            lid: None,
+        }
+    }
+    pub fn pick(
+        &mut self,
+        snap: bool,
+        ui: &mut egui::Ui,
+        picker: &mut edge_selection::Picker,
+        rim: &mut Vec<PickedEntity>,
+        labels: &edge_selection::Labels,
+        refusal: &mut Option<String>,
+    ) -> bool {
+        ui.label(if self.targets.len() < 2 {
+            if snap {
+                "Add a second body for the catch."
+            } else {
+                "Add a second body for the lid before fitting a groove."
+            }
+        } else if rim.is_empty() {
+            if snap {
+                "Choose the mounting face for the hook."
+            } else {
+                "Choose the end of the housing wall."
+            }
+        } else if self.lid.is_none() {
+            if snap {
+                "Choose the inside wall of the second body."
+            } else {
+                "Choose the facing end of the lid on another body."
+            }
+        } else {
+            "Click another face on either body to replace it."
+        });
+        let mut changed = false;
+        for choice in picker.input(ui, Kind::Face) {
+            let face = match choice {
+                Ok(face) => face,
+                Err(error) => {
+                    *refusal = Some(error);
+                    continue;
+                }
+            };
+            let owner = picker.face_owner(face.reference.meaning);
+            let Some(target) = self.targets.iter().find(|t| Some(t.body) == owner) else {
+                *refusal = Some("Choose a face on a native body with a solid.".into());
+                continue;
+            };
+            if target.body == picker.body() {
+                rim.clear();
+                rim.push(face);
+            } else {
+                self.lid = Some((target.clone(), face));
+            }
+            changed = true;
+            *refusal = None;
+        }
+        if let Some(item) = rim.first() {
+            picker.row(
+                ui,
+                item,
+                format!(
+                    "{} · {}",
+                    if snap { "Hook" } else { "Lip" },
+                    labels.describe(item)
+                ),
+            );
+        }
+        if let Some((_, item)) = &self.lid {
+            picker.row(
+                ui,
+                item,
+                format!(
+                    "{} · {}",
+                    if snap { "Catch" } else { "Groove" },
+                    labels.describe(item)
+                ),
+            );
+        }
+        changed
     }
 }

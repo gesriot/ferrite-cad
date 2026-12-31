@@ -80,6 +80,7 @@ tools! {
     "Faces" => [
         Thread(ModelEdit::Thread.label(), Thread, "Thread a shaft or a hole on a cylindrical face.", ""),
         Lip(ModelEdit::Lip.label(), Lip, "Add a lip to a wall and cut a matching groove in the lid.", ""),
+        Snap(ModelEdit::Snap.label(), Snap, "Add a hook and a matching window or ledge on another body.", ""),
         MoveFaces(ModelEdit::MoveFaces.label(), MoveFaces, "Push or pull faces of a body along their normals.", "Q"),
         DeleteFaces(ModelEdit::DeleteFaces.label(), DeleteFaces, "Remove a hole, a pocket or a round and close the gap.", ""),
     ],
@@ -405,8 +406,8 @@ impl<'frame, 'a> Context<'frame, 'a> {
                 }
                 Ok(Start::Cut(id))
             }
-            Fillet | Chamfer | Shell | Draft | DeleteFaces | MoveFaces | Thread | Lip | Pattern
-            | Mirror => {
+            Fillet | Chamfer | Shell | Draft | DeleteFaces | MoveFaces | Thread | Lip | Snap
+            | Pattern | Mirror => {
                 let id = self.body(source)?;
                 let choices = if tool == Chamfer {
                     &source.chamfer_bodies
@@ -439,7 +440,7 @@ impl<'frame, 'a> Context<'frame, 'a> {
                             Start::Chamfer(id, edge)
                         })
                     }
-                    Shell | Draft | DeleteFaces | MoveFaces | Thread | Lip => {
+                    Shell | Draft | DeleteFaces | MoveFaces | Thread | Lip | Snap => {
                         let face = match self.pick {
                             Pick::Face(_, names, ..) => Some(Kind::Face.unique(names)?),
                             _ => None,
@@ -451,6 +452,7 @@ impl<'frame, 'a> Context<'frame, 'a> {
                                 DeleteFaces => ModelEdit::DeleteFaces,
                                 Thread => ModelEdit::Thread,
                                 Lip => ModelEdit::Lip,
+                                Snap => ModelEdit::Snap,
                                 MoveFaces => ModelEdit::MoveFaces,
                                 Draft => ModelEdit::Draft,
                                 _ => ModelEdit::Shell,
@@ -495,7 +497,8 @@ impl<'frame, 'a> Context<'frame, 'a> {
             groups.retain(|g| !g.1.contains(&Axis));
         }
         // A window of any width names the sketches, features and rounds.
-        ribbon::strip(ui, 3, &groups, Tool::command, |ui, tool, tile| {
+        let named = if ui.available_width() >= 1240. { 5 } else { 3 };
+        ribbon::strip(ui, named, &groups, Tool::command, |ui, tool, tile| {
             self.button(ui, tool, tile, &mut pressed);
         });
         pressed
@@ -513,6 +516,7 @@ impl<'frame, 'a> Context<'frame, 'a> {
                 MoveFaces,
                 Thread,
                 Lip,
+                Snap,
             ],
             _ => return None,
         };
@@ -546,6 +550,7 @@ impl<'frame, 'a> Context<'frame, 'a> {
             DeleteFaces => Next::Faces(ModelEdit::DeleteFaces),
             Thread => Next::Faces(ModelEdit::Thread),
             Lip => Next::Faces(ModelEdit::Lip),
+            Snap => Next::Faces(ModelEdit::Snap),
             MoveFaces => Next::Faces(ModelEdit::MoveFaces),
             Fillet => Next::Fillet,
             Chamfer => Next::Chamfer,

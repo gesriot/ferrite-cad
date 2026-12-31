@@ -15,6 +15,7 @@ pub enum Derivation {
     Cap(ObjectId, bool, Option<ObjectId>),
     /// The profile section is shared by every turn of the thread.
     Thread(ObjectId, ferritecad_kernel::ThreadSection),
+    Detail(ObjectId, u64),
     Boss(ObjectId, StableEntityId, ferritecad_kernel::BossSection),
     Hole(ObjectId, StableEntityId, ferritecad_kernel::HoleSection),
     /// A copy of an input meaning, qualified by producer and instance.
@@ -58,6 +59,14 @@ impl Derivation {
             Self::Thread(owner, section) => {
                 let mut h = ferritecad_types::CanonicalHasher::new("naming.thread");
                 h.bytes(&owner.to_bytes()).bytes(&[*section as u8]);
+                Name {
+                    kind: SubShapeKind::Face,
+                    digest: h.finish(),
+                }
+            }
+            Self::Detail(owner, section) => {
+                let mut h = ferritecad_types::CanonicalHasher::new("naming.detail");
+                h.bytes(&owner.to_bytes()).u64(*section);
                 Name {
                     kind: SubShapeKind::Face,
                     digest: h.finish(),
@@ -109,9 +118,12 @@ impl Derivation {
         match self {
             Self::Instance(_, _, name) => name.kind,
             Self::Curve(..) => SubShapeKind::Edge,
-            Self::Step(..) | Self::Cap(..) | Self::Hole(..) | Self::Thread(..) | Self::Boss(..) => {
-                SubShapeKind::Face
-            }
+            Self::Step(..)
+            | Self::Cap(..)
+            | Self::Hole(..)
+            | Self::Thread(..)
+            | Self::Detail(..)
+            | Self::Boss(..) => SubShapeKind::Face,
             Self::Expression { kind, .. } => *kind,
         }
     }
@@ -197,6 +209,7 @@ pub(crate) fn validate_node(
         | Derivation::Cap(..)
         | Derivation::Hole(..)
         | Derivation::Thread(..)
+        | Derivation::Detail(..)
         | Derivation::Boss(..) => true,
         Derivation::Expression {
             kind,

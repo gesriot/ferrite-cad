@@ -581,6 +581,16 @@ pub trait GeometryKernel {
         ))
     }
 
+    fn snap(
+        &mut self,
+        _request: &crate::SnapRequest,
+        _context: &OperationContext,
+    ) -> Result<OperationResult> {
+        Err(ferritecad_types::CadError::unsupported(
+            "The kernel cannot build a snap fit.",
+        ))
+    }
+
     fn thread_cylinder(&mut self, _face: crate::SubShapeHandle) -> Result<crate::ThreadCylinder> {
         Err(ferritecad_types::CadError::unsupported(
             "The kernel cannot read a cylindrical wall.",

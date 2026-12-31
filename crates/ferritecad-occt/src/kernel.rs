@@ -916,6 +916,7 @@ impl GeometryKernel for OcctKernel {
                 continue;
             }
             let input = match row[2] {
+                14 if row[0] == 0 => NamingInput::Detail(row[1]),
                 13 if row[0] == 0 && row[1] < 6 => NamingInput::Thread(
                     ferritecad_kernel::ThreadSection::from_tag(row[1] as u8)
                         .ok_or_else(|| CadError::kernel("unknown thread section"))?,
@@ -1560,7 +1561,9 @@ impl GeometryKernel for OcctKernel {
             Some(NamingOperation::Helix) => "Helix",
             Some(NamingOperation::DeleteFaces) => "Delete faces",
             Some(NamingOperation::Lip) => "Lip",
+            Some(NamingOperation::Hook) => "Hook",
             Some(NamingOperation::Groove) => "Groove",
+            Some(NamingOperation::Catch) => "Catch",
             Some(NamingOperation::Thread) => "Thread",
             Some(NamingOperation::MoveFaces) => "Move faces",
             Some(NamingOperation::Draft) => "Draft",
@@ -1764,6 +1767,46 @@ impl GeometryKernel for OcctKernel {
                 NamingOperation::Groove
             } else {
                 NamingOperation::Lip
+            },
+        );
+        Ok(OperationResult {
+            shape,
+            removed_volume,
+        })
+    }
+
+    fn snap(
+        &mut self,
+        request: &ferritecad_kernel::SnapRequest,
+        context: &OperationContext,
+    ) -> Result<OperationResult> {
+        use ferritecad_kernel::NamingOperation;
+        context.check_cancelled()?;
+        if request.base.kind() != SubShapeKind::Face
+            || request.wall.is_some_and(|f| {
+                f.kind() != SubShapeKind::Face || f.shape() == request.base.shape()
+            })
+        {
+            return Err(CadError::input(
+                "Choose mounting faces on two different solids.",
+            ));
+        }
+        let base = self.raw(request.base.shape())?;
+        let target = self.raw(request.wall.unwrap_or(request.base).shape())?;
+        context.progress().report(0.);
+        let (raw, removed_volume) = self.session.snap(base, target, request, context.cancel())?;
+        let shape = ShapeHandle::new(self.session_id, raw);
+        context.progress().report(1.);
+        if let Err(error) = context.check_cancelled() {
+            self.release(shape);
+            return Err(error);
+        }
+        self.naming_operations.insert(
+            shape,
+            if request.wall.is_some() {
+                NamingOperation::Catch
+            } else {
+                NamingOperation::Hook
             },
         );
         Ok(OperationResult {

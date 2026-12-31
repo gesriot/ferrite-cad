@@ -349,6 +349,11 @@ impl ModelNaming {
                     self.tool_sources.insert(object.id, vec![g.lip]);
                     NamingOperation::Groove
                 }
+                ObjectPayload::Hook(_) => NamingOperation::Hook,
+                ObjectPayload::Catch(g) => {
+                    self.tool_sources.insert(object.id, vec![g.hook]);
+                    NamingOperation::Catch
+                }
                 ObjectPayload::Thread(_) => NamingOperation::Thread,
                 ObjectPayload::MoveFaces(_) => NamingOperation::MoveFaces,
                 ObjectPayload::DeleteFaces(_) => NamingOperation::DeleteFaces,
@@ -814,6 +819,13 @@ impl ModelNaming {
                                 || part.retained.values().any(|v| *v == (*hash, *number))
                         })
                 }
+                Derivation::Detail(owner, _) => {
+                    *owner == producer
+                        && matches!(
+                            self.operations.get(owner),
+                            Some(NamingOperation::Hook | NamingOperation::Catch)
+                        )
+                }
                 Derivation::Thread(owner, _) => {
                     *owner == producer
                         && self.operations.get(owner) == Some(&NamingOperation::Thread)
@@ -1194,6 +1206,14 @@ fn derive(
                     &mut derivations,
                     inherited,
                     Derivation::Thread(owner, *section),
+                )?,
+                None,
+            ),
+            NamingInput::Detail(section) => (
+                derivation::intern(
+                    &mut derivations,
+                    inherited,
+                    Derivation::Detail(owner, *section),
                 )?,
                 None,
             ),
@@ -1652,6 +1672,15 @@ fn validate_history(
                 || *relation != NamingRelation::Generated
                 || inputs.len() != 1
                 || !count.is_some_and(|n| (1..n).contains(index))
+            {
+                return Err(bad());
+            }
+        } else if matches!(input, NamingInput::Detail(_)) {
+            if !matches!(
+                history.operation,
+                Some(NamingOperation::Hook | NamingOperation::Catch)
+            ) || *relation != NamingRelation::Generated
+                || !output.is_some_and(|o| o.kind() == SubShapeKind::Face)
             {
                 return Err(bad());
             }

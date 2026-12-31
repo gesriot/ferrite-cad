@@ -743,6 +743,35 @@ fn check_semantic_references(
                 );
             }
         }
+        ObjectPayload::Hook(l) => check_sweep_predecessor(
+            object,
+            SolidOperation::Add,
+            Some(l.previous),
+            by_id,
+            edges,
+            report,
+        ),
+        ObjectPayload::Catch(g) => {
+            check_sweep_predecessor(
+                object,
+                SolidOperation::Cut,
+                Some(g.previous),
+                by_id,
+                edges,
+                report,
+            );
+            if !matches!(
+                by_id.get(&g.hook).map(|o| &o.payload),
+                Some(ObjectPayload::Hook(_))
+            ) || !edges.contains(&(object.id, g.hook, DependencyRole::Support))
+            {
+                report.error(
+                    "catch.hook",
+                    Some(object.id),
+                    "A catch requires its matching hook.".to_owned(),
+                );
+            }
+        }
         ObjectPayload::Thread(edit) => check_sweep_predecessor(
             object,
             crate::SolidOperation::Cut,
@@ -956,7 +985,9 @@ fn check_feature_history(objects: &[crate::document::ObjectRecord], report: &mut
             | ObjectPayload::MoveFaces(_)
             | ObjectPayload::Thread(_)
             | ObjectPayload::Lip(_)
+            | ObjectPayload::Hook(_)
             | ObjectPayload::Groove(_)
+            | ObjectPayload::Catch(_)
             | ObjectPayload::DeleteFaces(_)
             | ObjectPayload::Draft(_)
             | ObjectPayload::Shell(_)
@@ -1036,7 +1067,9 @@ fn check_feature_history(objects: &[crate::document::ObjectRecord], report: &mut
             | ObjectPayload::MoveFaces(_)
             | ObjectPayload::Thread(_)
             | ObjectPayload::Lip(_)
+            | ObjectPayload::Hook(_)
             | ObjectPayload::Groove(_)
+            | ObjectPayload::Catch(_)
             | ObjectPayload::DeleteFaces(_)
             | ObjectPayload::Draft(_)
             | ObjectPayload::Shell(_)
@@ -1077,6 +1110,15 @@ fn check_feature_history(objects: &[crate::document::ObjectRecord], report: &mut
                 "groove.body",
                 Some(row.id),
                 "Choose a different body for the groove.".to_owned(),
+            );
+        }
+        if let ObjectPayload::Catch(g) = &row.payload
+            && history_owners.get(&row.id) == history_owners.get(&g.hook)
+        {
+            report.error(
+                "catch.body",
+                Some(row.id),
+                "Choose a different body for the catch.".to_owned(),
             );
         }
     }

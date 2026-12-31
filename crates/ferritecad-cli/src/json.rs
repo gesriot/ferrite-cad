@@ -150,6 +150,8 @@ pub struct Inspection {
     threads: Vec<serde_json::Value>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     rims: Vec<serde_json::Value>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    snaps: Vec<serde_json::Value>,
     /// Named faces, neutral datum, pull direction and angle.
     drafts: Vec<serde_json::Value>,
     lofts: Vec<serde_json::Value>,
@@ -938,6 +940,7 @@ pub fn inspect(path: &Path) -> Result<Inspection> {
         chamfers,
         threads: thread_rows(&source.objects),
         rims: rim_rows(&source.objects),
+        snaps: snap_rows(&source.objects),
         move_faces: offset_face_rows(&source.objects),
         delete_faces: deletion_rows(&source.objects),
         drafts: draft_rows(&document, &source.objects),
@@ -1444,6 +1447,32 @@ pub(super) fn rim_rows(objects: &[ferritecad_document::ObjectRecord]) -> Vec<ser
                     g.previous,
                     &g.faces,
                     serde_json::json!({"kind":"groove","lip":g.lip}),
+                ),
+                _ => return None,
+            };
+            row["feature_id"] = serde_json::json!(o.id);
+            row["previous_feature_id"] = serde_json::json!(previous);
+            row["faces"] = faces.iter().map(reference_json).collect();
+            Some(row)
+        })
+        .collect()
+}
+
+pub(super) fn snap_rows(objects: &[ferritecad_document::ObjectRecord]) -> Vec<serde_json::Value> {
+    use ferritecad_document::ObjectPayload;
+    objects
+        .iter()
+        .filter_map(|o| {
+            let (previous, faces, mut row) = match &o.payload {
+                ObjectPayload::Hook(l) => (
+                    l.previous,
+                    &l.faces,
+                    serde_json::json!({"kind":"hook","dimensions":l.dimensions,"style":l.style,"root_strain":l.dimensions.strain(),"advice":l.dimensions.strain_note(l.material(objects))}),
+                ),
+                ObjectPayload::Catch(g) => (
+                    g.previous,
+                    &g.faces,
+                    serde_json::json!({"kind":"catch","hook":g.hook}),
                 ),
                 _ => return None,
             };

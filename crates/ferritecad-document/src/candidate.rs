@@ -320,6 +320,25 @@ impl Candidate {
                         .and_then(|r| r.payload.previous_feature());
                 }
             }
+            if let ObjectPayload::Catch(g) = &row.payload {
+                if !matches!(
+                    self.objects.get(&g.hook).map(|o| &o.payload),
+                    Some(ObjectPayload::Hook(_))
+                ) {
+                    return Err(CadError::input("Select a hook as the source of the catch."));
+                }
+                let mut next = Some(g.previous);
+                let mut seen = BTreeSet::new();
+                while let Some(id) = next.filter(|id| seen.insert(*id)) {
+                    if id == g.hook {
+                        return Err(CadError::input("Choose a different body for the catch."));
+                    }
+                    next = self
+                        .objects
+                        .get(&id)
+                        .and_then(|r| r.payload.previous_feature());
+                }
+            }
             if matches!(
                 &row.payload,
                 ObjectPayload::DatumPlane(_)
@@ -619,7 +638,9 @@ impl Candidate {
                         | ObjectPayload::MoveFaces(_)
                         | ObjectPayload::Thread(_)
                         | ObjectPayload::Lip(_)
+                        | ObjectPayload::Hook(_)
                         | ObjectPayload::Groove(_)
+                        | ObjectPayload::Catch(_)
                         | ObjectPayload::DeleteFaces(_)
                         | ObjectPayload::Draft(_)
                         | ObjectPayload::Loft(_)

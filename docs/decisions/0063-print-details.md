@@ -43,3 +43,32 @@ without transferring its material to the lid. The groove cache includes
 the evaluated lip key so a wall edit, including a new connector cut,
 invalidates both results. See [Lip and groove](../lip-and-groove.md)
 for a complete example.
+
+## Snap fit
+
+Place a constant rectangular cantilever on the base, along its outward
+normal. Project the origin and X axis into the plane (use Y if
+|normal · X| ≥ 0.99). The two point coordinates locate the inner wall.
+Rotate the in-plane direction toward the wall, then place a linear row
+perpendicular to it. The same indices and section numbers name the two
+profile ends and each swept side independently of the boolean traversal.
+
+A tooth of reach p adds p cot(release) + p cot(entry) to the arm.
+Clearance c leaves the arm c short of the wall. Cut a window through
+the first parallel wall, extending the opening c past each side and
+both ends of the tooth. For a ledge, move the arm another p back,
+project a stop of height equal to arm thickness by p and leave c
+above it. Require full support, unchanged solid count and a signed
+volume change above 10⁻⁷ of stock volume. Include the evaluated hook
+key in the catch key, even when the receiving body did not change.
+
+For one assembly the undercut is δ = p − c. Estimate outer fibre
+root strain ε = 3tδ/(2L²), with straight arm length L and thickness t.
+This is the small-deflection cantilever relation in
+[Covestro, Snap-Fit Joints for Plastics, tables 1 and 2](https://solutions.covestro.com/-/media/covestro/solution-center/brands/downloads/imported/1556891135.pdf),
+using 2/3 for the rounded coefficient 0.67. At 23 °C use the
+single-assembly guide values 4% for unfilled PC, 2.5% for PC/ABS
+and 3.5% for Makroblend. Read the hook body's material name at display
+time. Density alone cannot supply a limit. Print anisotropy, stress
+concentrations, temperature and fatigue require separate checks.
+Warn on excess strain without blocking [Apply](../snap-fit.md).

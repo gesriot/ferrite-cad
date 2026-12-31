@@ -331,6 +331,13 @@ See [import and export](import-export.md) for what remains in a partial file.
 | `list-checkpoints` | `document_id`, `content_version`, `checkpoints`. Each row has `checkpoint_id`, `name`, `created_at`, `bytes`, `holds_current_model`. |
 | `create-checkpoint`, `delete-checkpoint`, `extract-checkpoint` | `destination`, `document_id`, resulting `content_version`, and the affected `checkpoint` with `checkpoint_id`, `name`, `created_at` and `bytes`. |
 
+## Snap fit
+
+[Hook and catch](snap-fit.md) add `snaps` to inspect and cold rebuild.
+Rows give `feature_id`, `previous_feature_id`, `kind` and `faces`.
+A `hook` reports `style`, `dimensions`, `root_strain` as a fraction and
+`advice` in percent. A `catch` reports its driving `hook` ID.
+
 ## Lip and groove
 
 With [Lip and groove](lip-and-groove.md), inspect and cold rebuild
