@@ -266,12 +266,15 @@ impl Arrow {
             Stroke::new(1.5, if editable { INK } else { color }),
         );
         let label = if editable {
-            format!(
-                "{}  {} {}",
-                f.label,
-                crate::quantity::shown(f.number().unwrap_or_default(), f.unit),
-                f.unit
-            )
+            let mut value = ferritecad_types::display_value(f.number().unwrap_or_default(), f.unit);
+            if matches!(f.anchor, Anchor::Snap(_)) {
+                // Keep ray and mesh noise out of the label. The position fields
+                // retain the exact values used to meet the wall plane.
+                let places = (3. + f.unit.per_base_unit().log10()).round() as i32;
+                let scale = 10_f64.powi(places);
+                value = (value * scale).round() / scale + 0.;
+            }
+            format!("{}  {value} {}", f.label, f.unit)
         } else if hot {
             "Formula · Edit the field to change it".into()
         } else {

@@ -80,7 +80,6 @@ pub(super) struct Face {
 pub(super) struct Stock {
     picture: Arc<RenderSnapshot>,
     pub faces: BTreeMap<ReferenceMeaning, Face>,
-    pub fresh: bool,
 }
 
 impl Editor {
@@ -139,8 +138,10 @@ impl Editor {
         form.stock = Some(Stock {
             picture: snapshot.clone(),
             faces,
-            fresh: true,
         });
+        // Include a preselected face's mate on the first bound frame. Adding
+        // its row a frame later would shift the controls under the pointer.
+        form.fit();
     }
 }
 

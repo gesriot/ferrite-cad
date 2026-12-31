@@ -143,11 +143,8 @@ struct Form {
 }
 
 impl Form {
-    fn fit(&mut self, changed: bool) {
-        let Some(stock) = &mut self.stock else { return };
-        if !std::mem::take(&mut stock.fresh) && !changed {
-            return;
-        }
+    fn fit(&mut self) {
+        let Some(stock) = &self.stock else { return };
         let Some(first) = self.faces.first() else {
             return;
         };
@@ -742,7 +739,9 @@ impl Editor {
                     })
                     .inner
             };
-            form.fit(changed);
+            if changed {
+                form.fit();
+            }
             if let Settings::Thread(t) = &mut form.settings {
                 t.select(&form.faces);
             }

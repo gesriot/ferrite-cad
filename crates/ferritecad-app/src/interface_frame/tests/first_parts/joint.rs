@@ -6,6 +6,35 @@ use ferritecad_fixtures::joint::*;
 use ferritecad_viewport::{Marked, StandardView};
 
 #[test]
+fn width_mode_keeps_the_count_for_switching_back() {
+    let Some(mut l) = Lesson::new() else { return };
+    let path = l.files.path().join("plates.fcad");
+    let mut doc = ferritecad_document::Document::create(&path).expect("create");
+    stock(&mut doc, 3., 30.).expect("stock");
+    doc.close().expect("close");
+    l.frame = WindowFrame::open(&path);
+    l.frame.window.input.resize(SIZE.0, SIZE.1);
+    l.hide_part(id(6));
+    l.start_detail("Joint…", StandardView::Right, [0., 0., 1.5]);
+    l.rect("3");
+    l.click(l.rect("By width"));
+    l.settle();
+    l.step("joint", "Set **Width (mm)** from `5` to `4`");
+    l.click(l.rect("By count"));
+    l.settle();
+    l.rect("3");
+    l.click(l.rect("By width"));
+    l.settle();
+    l.click(l.rect("Apply"));
+    l.settle();
+    let source = l.frame.window.scene.edit_source.as_ref().expect("part");
+    assert!(source.objects.iter().any(|o| matches!(
+        &o.payload, ObjectPayload::Fingers(f)
+            if f.dimensions.count.value() == 0. && f.dimensions.width.value() == 4.
+    )));
+}
+
+#[test]
 fn fingers_and_sockets_share_one_apply_and_one_undo() {
     let Some(mut l) = Lesson::new() else { return };
     let path = l.files.path().join("housing.fcad");

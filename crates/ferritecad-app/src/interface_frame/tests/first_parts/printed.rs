@@ -183,6 +183,26 @@ fn hidden_profiles_leave_the_independent_sketch_and_restore_on_show() {
 }
 
 #[test]
+fn two_face_clicks_place_one_hook_without_typing() {
+    let Some(mut l) = Lesson::new() else { return };
+    housing(&mut l);
+    l.start_detail("Snap…", StandardView::Top, [-6., 0., 0.]);
+    l.look_at(StandardView::Left);
+    l.pick([0., -6., 4.]);
+    l.settle();
+    assert!(!l.visible().iter().any(|(t, _)| *t == "Direction (deg)"));
+    l.capture("single-hook");
+    l.click(l.rect("Apply"));
+    l.settle();
+    assert_eq!((l.clicks, l.keys), (4, 0));
+    let source = l.frame.window.scene.edit_source.as_ref().expect("part");
+    assert!(source.objects.iter().any(|o| matches!(
+        &o.payload, ferritecad_document::ObjectPayload::Hook(h)
+            if h.dimensions.count.value() == 1. && (h.dimensions.y.value() + 6.).abs() < 0.2
+    )));
+}
+
+#[test]
 fn snap_rejects_parallel_and_separated_faces_then_fits_a_thin_wall() {
     let Some(mut l) = Lesson::new() else { return };
     housing(&mut l);
