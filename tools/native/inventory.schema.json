@@ -206,14 +206,14 @@
       "additionalProperties": false,
       "required": ["kind", "url", "sha256", "pin"],
       "properties": {
-        "kind": { "enum": ["source-archive", "built-from"] },
+        "kind": { "enum": ["source-archive", "built-from", "binary-package"] },
         "tag": { "type": "string", "minLength": 1 },
         "version": { "$ref": "#/definitions/version" },
         "commit": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
         "url": { "type": "string", "pattern": "^https://" },
         "sha256": { "$ref": "#/definitions/sha256" },
         "pin": {
-          "enum": ["tools/occt/pin.env", "tools/planegcs/pin.env"],
+          "enum": ["tools/occt/pin.env", "tools/planegcs/pin.env", "tools/msvc-runtime/pin.env"],
           "description": "The one file that owns this version and this digest. A component whose pin is not one of these is a component nothing owns."
         },
         "note": { "type": "string", "minLength": 1 }

@@ -704,7 +704,7 @@ fi
 
 if [ "$platform" = windows ]; then
     python3 tools/native/windows_pe.py "$said_version" "$viewer" "$cli"
-    fact "package windows icons-and-versions=verified-after-extraction"
+    fact "package windows icons-versions-and-imports=verified-after-extraction"
 fi
 
 set +e

@@ -311,9 +311,9 @@ exists `codesign` reads the directory as a bundle and a signature sealing no
 resources stops verifying. Both files are delivered files with an owner, a
 digest in the package manifest and a place in the extracted archive.
 
-**Windows.** `bin/`, with the executables and the PlaneGCS DLL beside them, which is the
-only layout the loader resolves without an environment variable. There is no run
-path on this platform. `planegcs.lib` is linker metadata and is not part of the
+**Windows.** `bin/`, with the executables, the PlaneGCS DLL and the Visual C++ runtime
+beside them, which is the only layout the loader resolves without an environment
+variable. There is no run path on this platform. `planegcs.lib` is linker metadata and is not part of the
 runtime layout: it holds no planegcs implementation and must not be shipped as
 if it were one.
 
@@ -323,6 +323,19 @@ the workspace version from `Cargo.toml` through the native inventory. The
 archive check reads the icon group, PNG dimensions and version information
 back from both extracted executables. The viewer also supplies its window
 and taskbar icons directly to Windows.
+
+A new Windows 11 has no Visual C++ runtime, so the package carries the four
+DLLs its programs import: `msvcp140.dll`, `msvcp140_2.dll`, `vcruntime140.dll`
+and `vcruntime140_1.dll`, 1.2 MB in all. They come unmodified from Microsoft's
+package pinned in `tools/msvc-runtime/pin.env`. The fetch refuses a runtime
+older than the toolset that links the product. Linking the runtime statically
+would avoid the files and would mean building Open CASCADE and PlaneGCS again
+for that model, with a separate heap in each module.
+
+The archive check reads the import table of every extracted program and
+library. Each name has to be in the package or in
+`tools/native/windows-system.txt`, the libraries of a new Windows 11. The
+check does not ask the runner, which has the runtime installed.
 
 ## How the check refuses to pass for the wrong reason
 

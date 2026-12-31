@@ -30,6 +30,25 @@ class Image:
     def directory(self, index):
         return self.unpack("II", self.directories + 8 * index)
 
+    def imports(self):
+        # IMAGE_IMPORT_DESCRIPTOR and ImgDelayDescr store the name RVA
+        # in different fields. Both tables end with a null descriptor.
+        for index, fields, name in ((1, 5, 3), (13, 8, 1)):
+            rva, size = self.directory(index)
+            if not rva and not size:
+                continue
+            table = self.offset(rva)
+            for pos in range(table, table + size - fields * 4 + 1, fields * 4):
+                entry = self.unpack(f"{fields}I", pos)
+                if not any(entry):
+                    break
+                if index == 13 and entry[0] != 1:
+                    raise ValueError(f"{self.path}: unsupported delay import")
+                start = self.offset(entry[name])
+                yield self.data[start:self.data.index(0, start)].decode("ascii").lower()
+            else:
+                raise ValueError(f"{self.path}: unterminated import directory")
+
     def resource(self, kind, number):
         base = self.offset(self.directory(2)[0])
         table = base
@@ -81,6 +100,23 @@ def check_resources(image, version):
     print(f"{image.path.name}: file and product {version}, icons {sorted(sizes)}")
 
 
+def check_imports(directory):
+    # A runner has more installed than a new Windows does, so nothing here
+    # asks the machine. Both the package and the list answer for a name.
+    listed = (Path(__file__).parent / "windows-system.txt").read_text(encoding="ascii")
+    system = {line for line in listed.splitlines() if line and not line.startswith("#")}
+    images = [p for p in sorted(directory.iterdir()) if p.suffix.lower() in (".exe", ".dll")]
+    if not images:
+        raise ValueError(f"{directory}: no programs or libraries")
+    packaged = {p.name.lower() for p in images}
+    missing = [f"{p.name} needs {name}" for p in images for name in sorted(set(Image(p).imports()))
+               if name not in packaged and name not in system]
+    if missing:
+        raise ValueError("neither the package nor a new Windows 11 has: " + "; ".join(missing))
+    print(f"{len(images)} images import only packaged and Windows libraries")
+
+
 if __name__ == "__main__":
     for binary in sys.argv[2:]:
         check_resources(Image(Path(binary)), sys.argv[1])
+    check_imports(Path(sys.argv[2]).parent)

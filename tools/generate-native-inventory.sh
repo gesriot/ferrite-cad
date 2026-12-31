@@ -298,6 +298,9 @@ jq -n -S \
     --arg boost_version "$FCAD_PLANEGCS_BOOST_VERSION" \
     --arg boost_url "$FCAD_PLANEGCS_BOOST_URL" \
     --arg boost_sha256 "$FCAD_PLANEGCS_BOOST_SHA256" \
+    --arg msvc_version "$FCAD_MSVC_RUNTIME_VERSION" \
+    --arg msvc_url "$FCAD_MSVC_RUNTIME_URL" \
+    --arg msvc_sha256 "$FCAD_MSVC_RUNTIME_SHA256" \
     --arg importlib_consumer "$importlib_consumer" \
     -f tools/native/inventory.jq \
     | native_strip_cr > "$work/out.json"

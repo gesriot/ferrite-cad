@@ -51,6 +51,8 @@ on:
       - 'crates/**'
       - 'tools/runtime-closure.sh'
       - 'tools/stage-runtime-layout.sh'
+      - 'tools/fetch-msvc-runtime.sh'
+      - 'tools/msvc-runtime/**'
       - 'tools/check-staged-layout.sh'
       - 'tools/check-runtime-probe-opt-in.sh'
       # Changes to the executed FBX campaign and its pinned reader are inputs
@@ -660,6 +662,10 @@ jobs:
       # The measurement.
       # ---------------------------------------------------------------------
 
+      - name: Fetch the pinned Visual C++ runtime
+        if: matrix.name == 'windows'
+        run: tools/fetch-msvc-runtime.sh --output vendor/msvc-runtime
+
       - name: Measure the runtime closure of both product binaries
         run: |
           set -euo pipefail
@@ -670,6 +676,7 @@ jobs:
             tools/runtime-closure.sh --platform '${{ matrix.name }}' --label "$label" \
               --binary "$binary" \
               --search "$PWD/vendor/planegcs" \
+              --search "$PWD/vendor/msvc-runtime" \
               --output "closure-${label}.txt"
           done
 
@@ -730,6 +737,7 @@ jobs:
             --staging "$staging" \
             --occt-licence-dir "$PWD/vendor/install/share/ferritecad/licenses" \
             --planegcs-dir "$PWD/vendor/planegcs" \
+            --msvc-runtime-dir "$PWD/vendor/msvc-runtime" \
             --product-version "$version" \
             --gui-executable "$gui" \
             --closure closure-viewer.txt --closure closure-cli.txt \

@@ -69,6 +69,7 @@ set -euo pipefail
 platform=''
 staging=''
 planegcs_dir=''
+msvc_dir=''
 occt_licence_dir=''
 product_version=''
 gui_executable=''
@@ -85,6 +86,7 @@ while [ $# -gt 0 ]; do
         --platform)      platform="${2:-}"; shift 2 ;;
         --staging)       staging="${2:-}"; shift 2 ;;
         --planegcs-dir)  planegcs_dir="${2:-}"; shift 2 ;;
+        --msvc-runtime-dir) msvc_dir="${2:-}"; shift 2 ;;
         --occt-licence-dir) occt_licence_dir="${2:-}"; shift 2 ;;
         --product-version) product_version="${2:-}"; shift 2 ;;
         --gui-executable)  gui_executable="${2:-}"; shift 2 ;;
@@ -120,6 +122,7 @@ done
     || die "--gui-executable $gui_executable is not one of the executables being staged"
 [ -d "$planegcs_dir" ] || die "no such directory: $planegcs_dir"
 [ -d "$occt_licence_dir" ] || die "no such directory: $occt_licence_dir"
+[ "$platform" != windows ] || [ -d "$msvc_dir" ] || die "no such --msvc-runtime-dir: $msvc_dir"
 
 for closure in "${closures[@]}"; do
     [ -f "$closure" ] || die "no such closure report: $closure"
@@ -148,13 +151,15 @@ if [ -s "$work/unexpected" ]; then
     exit 1
 fi
 
-awk '$4 == "planegcs" { print $4 "\t" $5 }' "$work/deps" \
+awk '$4 == "planegcs" || $4 == "msvc-runtime" { print $4 "\t" $5 }' "$work/deps" \
     | LC_ALL=C sort -u > "$work/carry"
 [ -s "$work/carry" ] || die 'the closure names no planegcs'
 if awk '$4 == "occt" { found = 1 } END { exit !found }' "$work/deps"; then
     die 'the closure still loads Open CASCADE toolkits separately'
 fi
 grep -q '^planegcs' "$work/carry" || die 'the closure names no planegcs'
+[ "$platform" != windows ] || grep -q '^msvc-runtime' "$work/carry" \
+    || die 'the closure names no Visual C++ runtime'
 
 # ---------------------------------------------------------------------------
 # The layout.
@@ -194,6 +199,7 @@ while IFS="$(printf '\t')" read -r class name; do
     [ -n "$name" ] || continue
     case "$class" in
         planegcs) source_dir="$planegcs_dir" ;;
+        msvc-runtime) source_dir="$msvc_dir" ;;
         *) die "no source directory for a $class library" ;;
     esac
     if [ ! -f "$source_dir/$name" ]; then
