@@ -6870,8 +6870,14 @@ FcOcctStatus fc_occt_tessellate(
           return gp_Pnt(static_cast<float>(point.X()), static_cast<float>(point.Y()),
                         static_cast<float>(point.Z()));
         };
-        const gp_Vec stored_cross =
-            gp_Vec(stored(a), stored(b)).Crossed(gp_Vec(stored(a), stored(c)));
+        const gp_Vec stored1(stored(a), stored(b));
+        const gp_Vec stored2(stored(a), stored(c));
+        // Products are compared, not subtracted. On arm64 the compiler fuses
+        // the subtraction in gp_Vec::Crossed with one of its products, and a
+        // vector crossed with itself then keeps that product's rounding error.
+        const bool collapsed = stored1.Y() * stored2.Z() == stored1.Z() * stored2.Y() &&
+                               stored1.Z() * stored2.X() == stored1.X() * stored2.Z() &&
+                               stored1.X() * stored2.Y() == stored1.Y() * stored2.X();
         // §27C: where a solid closes on an axis — the apex of a cone — Open
         // CASCADE meshes the degenerate edge as several nodes at one point,
         // and the triangles fanning into it have two corners there. Such a
@@ -6884,7 +6890,7 @@ FcOcctStatus fc_occt_tessellate(
         // apex nodes need not coincide in double (on macOS they can differ in
         // the last bits and still narrow to one float point), so the test is
         // made on the stored float corners.
-        if (stored_cross.SquareMagnitude() == 0.0) {
+        if (collapsed) {
           continue;
         }
         if (cross.SquareMagnitude() > 1.0e-24) {
