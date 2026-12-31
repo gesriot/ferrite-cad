@@ -30,7 +30,8 @@ impl Exports {
         {
             return;
         }
-        let Some(intent) = self.stl_intent() else {
+        let lang = ferritecad_ui::Language::of(ctx);
+        let Some(intent) = self.stl_intent(lang) else {
             return;
         };
         let form = self.stl_form.as_mut().expect("active form");
@@ -78,7 +79,7 @@ impl Exports {
                 }
                 preview.counts = Some(match result {
                     Ok(answer) => answer.map_err(|e| e.to_string()),
-                    Err(_) => Err("Could not count triangles.".into()),
+                    Err(_) => Err(crate::language::tr!(lang, "Could not count triangles.").into()),
                 });
             }
         }
@@ -88,13 +89,31 @@ impl Exports {
                 .map(|source| counts.get(source).copied())
                 .sum::<Option<usize>>()
                 .map_or_else(
-                    || "Missing geometry".to_owned(),
-                    |n| format!("{n} triangles"),
+                    || {
+                        ferritecad_ui::Text::new("Missing geometry", "Нет геометрии")
+                            .get(lang)
+                            .to_owned()
+                    },
+                    |n| match lang {
+                        ferritecad_ui::Language::English => format!("{n} triangles"),
+                        ferritecad_ui::Language::Russian => {
+                            let word = match ferritecad_ui::plural_ru(n as u64) {
+                                ferritecad_ui::PluralRu::One => "треугольник",
+                                ferritecad_ui::PluralRu::Few => "треугольника",
+                                ferritecad_ui::PluralRu::Many => "треугольников",
+                            };
+                            format!("{n} {word}")
+                        }
+                    },
                 ),
             Some(Err(message)) => message.clone(),
-            _ => "Counting triangles…".into(),
+            _ => crate::language::tr!(lang, "Counting triangles…").into(),
         };
-        form.shown.count = format!("{} mm · {count}", params.linear_deflection());
+        form.shown.count = format!(
+            "{} {} · {count}",
+            params.linear_deflection(),
+            ferritecad_types::Unit::Millimeter
+        );
     }
 }
 
@@ -134,15 +153,12 @@ pub(crate) fn finish_print(
 ) {
     let requested = open && exports.accepts(generation) && exports.running();
     let outcome = result.map(|report| {
-        let mut line = format!(
-            "Exported 3MF {} ({} triangles)",
-            display(destination),
-            report.triangles
-        );
-        if requested && open_in_default_app(destination).is_err() {
-            line.push_str(" – could not open the default 3MF application.");
+        let open_failed = requested && open_in_default_app(destination).is_err();
+        ExportStatus::WroteThreeMf {
+            destination: display(destination),
+            triangles: report.triangles,
+            open_failed,
         }
-        ExportStatus::WroteThreeMf(line)
     });
     finish_outcome(exports, input, generation, outcome);
 }

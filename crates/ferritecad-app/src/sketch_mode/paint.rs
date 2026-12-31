@@ -101,13 +101,14 @@ impl Editor {
         let mut neighbours = std::collections::BTreeSet::new();
         let mut active = std::collections::BTreeSet::new();
         let mut names = Vec::new();
+        let lang = ferritecad_ui::Language::of(ctx);
         if draft.tool != super::Tool::Select
             && !self.inference.disabled
             && let Some(anchor) = self
                 .cursor
                 .and_then(|p| geometry::screen(camera, plane, p).map(at))
         {
-            let words = self.inference.label(draft.units);
+            let words = self.inference.label(draft.units, lang);
             if !words.is_empty() {
                 let label = painter.layout_no_wrap(
                     words,
@@ -140,7 +141,7 @@ impl Editor {
                     neighbours.extend(owners());
                     active.insert(c.id);
                     if let Some((_, name, true)) =
-                        caption(c, &draft.state.curves, false, draft.units)
+                        caption(c, &draft.state.curves, false, draft.units, lang)
                         && !names.contains(&name)
                     {
                         names.push(name);
@@ -380,6 +381,7 @@ impl Editor {
                 &draft.state.curves,
                 draft.state.diameters.contains(&c.id),
                 draft.units,
+                lang,
             ) else {
                 continue;
             };
@@ -586,10 +588,13 @@ impl Editor {
                     radius: (center.x - cursor.x).hypot(center.y - cursor.y),
                 }),
                 Pending::Profile(first) => {
-                    if let Ok(profile) =
-                        self.profiles
-                            .profile(draft.units.length_unit(), draft.tool, first, cursor)
-                    {
+                    if let Ok(profile) = self.profiles.profile(
+                        draft.units.length_unit(),
+                        draft.tool,
+                        first,
+                        cursor,
+                        lang,
+                    ) {
                         for curve in profile
                             .curves
                             .into_iter()
@@ -623,7 +628,9 @@ impl Editor {
                     first,
                     second: Some(second),
                 } => {
-                    if let Ok((arc, _)) = super::shapes::arc(draft.tool, first, second, cursor) {
+                    if let Ok((arc, _)) =
+                        super::shapes::arc(draft.tool, first, second, cursor, lang)
+                    {
                         preview(arc);
                     } else {
                         preview(SketchGeometry::Line {
@@ -636,7 +643,7 @@ impl Editor {
         }
         if let Some(cursor) = self.cursor
             && let Some(pos) = project(cursor)
-            && let Some(caption) = self.sizes.caption(draft, cursor)
+            && let Some(caption) = self.sizes.caption(draft, cursor, lang)
         {
             super::entry::hint(&painter, pos, caption);
         }
@@ -720,7 +727,9 @@ fn caption(
     curves: &[ferritecad_document::SketchCurve],
     diameter: bool,
     units: ferritecad_document::SketchUnits,
+    lang: ferritecad_ui::Language,
 ) -> Option<(ferritecad_document::Point2, String, bool)> {
+    use crate::language::tr;
     use ferritecad_document::{Point2, SketchConstraintRule as R};
     let points = c.rule.points();
     if let R::Reference { measurement } = c.rule {
@@ -728,7 +737,7 @@ fn caption(
             id: c.id,
             rule: measurement.measure(curves).ok()?,
         };
-        let (anchor, text, _) = caption(&current, curves, diameter, units)?;
+        let (anchor, text, _) = caption(&current, curves, diameter, units, lang)?;
         // Parentheses identify a measured readout. Use the same rounded
         // precision as a dimension, with the full reading in Details.
         return Some((anchor, format!("({})", text.replace('…', "")), false));
@@ -771,18 +780,18 @@ fn caption(
         }
     };
     let mark = match &c.rule {
-        R::Tangent(_) => "Tangent",
-        R::Symmetric { .. } => "Symmetric",
-        R::Midpoint { .. } => "Midpoint",
-        R::PointOnCurve { .. } => "Point on curve",
-        R::Fixed { .. } => "Fix",
-        R::Horizontal { .. } => "Horizontal",
-        R::Vertical { .. } => "Vertical",
-        R::Parallel { .. } => "Parallel",
-        R::Perpendicular { .. } => "Perpendicular",
-        R::Collinear { .. } => "Collinear",
-        R::EqualLength { .. } => "Equal length",
-        R::Coincident { .. } => return Some((anchor, "Coincident".into(), true)),
+        R::Tangent(_) => tr!(lang, "Tangent"),
+        R::Symmetric { .. } => tr!(lang, "Symmetric"),
+        R::Midpoint { .. } => tr!(lang, "Midpoint"),
+        R::PointOnCurve { .. } => tr!(lang, "Point on curve"),
+        R::Fixed { .. } => tr!(lang, "Fix"),
+        R::Horizontal { .. } => tr!(lang, "Horizontal"),
+        R::Vertical { .. } => tr!(lang, "Vertical"),
+        R::Parallel { .. } => tr!(lang, "Parallel"),
+        R::Perpendicular { .. } => tr!(lang, "Perpendicular"),
+        R::Collinear { .. } => tr!(lang, "Collinear"),
+        R::EqualLength { .. } => tr!(lang, "Equal length"),
+        R::Coincident { .. } => return Some((anchor, tr!(lang, "Coincident").into(), true)),
         R::RadiusDifference { distance, .. } => {
             return Some((
                 anchor,
@@ -826,9 +835,15 @@ fn reference_caption_measures_the_latest_positions() {
         },
     };
     let text = |edge| {
-        caption(&c, &[edge], false, Default::default())
-            .expect("caption")
-            .1
+        caption(
+            &c,
+            &[edge],
+            false,
+            Default::default(),
+            ferritecad_ui::Language::English,
+        )
+        .expect("caption")
+        .1
     };
     assert_eq!(text(edge.clone()), "(5 mm)");
     edge.geometry = crate::curve_fixtures::line([0., 0.], [0., 9.000000000000005]).geometry;

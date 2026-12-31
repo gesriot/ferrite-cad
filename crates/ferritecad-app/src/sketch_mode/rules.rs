@@ -126,9 +126,6 @@ pub(super) enum Button {
     PointOnCurve,
 }
 
-pub(super) const NO_SOLVER: &str =
-    "This build has no sketch solver, so constraints cannot be added.";
-
 impl Button {
     #[cfg(test)]
     pub const ALL: [Self; 16] = [
@@ -180,9 +177,15 @@ impl Button {
         curves: &[SketchCurve],
         selection: &[Selection],
         available: bool,
+        lang: ferritecad_ui::Language,
     ) -> Result<Rule, String> {
+        use crate::language::tr;
         if !available {
-            return Err(NO_SOLVER.into());
+            return Err(tr!(
+                lang,
+                "This build has no sketch solver, so constraints cannot be added."
+            )
+            .into());
         }
         if self == Self::Tangent
             && selection.iter().any(|s| {
@@ -207,7 +210,11 @@ impl Button {
                     .map(Rule::Tangent)
                     .map_err(str::to_owned);
             }
-            return Err("Select an open spline end and the end of a line or arc.".into());
+            return Err(tr!(
+                lang,
+                "Select an open spline end and the end of a line or arc."
+            )
+            .into());
         }
         if self == Self::PointOnCurve
             && selection.iter().any(|s| {
@@ -216,7 +223,11 @@ impl Button {
                     .any(|c| s.whole() == Some(c.id) && matches!(c.geometry, G::Spline { .. }))
             })
         {
-            return Err("Point on curve needs a line, circle or arc as its target.".into());
+            return Err(tr!(
+                lang,
+                "Point on curve needs a line, circle or arc as its target."
+            )
+            .into());
         }
         let line = |id| {
             let c = curves.iter().find(|c| c.id == id)?;
@@ -227,18 +238,20 @@ impl Button {
             [Selection::Point(a), Selection::Point(b)] => Ok((*a, *b)),
             [Selection::Curve(id)] if self != Self::Coincident => line(*id)
                 .map(|s| (s.from, s.to))
-                .ok_or("Select two points or one line."),
-            _ if self == Self::Coincident => Err("Select two points."),
-            _ => Err("Select two points or one line."),
+                .ok_or_else(|| tr!(lang, "Select two points or one line.")),
+            _ if self == Self::Coincident => Err(tr!(lang, "Select two points.")),
+            _ => Err(tr!(lang, "Select two points or one line.")),
         };
         let lines = || {
             match selection {
                 [Selection::Curve(a), Selection::Curve(b)] => line(*a).zip(line(*b)),
                 _ => None,
             }
-            .ok_or("Select two lines.")
+            .ok_or_else(|| tr!(lang, "Select two lines."))
         };
-        let at = |p| position(curves, p).ok_or("That point is no longer in the sketch.");
+        let at = |p| {
+            position(curves, p).ok_or_else(|| tr!(lang, "That point is no longer in the sketch."))
+        };
         let expr = |v| Expression::constant(v).map_err(|e| e.to_string());
         Ok(match self {
             Self::Tangent => {
@@ -275,16 +288,18 @@ impl Button {
                         SketchTangency::Ends { a, b }
                     }
                     _ => {
-                        return Err("Select a line and a circle or arc, two circular curves, \
-                        or two ends on different curves."
-                            .into());
+                        return Err(tr!(
+                            lang,
+                            "Select a line and a circle or arc, two circular curves, or two ends on different curves."
+                        )
+                        .into());
                     }
                 };
                 Rule::Tangent(contact)
             }
             Self::Symmetric => {
                 use Selection::{Curve, Point};
-                let why = "Select two points and one axis line.";
+                let why = tr!(lang, "Select two points and one axis line.");
                 let ([Point(a), Point(b), Curve(id)]
                 | [Point(a), Curve(id), Point(b)]
                 | [Curve(id), Point(a), Point(b)]) = *selection
@@ -299,7 +314,7 @@ impl Button {
             }
             Self::PointOnCurve => {
                 use Selection::{Curve, Point};
-                let why = "Select a point and a separate line, circle or arc.";
+                let why = tr!(lang, "Select a point and a separate line, circle or arc.");
                 let ([Point(point), Curve(curve)] | [Curve(curve), Point(point)]) = *selection
                 else {
                     return Err(why.into());
@@ -323,7 +338,7 @@ impl Button {
             }
             Self::Midpoint => {
                 use Selection::{Curve, Point};
-                let why = "Select one point and one line.";
+                let why = tr!(lang, "Select one point and one line.");
                 let ([Point(point), Curve(id)] | [Curve(id), Point(point)]) = *selection else {
                     return Err(why.into());
                 };
@@ -334,7 +349,7 @@ impl Button {
             }
             Self::Fix => {
                 let [Selection::Point(p)] = selection else {
-                    return Err("Select one point.".into());
+                    return Err(tr!(lang, "Select one point.").into());
                 };
                 let pxy = at(*p)?;
                 Rule::Fixed {
@@ -361,7 +376,7 @@ impl Button {
                     [Selection::Curve(_), _] | [_, Selection::Curve(_)]
                 ) =>
             {
-                super::point_line::measure(curves, selection)?
+                super::point_line::measure(curves, selection, lang)?
             }
             Self::Distance => {
                 let (a, b) = points()?;
@@ -420,7 +435,7 @@ impl Button {
                     ..
                 }) = circle
                 else {
-                    return Err("Select one circle or arc.".into());
+                    return Err(tr!(lang, "Select one circle or arc.").into());
                 };
                 Rule::Radius {
                     curve: *id,
@@ -461,6 +476,7 @@ pub(super) fn set_in(
     text: &str,
     diameter: bool,
     inputs: &crate::quantity::Inputs,
+    lang: ferritecad_ui::Language,
 ) -> Result<(), String> {
     let point_line = matches!(rule, Rule::PointLineDistance { .. });
     let unit = if matches!(rule, Rule::DirectedAngle { .. }) {
@@ -475,7 +491,7 @@ pub(super) fn set_in(
         | Rule::PointLineDistance { distance, .. }
         | Rule::Distance { distance, .. } => {
             if point_line && v == 0. {
-                return Err(super::point_line::ZERO.into());
+                return Err(super::point_line::zero_refusal(lang).into());
             }
             LineLengthMm::new(v).map_err(|e| e.to_string())?;
             distance
@@ -513,7 +529,7 @@ pub(super) fn set_in(
             DirectedAngle::from_radians(expr.value()).map_err(|e| e.to_string())?;
             angle
         }
-        _ => return Err("Select a dimension.".into()),
+        _ => return Err(crate::language::tr!(lang, "Select a dimension.").into()),
     };
     *slot = expr;
     Ok(())

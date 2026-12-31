@@ -81,6 +81,7 @@ struct Form {
     active: usize,
     number: String,
     end: DatumEnd,
+    lang: ferritecad_ui::Language,
     problem: Option<String>,
     read: Option<Read>,
 }
@@ -96,13 +97,19 @@ impl Editor {
         self.form.is_some()
     }
 
-    pub(crate) fn begin(&mut self, path: &Path, source: &Source, edit: Option<ObjectId>) -> bool {
+    pub(crate) fn begin(
+        &mut self,
+        path: &Path,
+        source: &Source,
+        edit: Option<ObjectId>,
+        lang: ferritecad_ui::Language,
+    ) -> bool {
         if self.active() {
             return false;
         }
         let object = edit.unwrap_or_else(ObjectId::new);
-        let fresh =
-            ["Plane", "Axis", "Point"].map(|kind| crate::object_names::next(&source.objects, kind));
+        let fresh = ["Plane", "Axis", "Point"]
+            .map(|kind| crate::object_names::next(&source.objects, kind, lang));
         let mut form = Form {
             axes: vec![],
             points: vec![],
@@ -125,6 +132,7 @@ impl Editor {
             active: 0,
             number: crate::quantity::shown(30f64.to_radians(), source.sketch_units.angle_unit()),
             end: DatumEnd::Start,
+            lang,
             problem: None,
             read: None,
         };
@@ -199,6 +207,7 @@ impl Editor {
             frame,
         });
         let object = f.object;
+        let lang = f.lang;
         let ctx = ctx.clone();
         let inputs = f.inputs;
         let fields = f.method.fields();
@@ -215,10 +224,22 @@ impl Editor {
                             .resolve(entity.meaning.kind, object, result, &[entity])
                             .is_err()
                     {
-                        return Err(CadError::input(format!(
-                            "{} · {}. Pick a replacement.",
-                            fields[i].0, names[i]
-                        )));
+                        return Err(CadError::input(match lang {
+                            ferritecad_ui::Language::English => {
+                                format!(
+                                    "{} · {}. Pick a replacement.",
+                                    fields[i].0.get(lang),
+                                    names[i]
+                                )
+                            }
+                            ferritecad_ui::Language::Russian => {
+                                format!(
+                                    "{} · {}. Выберите замену.",
+                                    fields[i].0.get(lang),
+                                    names[i]
+                                )
+                            }
+                        }));
                     }
                 }
                 model.evaluate_plane(object, &plane, kernel, &OperationContext::default())
@@ -240,16 +261,32 @@ impl Editor {
         preview: &mut Preview,
     ) {
         let Some(f) = &mut self.form else { return };
-        let title = if let Some(title) = f.method.construction_title() {
-            if f.original.is_some() {
-                format!("Edit {title} · {}", f.name)
-            } else {
-                title.into()
+        let lang = ferritecad_ui::Language::from_ui(ui);
+        f.lang = lang;
+        let title = if let Some(kind) = f.method.construction_title() {
+            match (lang, f.original.is_some(), kind) {
+                (ferritecad_ui::Language::English, true, _) => format!("Edit {kind} · {}", f.name),
+                (ferritecad_ui::Language::English, false, _) => kind.into(),
+                (ferritecad_ui::Language::Russian, true, "Axis") => {
+                    format!("Правка оси · {}", f.name)
+                }
+                (ferritecad_ui::Language::Russian, true, _) => {
+                    format!("Правка точки · {}", f.name)
+                }
+                (ferritecad_ui::Language::Russian, false, "Axis") => {
+                    crate::language::tr!(lang, "Axis").into()
+                }
+                (ferritecad_ui::Language::Russian, false, _) => {
+                    crate::language::tr!(lang, "Point").into()
+                }
             }
         } else if f.saved.is_some() {
-            format!("Edit plane · {}", f.name)
+            match lang {
+                ferritecad_ui::Language::English => format!("Edit plane · {}", f.name),
+                ferritecad_ui::Language::Russian => format!("Правка плоскости · {}", f.name),
+            }
         } else {
-            "Plane".into()
+            crate::language::tr!(lang, "Plane").into()
         };
         let panel = Panel::fields(ui, &title, running, |ui| f.fields(ui));
         let definition = f.definition();
@@ -326,6 +363,7 @@ pub(crate) fn reference_label(
     names: &ObjectLabels,
     sketches: &HashMap<ObjectId, SketchLabels>,
     r: Ref,
+    lang: ferritecad_ui::Language,
 ) -> String {
     match r {
         Ref::Axis { object } | Ref::DatumPoint { object } | Ref::Plane { object } => {
@@ -337,14 +375,16 @@ pub(crate) fn reference_label(
             names.get(sketch),
             sketches
                 .get(&sketch)
-                .map_or("missing curve", |s| s.curve(curve))
+                .map_or(crate::language::tr!(lang, "missing curve"), |s| s
+                    .curve(curve))
         ),
         Ref::Point { sketch, point } => format!(
             "{} · {}",
             names.get(sketch),
-            sketches
-                .get(&sketch)
-                .map_or_else(|| "missing point".into(), |s| s.point(point))
+            sketches.get(&sketch).map_or_else(
+                || crate::language::tr!(lang, "missing point").into(),
+                |s| s.point(point)
+            )
         ),
     }
 }

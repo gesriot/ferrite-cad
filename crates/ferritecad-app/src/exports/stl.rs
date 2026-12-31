@@ -100,11 +100,13 @@ impl Exports {
             (bodies, None),
             Default::default(),
             input,
+            ferritecad_ui::Language::English,
         )
     }
 
     /// As [`Self::ask_stl`], for a document whose model is read from `document` but
     /// which the user knows by `alias`.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn ask_stl_for(
         &mut self,
         document: &Path,
@@ -113,6 +115,7 @@ impl Exports {
         (bodies, catalogue): (Vec<StlBody>, Option<&[ferritecad_scene::CatalogueEntry]>),
         units: ferritecad_document::SketchUnits,
         input: &mut ViewportInput,
+        lang: ferritecad_ui::Language,
     ) -> bool {
         let three_mf = catalogue.is_some();
         let mut imports = Vec::new();
@@ -169,7 +172,11 @@ impl Exports {
                                     name.clone()
                                 }
                             }
-                            _ => format!("Body {}", i + 1),
+                            _ => format!(
+                                "{} {}",
+                                crate::language::phrases::object_prefix(lang, "Body"),
+                                i + 1
+                            ),
                         };
                         StlBodyRow { id: body.id, label }
                     })
@@ -183,13 +190,16 @@ impl Exports {
                     units.angle_unit(),
                 ),
                 error: (three_mf && bodies.is_empty() && catalogue.is_some_and(<[_]>::is_empty))
-                    .then(|| "Add a solid or import a STEP model first.".into()),
+                    .then(|| {
+                        crate::language::tr!(lang, "Add a solid or import a STEP model first.")
+                            .into()
+                    }),
             },
         });
         true
     }
 
-    pub(crate) fn stl_intent(&mut self) -> Option<StlIntent> {
+    pub(crate) fn stl_intent(&mut self, lang: ferritecad_ui::Language) -> Option<StlIntent> {
         let form = self.stl_form.as_mut()?;
         let parsed: Result<_> = (|| {
             let bodies = &form.shown.selected;
@@ -205,7 +215,10 @@ impl Exports {
                     .iter()
                     .any(|id| !form.shown.bodies.iter().any(|b| b.id == *id))
             {
-                return Err(CadError::input("Choose at least one body."));
+                return Err(CadError::input(crate::language::tr!(
+                    lang,
+                    "Choose at least one body."
+                )));
             }
             let read = |s: &str, u, default| {
                 if crate::quantity::shown(default, u) == s {
@@ -315,13 +328,15 @@ pub(crate) fn finish_stl_export(
             complete: exported.complete,
             destination: display(&exported.destination),
             body: if exported.bodies.len() > 1 {
-                format!(
-                    "{} bodies · {} files",
-                    exported.bodies.len(),
-                    exported.files.len()
-                )
+                let bodies = exported.bodies.len();
+                let files = exported.files.len();
+                crate::language::Localized::from_phrase(move |lang| {
+                    crate::language::phrases::stl_bodies_files(lang, bodies, files)
+                })
+            } else if let Some(name) = exported.body.name {
+                crate::language::Localized::Raw(name)
             } else {
-                exported.body.name.unwrap_or_else(|| "Body".into())
+                crate::language::Localized::Static(crate::language::text!("Body"))
             },
             triangles: exported.triangles,
             bytes: exported.bytes,

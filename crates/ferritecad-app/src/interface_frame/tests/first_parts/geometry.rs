@@ -87,7 +87,7 @@ pub(super) fn closed(path: &Path) -> f64 {
     volume
 }
 
-fn expected(name: &str, resized: bool) -> Vec<f64> {
+pub(super) fn expected(name: &str, resized: bool) -> Vec<f64> {
     match name {
         "box" => vec![
             tray(if resized { 22. } else { 10. }),

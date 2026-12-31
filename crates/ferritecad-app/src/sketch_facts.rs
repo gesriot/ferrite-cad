@@ -45,13 +45,21 @@ impl std::ops::DerefMut for Source {
     }
 }
 impl Source {
-    pub(crate) fn cut_warning(&self, id: ObjectId) -> Option<String> {
-        self.closed_cuts.contains(&id).then(||format!("⚠ {} no longer opens to the outside. The cut now forms a closed cavity. Check the sketch plane and depth.",self.object_name(id)))
+    pub(crate) fn cut_warning(
+        &self,
+        id: ObjectId,
+        lang: ferritecad_ui::Language,
+    ) -> Option<String> {
+        self.closed_cuts
+            .contains(&id)
+            .then(|| crate::language::phrases::closed_cut_warning(lang, self.object_name(id)))
     }
     pub(crate) fn mark_closed_cuts(&mut self, ids: std::collections::BTreeSet<ObjectId>) {
         self.closed_cuts = ids;
         for id in &self.closed_cuts {
-            let warning = self.cut_warning(*id).expect("closed cut");
+            let warning = self
+                .cut_warning(*id, ferritecad_ui::Language::English)
+                .expect("closed cut");
             for row in &mut self.facts.model_tree.rows {
                 if row.id.0 == *id {
                     row.name = format!("⚠ {}", row.name);

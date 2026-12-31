@@ -37,11 +37,11 @@ fn numbered_names_share_all_object_names_and_fill_each_prefix_gap() {
     let objects = f.doc.objects().expect("objects");
     for prefix in ["Sketch", "Body", "Extrude", "Revolve"] {
         assert_eq!(
-            crate::object_names::next(&[], prefix),
+            crate::object_names::next(&[], prefix, ferritecad_ui::Language::English),
             format!("{prefix} 1")
         );
         assert_eq!(
-            crate::object_names::next(&objects, prefix),
+            crate::object_names::next(&objects, prefix, ferritecad_ui::Language::English),
             format!("{prefix} 2")
         );
     }
@@ -52,7 +52,10 @@ fn new_body_is_one_add_body_with_two_new_identities_and_free_names() {
     let f = Drawing::new(rectangle(), false);
     for kind in [Kind::Extrude, Kind::Revolve] {
         let changes = Draft::new(kind, f.sketch, None)
-            .changes(&f.doc.objects().expect("fixture operation"))
+            .changes(
+                &f.doc.objects().expect("fixture operation"),
+                ferritecad_ui::Language::English,
+            )
             .expect("fixture operation");
         let [
             EditChange::AddBody {
@@ -94,7 +97,9 @@ fn add_cut_intersect_each_send_one_feature_to_the_selected_body() {
         ] {
             let mut draft = Draft::new(kind, sketch, Some(body));
             draft.operation = operation;
-            let changes = draft.changes(&[]).expect("fixture operation");
+            let changes = draft
+                .changes(&[], ferritecad_ui::Language::English)
+                .expect("fixture operation");
             let [
                 EditChange::AddFeature {
                     body: selected,
@@ -161,7 +166,11 @@ fn extrusion_ends_and_reverse_are_saved_exactly_and_unused_distance_is_not_parse
         for reversed in [false, true] {
             draft.reversed = reversed;
             assert_eq!(
-                feature(&draft.changes(&[]).expect("fixture operation")[0]),
+                feature(
+                    &draft
+                        .changes(&[], ferritecad_ui::Language::English)
+                        .expect("fixture operation")[0]
+                ),
                 &FeatureAddition::Extrude {
                     profile: draft.sketch,
                     regions: vec![],
@@ -187,7 +196,11 @@ fn revolve_axes_full_turn_and_partial_radians_are_exact() {
             draft.full_turn = full;
             draft.angle = if full { "unused" } else { "90" }.into();
             assert_eq!(
-                feature(&draft.changes(&[]).expect("fixture operation")[0]),
+                feature(
+                    &draft
+                        .changes(&[], ferritecad_ui::Language::English)
+                        .expect("fixture operation")[0]
+                ),
                 &FeatureAddition::Revolve {
                     profile: draft.sketch,
                     regions: vec![],
@@ -244,13 +257,18 @@ fn partial_angle_uses_saved_angle_bounds_and_complete_errors() {
     ] {
         draft.angle = text.into();
         assert_eq!(
-            draft.changes(&[]).expect_err("invalid input").to_string(),
+            draft
+                .changes(&[], ferritecad_ui::Language::English)
+                .expect_err("invalid input")
+                .to_string(),
             error
         );
     }
     for good in ["0.01", "359.99", " 90 "] {
         draft.angle = good.into();
-        draft.changes(&[]).expect("same inclusive bounds");
+        draft
+            .changes(&[], ferritecad_ui::Language::English)
+            .expect("same inclusive bounds");
     }
 }
 
@@ -274,7 +292,10 @@ fn line_axes_include_construction_in_document_order_with_exact_accepted_coordina
         request::axes_in(
             &scene.sketch_presentations[0],
             ferritecad_types::Unit::Millimeter
-        ),
+        )
+        .into_iter()
+        .map(|a| (a.axis(), a.display(ferritecad_ui::Language::English)))
+        .collect::<Vec<_>>(),
         vec![
             (RevolveAxis::SketchX, "Sketch X".into()),
             (RevolveAxis::SketchY, "Sketch Y".into()),
@@ -295,18 +316,27 @@ fn invalid_distance_and_absent_body_refuse_without_creating_a_request() {
     let mut draft = Draft::new(Kind::Extrude, ObjectId::new(), None);
     draft.distance = "twelve".into();
     assert_eq!(
-        draft.changes(&[]).expect_err("number").to_string(),
+        draft
+            .changes(&[], ferritecad_ui::Language::English)
+            .expect_err("number")
+            .to_string(),
         "invalid input: expression at byte 1: unknown parameter 'twelve'"
     );
     draft.distance = "NaN".into();
     assert_eq!(
-        draft.changes(&[]).expect_err("finite").to_string(),
+        draft
+            .changes(&[], ferritecad_ui::Language::English)
+            .expect_err("finite")
+            .to_string(),
         "invalid input: model values must be finite, found NaN"
     );
     draft.distance = "10".into();
     draft.operation = SolidOperation::Cut;
     assert_eq!(
-        draft.changes(&[]).expect_err("body").to_string(),
+        draft
+            .changes(&[], ferritecad_ui::Language::English)
+            .expect_err("body")
+            .to_string(),
         "invalid input: The document has no body to change."
     );
 }
@@ -333,7 +363,7 @@ fn unnamed_sketch_refusal_uses_the_same_object_label_and_preserves_every_reason_
         .find(|o| o.id == f.sketch)
         .expect("sketch");
     assert_eq!(
-        available(&source, object),
+        available(&source, object, ferritecad_ui::Language::English),
         Err("Sketch 1 gives no profile: invalid input: the complete profile reason".into())
     );
 }
@@ -347,7 +377,9 @@ fn picked_region_uses_one_outer_curve_for_extrude_and_revolve() {
         let mut draft = Draft::new(kind, ObjectId::new(), Some(ObjectId::new()));
         draft.operation = SolidOperation::Add;
         draft.region = Some(curve);
-        let changes = draft.changes(&[]).expect("one region");
+        let changes = draft
+            .changes(&[], ferritecad_ui::Language::English)
+            .expect("one region");
         let [EditChange::AddFeature { feature, .. }] = changes.as_slice() else {
             panic!("one feature")
         };

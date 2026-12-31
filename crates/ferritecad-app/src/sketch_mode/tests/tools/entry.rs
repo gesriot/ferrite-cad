@@ -542,8 +542,8 @@ fn fewer_clicks_repeat_rechecks_the_current_row_and_escape_beats_a_queued_pick()
     ui.settle(&mut w);
     ui.key(&mut w, egui::Key::Space);
     let target = w.creates.sketch.target.as_mut().expect("ask for input");
-    target.drawing(Some(first));
-    target.drawing(Some(second));
+    target.drawing(Some(first), ferritecad_ui::Language::English);
+    target.drawing(Some(second), ferritecad_ui::Language::English);
     ui.key(&mut w, egui::Key::Escape);
     assert!(!w.creates.sketch.active());
     assert!(w.creates.sketch.take_model_request().is_none());

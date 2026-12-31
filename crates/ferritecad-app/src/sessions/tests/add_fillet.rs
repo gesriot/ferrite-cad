@@ -51,7 +51,7 @@ fn refuse<'a>(s: &'a mut Sessions, r: &EditRequest) -> Outcome<&'a str> {
     let before = state(s);
     assert_eq!(add(s, r), Edited::Failed, "{}", s.status);
     assert_eq!(state(s), before);
-    s.outcome()
+    s.outcome(ferritecad_ui::Language::English)
 }
 /// The same named edge and amount through `edit` on the current snapshot.
 fn peer_add(source: &Path, body: ObjectId, value: &EdgeFillet, out: &Path) {
@@ -584,7 +584,7 @@ fn gate(name: &str) {
         assert_eq!(std::fs::read(&source).expect("source"), saved_bytes);
     }
     let mut form = form;
-    visible_outcome(&mut form, s.outcome());
+    visible_outcome(&mut form, s.outcome(ferritecad_ui::Language::English));
 
     // An Add after Undo is accepted: Redo goes; Save As keeps the old file.
     assert!(matches!(add(&mut s, &fresh), Edited::Show(_)));
@@ -661,7 +661,7 @@ fn native_add_on_unsaved_constraints_is_measured_on_solved_lines() {
     assert_eq!(error.kind(), ferritecad_types::ErrorKind::Kernel);
     assert!(error.to_string().contains("kernel"), "{error}");
     assert_eq!(s.finish_apply(g, Err(error)), Edited::Failed);
-    visible_outcome(&mut form, s.outcome());
+    visible_outcome(&mut form, s.outcome(ferritecad_ui::Language::English));
     assert_eq!(add_draft_state(&form), draft);
     assert_eq!(state(&s), before);
     // Accepted on the solved plate, same as the CLI on the same snapshot.

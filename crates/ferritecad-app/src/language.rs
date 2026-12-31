@@ -4,14 +4,146 @@
 pub(crate) mod phrases;
 pub(crate) mod ru;
 #[cfg(test)]
-mod window_tests;
+mod source_tests;
+#[cfg(test)]
+pub(crate) mod window_tests;
 
 use crate::last_tabs::{Folder, LastTabsError};
 pub(crate) use ferritecad_ui::{Language, LanguagePreference, Text};
+use std::borrow::Cow;
+use std::fmt;
+use std::ops::Deref;
 use std::sync::OnceLock;
 
 /// Menu button label kept bilingual so a user can always find the language menu.
 pub(crate) const MENU_LABEL: &str = "Language / Язык";
+
+/// Status or feedback text that carries both English and Russian when stored across
+/// frames, so switching the interface language updates it immediately without matching
+/// English strings at runtime.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) enum Localized {
+    #[default]
+    Empty,
+    Static(Text),
+    Pair {
+        en: String,
+        ru: String,
+    },
+    Raw(String),
+}
+
+impl Localized {
+    pub(crate) fn pair(en: impl Into<String>, ru: impl Into<String>) -> Self {
+        Self::Pair {
+            en: en.into(),
+            ru: ru.into(),
+        }
+    }
+
+    pub(crate) fn from_phrase(make: impl Fn(Language) -> String) -> Self {
+        Self::Pair {
+            en: make(Language::English),
+            ru: make(Language::Russian),
+        }
+    }
+
+    pub(crate) fn as_str(&self, lang: Language) -> &str {
+        match self {
+            Self::Empty => "",
+            Self::Static(text) => text.get(lang),
+            Self::Pair { en, ru } => match lang {
+                Language::English => en,
+                Language::Russian => ru,
+            },
+            Self::Raw(text) => text,
+        }
+    }
+
+    pub(crate) fn clear(&mut self) {
+        *self = Self::Empty;
+    }
+}
+
+impl Deref for Localized {
+    type Target = str;
+
+    fn deref(&self) -> &str {
+        self.as_str(Language::English)
+    }
+}
+
+impl fmt::Display for Localized {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str(Language::English))
+    }
+}
+
+impl From<Text> for Localized {
+    fn from(text: Text) -> Self {
+        Self::Static(text)
+    }
+}
+
+impl From<String> for Localized {
+    fn from(text: String) -> Self {
+        if text.is_empty() {
+            Self::Empty
+        } else {
+            Self::Raw(text)
+        }
+    }
+}
+
+impl From<&str> for Localized {
+    fn from(text: &str) -> Self {
+        if text.is_empty() {
+            Self::Empty
+        } else {
+            Self::Raw(text.to_owned())
+        }
+    }
+}
+
+impl From<Cow<'_, str>> for Localized {
+    fn from(text: Cow<'_, str>) -> Self {
+        if text.is_empty() {
+            Self::Empty
+        } else {
+            Self::Raw(text.into_owned())
+        }
+    }
+}
+
+impl PartialEq<str> for Localized {
+    fn eq(&self, other: &str) -> bool {
+        self.as_str(Language::English) == other
+    }
+}
+
+impl PartialEq<&str> for Localized {
+    fn eq(&self, other: &&str) -> bool {
+        self.as_str(Language::English) == *other
+    }
+}
+
+impl PartialEq<String> for Localized {
+    fn eq(&self, other: &String) -> bool {
+        self.as_str(Language::English) == other.as_str()
+    }
+}
+
+impl PartialEq<Localized> for String {
+    fn eq(&self, other: &Localized) -> bool {
+        self.as_str() == other.as_str(Language::English)
+    }
+}
+
+impl PartialEq<Localized> for &str {
+    fn eq(&self, other: &Localized) -> bool {
+        *self == other.as_str(Language::English)
+    }
+}
 
 macro_rules! tr {
     ($lang:expr, $en:literal) => {{

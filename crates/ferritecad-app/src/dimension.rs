@@ -51,19 +51,26 @@ pub(super) fn target(
 }
 
 pub(super) fn details(ui: &mut egui::Ui, nav: &mut ferritecad_ui::ModelNavigation) {
+    let lang = ferritecad_ui::Language::from_ui(ui);
     if let Some(status) = &nav.measurement_status {
         ui.label(status.as_ref());
     }
     let Some(m) = &nav.dimension else { return };
     let mut clear = false;
     ui.horizontal(|ui| {
-        ui.strong("Measure between");
-        clear = ui.small_button("Clear").clicked();
+        ui.strong(crate::language::tr!(lang, "Measure between"));
+        clear = ui
+            .small_button(crate::language::tr!(lang, "Clear"))
+            .clicked();
     });
     let mut row = |label: &str, text: &str| {
         ui.horizontal_wrapped(|ui| {
             ui.label(label);
-            if ui.button(text).on_hover_text("Copy value").clicked() {
+            if ui
+                .button(text)
+                .on_hover_text(crate::language::tr!(lang, "Copy value"))
+                .clicked()
+            {
                 ui.ctx().copy_text(
                     text.split_whitespace()
                         .next()
@@ -77,7 +84,7 @@ pub(super) fn details(ui: &mut egui::Ui, nav: &mut ferritecad_ui::ModelNavigatio
     if let Some((label, ref value)) = m.primary {
         row(label, value);
     }
-    row("Minimum", &m.minimum);
+    row(crate::language::tr!(lang, "Minimum"), &m.minimum);
     ui.label(&m.delta);
     ui.separator();
     if clear {
@@ -166,9 +173,16 @@ pub(super) fn paint(ctx: &egui::Context, camera: &Camera, region: PixelRect, m: 
         painter.add(egui::Shape::line(arc, Stroke::new(2., accent)));
         label = middle + ray(0.5) * 64.;
     }
+    let lang = ferritecad_ui::Language::of(ctx);
+    let min_word = match lang {
+        ferritecad_ui::Language::English => "min",
+        ferritecad_ui::Language::Russian => "мин.",
+    };
     let text = match &m.primary {
         Some((_, value)) if m.angle.is_some() => value.clone(),
-        Some((name, value)) if value != &m.minimum => format!("{name} {value} · min {}", m.minimum),
+        Some((name, value)) if value != &m.minimum => {
+            format!("{name} {value} · {min_word} {}", m.minimum)
+        }
         _ => m.minimum.clone(),
     };
     let galley = painter.layout_no_wrap(text, egui::FontId::proportional(14.), Color32::WHITE);

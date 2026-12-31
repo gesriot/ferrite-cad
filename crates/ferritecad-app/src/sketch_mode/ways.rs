@@ -31,9 +31,11 @@ pub(super) fn second_axis(a: P, b: P, p: P) -> f64 {
 
 impl Draft {
     pub(super) fn method_preview(&self, picks: &[P], p: P) -> Result<G, &'static str> {
+        use crate::language::tr;
+        let lang = self.lang;
         let a = picks[0];
         if distance(a, p) <= 1e-8 {
-            return Err("Choose distinct points.");
+            return Err(tr!(lang, "Choose distinct points."));
         }
         Ok(match (self.tool, picks) {
             (Tool::MidLine, _) => G::Line {
@@ -51,7 +53,7 @@ impl Draft {
                 radius: distance(a, p) / 2.,
             },
             (Tool::ThreeCircle, [_, b]) => {
-                let center = circumcenter(a, *b, p)?;
+                let center = circumcenter(a, *b, p, lang)?;
                 G::Circle {
                     center,
                     radius: distance(a, center),
@@ -60,7 +62,7 @@ impl Draft {
             (Tool::Ellipse, [_, b]) => {
                 let semi_b = second_axis(a, *b, p);
                 if semi_b <= 1e-8 {
-                    return Err("Choose a point away from the first axis.");
+                    return Err(tr!(lang, "Choose a point away from the first axis."));
                 }
                 G::Ellipse {
                     center: a,
@@ -81,7 +83,8 @@ impl Draft {
         };
         if points.len() == 1 && matches!(self.tool, Tool::ThreeCircle | Tool::Ellipse) {
             if distance(points[0], point) < 1e-8 {
-                self.message = "Choose a different second point.".into();
+                self.message =
+                    crate::language::tr!(self.lang, "Choose a different second point.").into();
                 return;
             }
             points.push(point);
@@ -105,7 +108,8 @@ impl Draft {
         let at = |s| Ref::new(id, s);
         if self.tool == Tool::MidLine {
             if !solve {
-                self.message = "Midpoint lines need a sketch solver.".into();
+                self.message =
+                    crate::language::tr!(self.lang, "Midpoint lines need a sketch solver.").into();
                 return;
             }
             let Some(Pending::Picks(points)) = &self.pending else {
@@ -178,8 +182,10 @@ impl Draft {
     }
 
     pub(super) fn contact(&mut self, pick: Option<Id>, p: P) {
+        use crate::language::tr;
+        let lang = self.lang;
         if !ferritecad_eval::solver_available() {
-            self.message = "Tangent circles need a sketch solver.".into();
+            self.message = tr!(lang, "Tangent circles need a sketch solver.").into();
             return;
         }
         let mut items = match &self.pending {
@@ -195,11 +201,11 @@ impl Draft {
                     .iter()
                     .any(|c| c.id == *id && matches!(c.geometry, G::Line { .. } | G::Circle { .. }))
             }) else {
-                self.message = "Pick a line or circle near the contact.".into();
+                self.message = tr!(lang, "Pick a line or circle near the contact.").into();
                 return;
             };
             if items.iter().any(|(i, _)| *i == id) {
-                self.message = "Pick a different line or circle.".into();
+                self.message = tr!(lang, "Pick a different line or circle.").into();
                 return;
             }
             items.push((id, p));
@@ -210,7 +216,11 @@ impl Draft {
             return;
         }
         let Some(g) = self.contact_preview(pick, p) else {
-            self.message = "No tangent circle fits these picks. Try another contact.".into();
+            self.message = tr!(
+                lang,
+                "No tangent circle fits these picks. Try another contact."
+            )
+            .into();
             return;
         };
         let mut next = self.state.clone();
@@ -235,7 +245,7 @@ impl Draft {
             .rev()
             .find(|c| matches!(c.geometry, G::Line { .. }) && !c.construction)
         else {
-            self.message = "Draw a line first.".into();
+            self.message = crate::language::tr!(self.lang, "Draw a line first.").into();
             return;
         };
         let G::Line { start, end } = c.geometry else {
@@ -258,7 +268,8 @@ impl Draft {
             return;
         }
         if !ferritecad_eval::solver_available() {
-            self.message = "Tangent arcs need a sketch solver.".into();
+            self.message =
+                crate::language::tr!(self.lang, "Tangent arcs need a sketch solver.").into();
             return;
         }
         if self.tool == Tool::Line
@@ -316,7 +327,8 @@ impl Draft {
 
     pub(super) fn tangent_click(&mut self, p: P) {
         if !ferritecad_eval::solver_available() {
-            self.message = "Tangent arcs need a sketch solver.".into();
+            self.message =
+                crate::language::tr!(self.lang, "Tangent arcs need a sketch solver.").into();
             return;
         }
         let Some(Pending::Line {
@@ -329,7 +341,9 @@ impl Draft {
             return;
         };
         let Some(g) = self.tangent_preview(p) else {
-            self.message = "Pick an arc end away from the tangent line.".into();
+            self.message =
+                crate::language::tr!(self.lang, "Pick an arc end away from the tangent line.")
+                    .into();
             return;
         };
         let mut next = self.state.clone();

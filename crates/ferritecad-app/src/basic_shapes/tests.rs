@@ -37,7 +37,11 @@ fn submit(w: &mut Window, ui: &mut Ui) {
     ui.press(w, "Apply", true);
     let request = w.creates.sketch.take_model_request().expect("edit");
     assert_eq!(request.changes, preview.changes);
-    assert!(apply(w, request), "{}", w.sessions.outcome().text);
+    assert!(
+        apply(w, request),
+        "{}",
+        w.sessions.outcome(ferritecad_ui::Language::English).text
+    );
 }
 
 /// A window with the shapes in the row. A narrower one keeps them in a menu.
@@ -376,7 +380,10 @@ fn the_new_box_is_selected_for_a_four_edge_fillet() -> Result<()> {
         let (lo, hi) = snapshot.bounds_of_edge(id).expect("bounds");
         if (lo[2] - 20.).abs() < 1e-5 && (hi[2] - 20.).abs() < 1e-5 {
             let edge = Kind::Edge
-                .unique(picture.edges.of(id, snapshot))
+                .unique(
+                    picture.edges.of(id, snapshot),
+                    ferritecad_ui::Language::English,
+                )
                 .expect("one name");
             w.creates
                 .sketch
@@ -392,7 +399,11 @@ fn the_new_box_is_selected_for_a_four_edge_fillet() -> Result<()> {
     ui.type_beside(&mut w, "Radius (mm):", "2");
     ui.press(&mut w, "Apply", true);
     let request = w.creates.sketch.fillets.take_add_request().expect("fillet");
-    assert!(apply(&mut w, request), "{}", w.sessions.outcome().text);
+    assert!(
+        apply(&mut w, request),
+        "{}",
+        w.sessions.outcome(ferritecad_ui::Language::English).text
+    );
     let source = w.scene.edit_source.as_ref().expect("accepted");
     assert!(source.objects.iter().any(|o|matches!(&o.payload,ObjectPayload::Fillet(f) if f.edges.len()==4 && f.radius_mm.value()==2.)));
     Ok(())

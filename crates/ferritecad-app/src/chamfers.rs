@@ -34,7 +34,11 @@ struct Draft {
 }
 
 impl Draft {
-    fn chamfer(&self, typed: &Typed) -> Result<Vec<ferritecad_document::EditChange>> {
+    fn chamfer(
+        &self,
+        typed: &Typed,
+        lang: ferritecad_ui::Language,
+    ) -> Result<Vec<ferritecad_document::EditChange>> {
         let distance_mm = self
             .inputs
             .value(&typed.distance, self.inputs.length(), None)?;
@@ -42,11 +46,12 @@ impl Draft {
             edges: typed.edges.iter().map(|edge| edge.reference).collect(),
             distance_mm,
         };
+        let name = crate::language::phrases::object_prefix(lang, "Chamfer");
         self.choice
             .target
             .as_ref()
             .expect("form has target")
-            .addition_for(self.new_feature, feature, "Chamfer")
+            .addition_for(self.new_feature, feature, name)
     }
 }
 
@@ -124,7 +129,7 @@ impl Editor {
             )
         };
         Some(Field {
-            label: "Distance",
+            label: crate::language::text!("Distance"),
             anchor,
             text,
             unit,
@@ -272,19 +277,26 @@ impl Editor {
         let Some(draft) = &mut self.distance else {
             return;
         };
-        let panel = Panel::fields(ui, "Edit Chamfer distance", running, |ui| {
+        use crate::language::tr;
+        let lang = ferritecad_ui::Language::from_ui(ui);
+        let panel = Panel::fields(ui, tr!(lang, "Edit Chamfer distance"), running, |ui| {
             ui.label(&draft.label);
             ui.small(format!(
-                "Saved value {}",
+                "{} {}",
+                tr!(lang, "Saved value"),
                 draft.inputs.units.length(draft.choice.expression.value())
             ));
             ui.horizontal(|ui| {
-                ui.label(format!("New distance ({}):", draft.inputs.length()));
+                ui.label(format!(
+                    "{} ({}):",
+                    tr!(lang, "New distance"),
+                    draft.inputs.length()
+                ));
                 if ui
                     .add(ferritecad_ui::number(
                         egui::TextEdit::singleline(&mut draft.typed)
                             .id_salt("chamfer-new-distance")
-                            .desired_width(110.),
+                            .desired_width(86.),
                     ))
                     .changed()
                 {
@@ -310,7 +322,10 @@ impl Editor {
                         );
                     }
                 } else if !differs {
-                    ui.small("This is the stored distance: there is nothing to apply.");
+                    ui.small(tr!(
+                        lang,
+                        "This is the stored distance: there is nothing to apply."
+                    ));
                 }
                 message(
                     ui,
@@ -350,9 +365,14 @@ impl Editor {
         let Some(_) = &draft.choice.target else {
             return;
         };
+        use crate::language::tr;
+        let lang = ferritecad_ui::Language::from_ui(ui);
         draft.picker.begin_frame();
-        let panel = Panel::fields(ui, "Chamfer selected edges", running, |ui| {
-            ui.label(format!("Body {}", draft.body_label));
+        let panel = Panel::fields(ui, tr!(lang, "Chamfer selected edges"), running, |ui| {
+            ui.label(crate::language::phrases::body_target(
+                lang,
+                &draft.body_label,
+            ));
             if crate::edge_selection::draw(
                 ui,
                 crate::edge_selection::Kind::Edge,
@@ -364,12 +384,16 @@ impl Editor {
                 self.dismissed = true;
             }
             ui.horizontal(|ui| {
-                ui.label(format!("Distance ({}):", draft.inputs.length()));
+                ui.label(format!(
+                    "{} ({}):",
+                    tr!(lang, "Distance"),
+                    draft.inputs.length()
+                ));
                 if ui
                     .add(ferritecad_ui::number(
                         egui::TextEdit::singleline(&mut draft.typed.distance)
                             .id_salt("chamfer-distance")
-                            .desired_width(110.),
+                            .desired_width(86.),
                     ))
                     .changed()
                 {
@@ -378,7 +402,7 @@ impl Editor {
                 }
             });
         });
-        let valid = draft.chamfer(&draft.typed);
+        let valid = draft.chamfer(&draft.typed, lang);
         let action = panel.finish(
             ui,
             preview,

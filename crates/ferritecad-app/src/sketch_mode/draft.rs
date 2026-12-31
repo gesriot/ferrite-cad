@@ -25,10 +25,7 @@ impl BasePlane {
             Self::Yz => "YZ",
         }
     }
-    pub(crate) fn action(self) -> &'static str {
-        self.action_in(ferritecad_ui::Language::English)
-    }
-    pub(crate) fn action_in(self, lang: ferritecad_ui::Language) -> &'static str {
+    pub(crate) fn action(self, lang: ferritecad_ui::Language) -> &'static str {
         match self {
             Self::Xy => crate::language::tr!(lang, "Sketch on XY"),
             Self::Xz => crate::language::tr!(lang, "Sketch on XZ"),
@@ -203,8 +200,8 @@ impl Tool {
         }
     }
 
-    pub fn label(self) -> &'static str {
-        self.text().en
+    pub fn label(self, lang: ferritecad_ui::Language) -> &'static str {
+        self.text().get(lang)
     }
 }
 
@@ -275,6 +272,7 @@ pub(super) struct State {
 
 #[derive(Debug)]
 pub(super) struct Draft {
+    pub(super) lang: ferritecad_ui::Language,
     pub(super) background: super::background::Background,
     pub(super) exact_drag: bool,
     pub(super) worker_cancel: Option<ferritecad_kernel::CancelToken>,
@@ -316,6 +314,7 @@ impl Draft {
             .and_then(|id| planes.iter().position(|p| p.id == id))
             .unwrap_or(0);
         Self {
+            lang: ferritecad_ui::Language::English,
             background: Default::default(),
             exact_drag: false,
             worker_cancel: None,
@@ -610,7 +609,8 @@ impl Draft {
                 next.selected.as_slice(),
                 [Selection::Curve(_), Selection::Curve(_)]
             )
-            && let Ok(parallel) = Button::Parallel.rule(&next.curves, &next.selected, true)
+            && let Ok(parallel) =
+                Button::Parallel.rule(&next.curves, &next.selected, true, self.lang)
         {
             let pair = SketchConstraint {
                 id: StableEntityId::new(),
@@ -683,7 +683,8 @@ impl Draft {
             self.clear_message();
             return;
         }
-        if let Err(e) = super::rules::set_in(&mut c.rule, value, diameter, &self.inputs) {
+        if let Err(e) = super::rules::set_in(&mut c.rule, value, diameter, &self.inputs, self.lang)
+        {
             self.message = e.to_string();
             return;
         }
@@ -855,6 +856,7 @@ impl Draft {
                 sketch,
                 self.original.as_ref(),
                 &drawing,
+                self.lang,
                 solve,
             )?;
             (drawing, geometry)

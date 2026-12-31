@@ -165,16 +165,18 @@ impl Picker {
                 _ => self.search = None,
             }
         }
+        use crate::language::{phrases, tr};
+        let lang = ferritecad_ui::Language::from_ui(ui);
         let name = match (&self.data, self.path, &self.saved) {
-            (Some(d), None, _) => format!("{} (built-in)", d.face.name),
+            (Some(d), None, _) => phrases::font_built_in(lang, &d.face.name),
             (Some(d), _, _) => d.face.name.clone(),
             (_, Some(path), _) => path
                 .file_name()
                 .unwrap_or_default()
                 .to_string_lossy()
                 .into_owned(),
-            (_, _, Some(saved)) => format!("{} (saved outlines)", saved.name),
-            _ => "Choose a font".to_owned(),
+            (_, _, Some(saved)) => phrases::font_saved_outlines(lang, &saved.name),
+            _ => tr!(lang, "Choose a font").to_owned(),
         };
         egui::ComboBox::from_id_salt("text face")
             .width(ui.available_width())
@@ -184,7 +186,7 @@ impl Picker {
                 if ui
                     .selectable_label(
                         self.path.is_none() && self.data.is_some(),
-                        "Ubuntu Light (built-in)",
+                        phrases::font_built_in(lang, "Ubuntu Light"),
                     )
                     .clicked()
                 {
@@ -215,16 +217,19 @@ impl Picker {
                 .is_some_and(|s| s.eq_ignore_ascii_case("ttc") || s.eq_ignore_ascii_case("otc"))
         {
             ui.horizontal(|ui| {
-                ui.label("Face index");
+                ui.label(tr!(lang, "Face index"));
                 if ui.add(egui::DragValue::new(&mut self.index)).changed() {
                     self.select(Some(path), self.index);
                 }
             });
         }
         if self.search.is_some() {
-            ui.label("Looking for the original font…");
+            ui.label(tr!(lang, "Looking for the original font…"));
         } else if self.data.is_none() && self.error.is_none() {
-            ui.label("Font unavailable. Select a replacement to change the wording.");
+            ui.label(tr!(
+                lang,
+                "Font unavailable. Select a replacement to change the wording."
+            ));
         } else if !self.sample.is_empty() {
             let (r, _) =
                 ui.allocate_exact_size(egui::vec2(ui.available_width(), 30.), egui::Sense::hover());

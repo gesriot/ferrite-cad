@@ -72,25 +72,30 @@ impl Inference {
         self.at = None;
         self.cue = Cue::default();
     }
-    pub fn label(&self, units: ferritecad_document::SketchUnits) -> String {
+    pub fn label(
+        &self,
+        units: ferritecad_document::SketchUnits,
+        lang: ferritecad_ui::Language,
+    ) -> String {
+        use crate::language::tr;
         let c = self.cue;
         let mut words: Vec<String> = vec![];
         if c.continuing || matches!(c.hit, Some(Hit::Joint(_))) {
-            words.push("Coincident".into());
+            words.push(tr!(lang, "Coincident").into());
         }
         match c.hit {
-            Some(Hit::Middle(_)) => words.push("Midpoint".into()),
-            Some(Hit::On(_)) => words.push("Point on curve".into()),
+            Some(Hit::Middle(_)) => words.push(tr!(lang, "Midpoint").into()),
+            Some(Hit::On(_)) => words.push(tr!(lang, "Point on curve").into()),
             _ => {}
         }
         if let Some(dir) = c.direction {
             words.push(
                 match dir {
-                    Direction::Horizontal => "Horizontal",
-                    Direction::Vertical => "Vertical",
-                    Direction::Parallel(_) => "Parallel",
-                    Direction::Perpendicular(_) => "Perpendicular",
-                    Direction::Tangent(_) => "Tangent",
+                    Direction::Horizontal => tr!(lang, "Horizontal"),
+                    Direction::Vertical => tr!(lang, "Vertical"),
+                    Direction::Parallel(_) => tr!(lang, "Parallel"),
+                    Direction::Perpendicular(_) => tr!(lang, "Perpendicular"),
+                    Direction::Tangent(_) => tr!(lang, "Tangent"),
                 }
                 .into(),
             );

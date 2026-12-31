@@ -95,6 +95,8 @@ impl Settings {
         }
     }
     fn draw(&mut self, ui: &mut egui::Ui, no_faces: bool) -> bool {
+        use crate::language::tr;
+        let lang = ferritecad_ui::Language::from_ui(ui);
         let direction = match self {
             Self::Shell { direction, .. } => direction,
             Self::Lip(l) => return l.draw(ui),
@@ -102,9 +104,14 @@ impl Settings {
             Self::Joint(l) => return l.draw(ui),
             Self::Grid(l) => return l.draw(ui),
             Self::Catch(name) | Self::Groove(name) | Self::Sockets(name) => {
-                ui.label(format!(
-                    "Edit {name} to change the dimensions and clearance."
-                ));
+                ui.label(match lang {
+                    ferritecad_ui::Language::English => {
+                        format!("Edit {name} to change the dimensions and clearance.")
+                    }
+                    ferritecad_ui::Language::Russian => {
+                        format!("Измените размеры и зазор в «{name}».")
+                    }
+                });
                 return false;
             }
             Self::Thread(t) => return t.draw(ui),
@@ -112,12 +119,12 @@ impl Settings {
             Self::Delete | Self::Move => return false,
         };
         if no_faces {
-            ui.label("No openings. The cavity will be closed.");
+            ui.label(tr!(lang, "No openings. The cavity will be closed."));
         }
         let previous = *direction;
         ui.horizontal(|ui| {
-            ui.radio_value(direction, ShellDirection::Inward, "Inward");
-            ui.radio_value(direction, ShellDirection::Outward, "Outward");
+            ui.radio_value(direction, ShellDirection::Inward, tr!(lang, "Inward"));
+            ui.radio_value(direction, ShellDirection::Outward, tr!(lang, "Outward"));
         });
         previous != *direction
     }
@@ -174,12 +181,13 @@ impl Form {
         self.faces.iter().map(|face| face.reference).collect()
     }
 
-    fn changes(&self) -> Result<Vec<EditChange>> {
+    fn changes(&self, lang: ferritecad_ui::Language) -> Result<Vec<EditChange>> {
+        use crate::language::{phrases::object_prefix, tr};
         if self.settings.direct() && self.faces.is_empty() {
-            return Err(CadError::input("Choose at least one face."));
+            return Err(CadError::input(tr!(lang, "Choose at least one face.")));
         }
         if matches!(self.settings, Settings::Thread(_)) && self.faces.len() != 1 {
-            return Err(CadError::input("Select one cylindrical wall."));
+            return Err(CadError::input(tr!(lang, "Select one cylindrical wall.")));
         }
         if matches!(
             self.settings,
@@ -192,17 +200,19 @@ impl Form {
                 | Settings::Grid(_)
         ) && self.faces.len() != 1
         {
-            return Err(CadError::input("Choose one flat face."));
+            return Err(CadError::input(tr!(lang, "Choose one flat face.")));
         }
         let value = || self.inputs.value(&self.dimension, self.unit(), None);
         match &self.target {
             Target::Add(target) => match &self.settings {
-                Settings::Lip(l) => l.pair(target, self.new_feature, self.faces()),
-                Settings::Snap(l) => l.pair(target, self.new_feature, self.faces()),
-                Settings::Joint(l) => l.pair(target, self.new_feature, self.faces()),
-                Settings::Grid(g) => {
-                    target.addition_for(self.new_feature, g.feature(self.faces())?, "Grid")
-                }
+                Settings::Lip(l) => l.pair(target, self.new_feature, self.faces(), lang),
+                Settings::Snap(l) => l.pair(target, self.new_feature, self.faces(), lang),
+                Settings::Joint(l) => l.pair(target, self.new_feature, self.faces(), lang),
+                Settings::Grid(g) => target.addition_for(
+                    self.new_feature,
+                    g.feature(self.faces())?,
+                    object_prefix(lang, "Grid"),
+                ),
                 Settings::Catch(_) | Settings::Groove(_) | Settings::Sockets(_) => {
                     unreachable!("added with the driving feature")
                 }
@@ -212,14 +222,14 @@ impl Form {
                         faces: self.faces(),
                         spec: t.spec()?,
                     },
-                    "Thread",
+                    object_prefix(lang, "Thread"),
                 ),
                 Settings::Delete => target.addition_for(
                     self.new_feature,
                     FeatureAddition::DeleteFaces {
                         faces: self.faces(),
                     },
-                    "Delete faces",
+                    object_prefix(lang, "Delete faces"),
                 ),
                 Settings::Move => target.addition_for(
                     self.new_feature,
@@ -227,17 +237,17 @@ impl Form {
                         faces: self.faces(),
                         distance_mm: value()?,
                     },
-                    "Move faces",
+                    object_prefix(lang, "Move faces"),
                 ),
                 Settings::Draft(pull) => target.addition_for(
                     self.new_feature,
                     FeatureAddition::Draft {
                         faces: self.faces(),
-                        plane: pull.plane()?,
+                        plane: pull.plane(lang)?,
                         reversed: pull.reversed,
                         angle: value()?,
                     },
-                    "Draft",
+                    object_prefix(lang, "Draft"),
                 ),
                 Settings::Shell { direction, .. } => target.addition_for(
                     self.new_feature,
@@ -246,7 +256,7 @@ impl Form {
                         faces: self.faces(),
                         thickness_mm: value()?,
                     },
-                    "Shell",
+                    object_prefix(lang, "Shell"),
                 ),
             },
             Target::Edit {
@@ -270,7 +280,7 @@ impl Form {
                     });
                 }
                 if let Settings::Draft(pull) = &self.settings {
-                    pull.append_changes(*object, &mut changes)?;
+                    pull.append_changes(*object, &mut changes, lang)?;
                 }
                 if let Settings::Lip(l) = &self.settings {
                     l.edit(*object, &mut changes)?;
@@ -382,7 +392,7 @@ impl Editor {
         let (label, anchor) = match &mut f.settings {
             Settings::Lip(l) => {
                 return Some(Field::length(
-                    "Height",
+                    crate::language::text!("Height"),
                     &mut l.height,
                     Anchor::Face(face?, 1.),
                     &mut f.refusal,
@@ -396,7 +406,7 @@ impl Editor {
                     return None;
                 }
                 return Some(Field::length(
-                    "Length",
+                    crate::language::text!("Length"),
                     &mut l.length,
                     Anchor::Face(face?, 1.),
                     &mut f.refusal,
@@ -404,7 +414,7 @@ impl Editor {
             }
             Settings::Joint(l) => {
                 return Some(Field::length(
-                    "Clearance",
+                    crate::language::text!("Clearance"),
                     &mut l.clearance,
                     Anchor::Face(face?, 1.),
                     &mut f.refusal,
@@ -412,13 +422,13 @@ impl Editor {
             }
             Settings::Grid(l) if !l.through => {
                 return Some(Field::length(
-                    "Depth",
+                    crate::language::text!("Depth"),
                     &mut l.depth,
                     Anchor::Face(face?, -1.),
                     &mut f.refusal,
                 ));
             }
-            Settings::Move => ("Offset", Anchor::Offset(face?)),
+            Settings::Move => (crate::language::text!("Offset"), Anchor::Offset(face?)),
             Settings::Shell { direction, .. } => {
                 let sign = if *direction == ShellDirection::Inward {
                     -1.
@@ -426,7 +436,7 @@ impl Editor {
                     1.
                 };
                 (
-                    "Wall",
+                    crate::language::text!("Wall"),
                     if f.faces.is_empty() {
                         Anchor::Body(f.picker.body(), sign)
                     } else {
@@ -666,33 +676,47 @@ impl Editor {
         let Some(form) = &mut self.form else {
             return;
         };
+        use crate::language::tr;
+        let lang = ferritecad_ui::Language::from_ui(ui);
         if form.dismissed.as_deref() != Some(outcome.text) {
             form.dismissed = None;
         }
         form.picker.begin_frame();
         let adding = matches!(form.target, Target::Add(_));
-        let (title, field) = match (&form.settings, adding) {
-            (Settings::Shell { .. }, true) => ("Shell", "Thickness"),
-            (Settings::Shell { .. }, false) => ("Edit Shell", "Thickness"),
-            (Settings::Draft(_), true) => ("Draft", "Angle"),
-            (Settings::Draft(_), false) => ("Edit Draft", "Angle"),
-            (Settings::Snap(_), true) => ("Snap fit", ""),
-            (Settings::Snap(_), false) => ("Edit Hook", ""),
-            (Settings::Catch(_), _) => ("Edit Catch", ""),
-            (Settings::Grid(_), true) => ("Grid", ""),
-            (Settings::Grid(_), false) => ("Edit Grid", ""),
-            (Settings::Joint(_), true) => ("Finger joint", ""),
-            (Settings::Joint(_), false) => ("Edit Fingers", ""),
-            (Settings::Sockets(_), _) => ("Edit Sockets", ""),
-            (Settings::Lip(_), true) => ("Lip and groove", ""),
-            (Settings::Lip(_), false) => ("Edit Lip", ""),
-            (Settings::Groove(_), _) => ("Edit Groove", ""),
-            (Settings::Thread(_), true) => ("Thread", ""),
-            (Settings::Thread(_), false) => ("Edit Thread", ""),
-            (Settings::Delete, true) => ("Delete faces", ""),
-            (Settings::Delete, false) => ("Edit delete faces", ""),
-            (Settings::Move, true) => ("Move faces", "Distance"),
-            (Settings::Move, false) => ("Edit move faces", "Distance"),
+        let (salt, title, field) = match (&form.settings, adding) {
+            (Settings::Shell { .. }, true) => ("Shell", tr!(lang, "Shell"), tr!(lang, "Thickness")),
+            (Settings::Shell { .. }, false) => (
+                "Edit Shell",
+                tr!(lang, "Edit Shell"),
+                tr!(lang, "Thickness"),
+            ),
+            (Settings::Draft(_), true) => ("Draft", tr!(lang, "Draft"), tr!(lang, "Angle")),
+            (Settings::Draft(_), false) => {
+                ("Edit Draft", tr!(lang, "Edit Draft"), tr!(lang, "Angle"))
+            }
+            (Settings::Snap(_), true) => ("Snap fit", tr!(lang, "Snap fit"), ""),
+            (Settings::Snap(_), false) => ("Edit Hook", tr!(lang, "Edit Hook"), ""),
+            (Settings::Catch(_), _) => ("Edit Catch", tr!(lang, "Edit Catch"), ""),
+            (Settings::Grid(_), true) => ("Grid", tr!(lang, "Grid"), ""),
+            (Settings::Grid(_), false) => ("Edit Grid", tr!(lang, "Edit Grid"), ""),
+            (Settings::Joint(_), true) => ("Finger joint", tr!(lang, "Finger joint"), ""),
+            (Settings::Joint(_), false) => ("Edit Fingers", tr!(lang, "Edit Fingers"), ""),
+            (Settings::Sockets(_), _) => ("Edit Sockets", tr!(lang, "Edit Sockets"), ""),
+            (Settings::Lip(_), true) => ("Lip and groove", tr!(lang, "Lip and groove"), ""),
+            (Settings::Lip(_), false) => ("Edit Lip", tr!(lang, "Edit Lip"), ""),
+            (Settings::Groove(_), _) => ("Edit Groove", tr!(lang, "Edit Groove"), ""),
+            (Settings::Thread(_), true) => ("Thread", tr!(lang, "Thread"), ""),
+            (Settings::Thread(_), false) => ("Edit Thread", tr!(lang, "Edit Thread"), ""),
+            (Settings::Delete, true) => ("Delete faces", tr!(lang, "Delete faces"), ""),
+            (Settings::Delete, false) => ("Edit delete faces", tr!(lang, "Edit delete faces"), ""),
+            (Settings::Move, true) => {
+                ("Move faces", tr!(lang, "Move faces"), tr!(lang, "Distance"))
+            }
+            (Settings::Move, false) => (
+                "Edit move faces",
+                tr!(lang, "Edit move faces"),
+                tr!(lang, "Distance"),
+            ),
         };
         use crate::operation::{Action, Panel, message};
         let panel = Panel::fields(ui, title, running, |ui| {
@@ -725,7 +749,7 @@ impl Editor {
                 )
             } else {
                 egui::ScrollArea::vertical()
-                    .id_salt(("faces", title))
+                    .id_salt(("faces", salt))
                     .max_height(160.)
                     .show(ui, |ui| {
                         edge_selection::draw(
@@ -763,7 +787,7 @@ impl Editor {
                 form.dismissed = Some(outcome.text.to_owned());
             }
         });
-        let changes = form.changes();
+        let changes = form.changes(lang);
         let action = panel.finish(
             ui,
             preview,
@@ -788,7 +812,8 @@ impl Editor {
                     && let Err(error) = &changes
                 {
                     ui.label(format!(
-                        "Preview unavailable: {}",
+                        "{}: {}",
+                        tr!(lang, "Preview unavailable"),
                         form.inputs.units.error(error)
                     ));
                 }
@@ -822,7 +847,8 @@ impl Editor {
                 Err(error) => {
                     form.refusal = Some(if form.settings.is_draft() {
                         format!(
-                            "Could not apply the change: {}",
+                            "{}: {}",
+                            tr!(lang, "Could not apply the change"),
                             form.inputs.units.error(&error)
                         )
                     } else {

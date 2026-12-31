@@ -17,9 +17,9 @@ pub(crate) type RecoverGeneration = u64;
 pub(crate) struct Recoveries {
     store: Option<RecoveryStore>,
     /// Why there are no crash copies at all, when there are none to be had.
-    unavailable: Option<String>,
+    unavailable: Option<crate::language::Localized>,
     offers: Vec<RecoverySummary>,
-    refused: Vec<String>,
+    refused: Vec<crate::language::Localized>,
     /// Later was pressed: the list stays out of the way for this run.
     hidden: bool,
     issued: RecoverGeneration,
@@ -31,7 +31,7 @@ pub(crate) struct Recoveries {
     cancel: CancelToken,
     workers: Vec<JoinHandle<()>>,
     /// What the last Recover or Delete did.
-    outcome: Option<String>,
+    outcome: Option<crate::language::Localized>,
 }
 
 impl Recoveries {
@@ -41,12 +41,15 @@ impl Recoveries {
                 store: Some(store),
                 ..Self::default()
             },
-            Err(error) => Self {
-                unavailable: Some(format!(
-                    "Recovery copies are off: {error}. Documents still open and save normally."
-                )),
-                ..Self::default()
-            },
+            Err(error) => {
+                let text = error.to_string();
+                Self {
+                    unavailable: Some(crate::language::Localized::from_phrase(|lang| {
+                        crate::language::phrases::recovery_unavailable(lang, &text)
+                    })),
+                    ..Self::default()
+                }
+            }
         }
     }
 
@@ -66,17 +69,23 @@ impl Recoveries {
                         RecoveryEntry::Recoverable(summary) => {
                             self.offers.push(summary);
                         }
-                        RecoveryEntry::Refused(refusal) => self.refused.push(format!(
-                            "A recovery copy could not be used ({}): {}",
-                            refusal.kind.as_str(),
-                            refusal.error
-                        )),
+                        RecoveryEntry::Refused(refusal) => {
+                            let kind = refusal.kind.as_str().to_owned();
+                            let err = refusal.error.to_string();
+                            self.refused
+                                .push(crate::language::Localized::from_phrase(|lang| {
+                                    crate::language::phrases::recovery_refused(lang, &kind, &err)
+                                }));
+                        }
                     }
                 }
             }
             Err(error) => {
+                let text = error.to_string();
                 self.refused
-                    .push(format!("The recovery folder could not be read: {error}"));
+                    .push(crate::language::Localized::from_phrase(|lang| {
+                        crate::language::phrases::recovery_folder_error(lang, &text)
+                    }));
             }
         }
     }
@@ -94,12 +103,7 @@ impl Recoveries {
     }
 
     /// The words this frame shows. The list is empty while hidden.
-    #[cfg(test)]
-    pub(crate) fn offers(&self) -> Vec<ferritecad_ui::RecoveryOffer<'_>> {
-        self.offers_in(ferritecad_ui::Language::English)
-    }
-
-    pub(crate) fn offers_in(
+    pub(crate) fn offers(
         &self,
         lang: ferritecad_ui::Language,
     ) -> Vec<ferritecad_ui::RecoveryOffer<'_>> {
@@ -110,7 +114,7 @@ impl Recoveries {
             .iter()
             .map(|summary| {
                 let date =
-                    crate::dates::Date::new_in(summary.written_unix_ms, crate::dates::now(), lang);
+                    crate::dates::Date::new(summary.written_unix_ms, crate::dates::now(), lang);
                 let contents =
                     crate::language::phrases::translate_contents(lang, &summary.contents);
                 ferritecad_ui::RecoveryOffer {
@@ -122,12 +126,22 @@ impl Recoveries {
             .collect()
     }
 
-    pub(crate) fn refused(&self) -> &[String] {
-        if self.hidden { &[] } else { &self.refused }
+    pub(crate) fn refused(&self, lang: ferritecad_ui::Language) -> Vec<String> {
+        if self.hidden {
+            Vec::new()
+        } else {
+            self.refused
+                .iter()
+                .map(|r| r.as_str(lang).to_owned())
+                .collect()
+        }
     }
 
-    pub(crate) fn outcome(&self) -> Option<&str> {
-        self.outcome.as_deref().or(self.unavailable.as_deref())
+    pub(crate) fn outcome(&self, lang: ferritecad_ui::Language) -> Option<&str> {
+        self.outcome
+            .as_ref()
+            .or(self.unavailable.as_ref())
+            .map(|text| text.as_str(lang))
     }
 
     /// Starts a Recover. `spawn` is handed the generation to label its answer with
@@ -146,7 +160,7 @@ impl Recoveries {
         self.cancel = CancelToken::new();
         self.workers.push(spawn(generation, self.cancel.clone()));
         self.current = Some((generation, record));
-        self.outcome = Some("Recovering…".to_owned());
+        self.outcome = Some(crate::language::text!("Recovering…").into());
         Some(generation)
     }
 
@@ -177,20 +191,23 @@ impl Recoveries {
             Ok(()) => {
                 if let Some(index) = self.offers.iter().position(|offer| offer.record == record) {
                     let summary = self.offers.remove(index);
-                    self.outcome = Some(format!("Recovered {}.", summary.name));
+                    let name = summary.name;
+                    self.outcome = Some(crate::language::Localized::from_phrase(|lang| {
+                        crate::language::phrases::recovered_document(lang, &name)
+                    }));
                 }
             }
             Err(message) => {
-                self.outcome = Some(format!(
-                    "Could not recover the copy; it is still listed and nothing else changed: {message}"
-                ));
+                self.outcome = Some(crate::language::Localized::from_phrase(|lang| {
+                    crate::language::phrases::recovery_failed(lang, &message)
+                }));
             }
         }
     }
 
     /// A Delete or a listing is over.
-    pub(crate) fn deleted(&mut self, outcome: String) {
-        self.outcome = Some(outcome);
+    pub(crate) fn deleted(&mut self, outcome: impl Into<crate::language::Localized>) {
+        self.outcome = Some(outcome.into());
     }
 
     fn reap(&mut self) {

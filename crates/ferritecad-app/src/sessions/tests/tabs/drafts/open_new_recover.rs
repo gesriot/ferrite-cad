@@ -103,7 +103,12 @@ impl Window {
 
     /// The New form answered (`creates::answer_form` and what follows it).
     pub(crate) fn answer_new(&mut self, choice: ferritecad_ui::NewChoice) -> Option<NewDocument> {
-        let content = crate::creates::answer_form(&mut self.creates, &mut self.input, choice);
+        let content = crate::creates::answer_form(
+            &mut self.creates,
+            &mut self.input,
+            choice,
+            ferritecad_ui::Language::English,
+        );
         self.end_new();
         content
     }
@@ -309,7 +314,15 @@ fn open_over_unfinished_forms_keeps_them_with_their_tab_through_every_answer() {
 
     // The toolbar's Open and its handler ask one predicate: an idle form does not
     // hold it, while an operation or a gesture still does.
-    let open = |w: &Window| crate::may_leave_tab(&w.creates, &w.sessions, &w.input).is_ok();
+    let open = |w: &Window| {
+        crate::may_leave_tab(
+            &w.creates,
+            &w.sessions,
+            &w.input,
+            ferritecad_ui::Language::English,
+        )
+        .is_ok()
+    };
     assert!(open(&w) && w.can_leave());
     let running = w
         .sessions
@@ -551,7 +564,15 @@ fn new_over_unfinished_forms_sets_them_aside_and_gives_them_back_exactly() {
     // New still holds tab changes and Recover; §30T Open asks, and §30W Quit
     // asks before taking New. A's set-aside forms remain owned on Back.
     assert!(!w.can_leave());
-    assert!(!crate::may_leave_tab(&w.creates, &w.sessions, &w.input).is_ok());
+    assert!(
+        !crate::may_leave_tab(
+            &w.creates,
+            &w.sessions,
+            &w.input,
+            ferritecad_ui::Language::English
+        )
+        .is_ok()
+    );
     assert!(crate::begin_window_quit(
         &mut w.tabs,
         &mut w.sessions,
@@ -1063,7 +1084,15 @@ fn recipe_on_owners(root: &Path) {
     w.open_extrude_form();
     w.type_distance(feature, "2..6");
     // 3: Open B beside it: a new tab with no form.
-    assert!(crate::may_leave_tab(&w.creates, &w.sessions, &w.input).is_ok());
+    assert!(
+        crate::may_leave_tab(
+            &w.creates,
+            &w.sessions,
+            &w.input,
+            ferritecad_ui::Language::English
+        )
+        .is_ok()
+    );
     let b_file = root.join("b.fcad");
     let reading = Window::begin_load(&mut loads, &b_file);
     let read = open_for_view(w.private.path(), &b_file, &context);

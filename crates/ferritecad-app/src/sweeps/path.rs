@@ -28,11 +28,17 @@ pub(super) struct Chooser {
     fit: bool,
     tree: Option<ObjectId>,
     hovered: Option<ObjectId>,
+    lang: ferritecad_ui::Language,
     refusal: Option<(ObjectId, String)>,
 }
 
 impl Chooser {
-    pub(super) fn new(source: &Source, accepted: &Accepted, kind: Kind) -> Option<Self> {
+    pub(super) fn new(
+        source: &Source,
+        accepted: &Accepted,
+        kind: Kind,
+        lang: ferritecad_ui::Language,
+    ) -> Option<Self> {
         if kind != Kind::Sweep {
             return None;
         }
@@ -47,7 +53,7 @@ impl Chooser {
                     id: o.id,
                     name: source.object_name(o.id).to_owned(),
                     drawing,
-                    failure: super::available(source, o).err(),
+                    failure: super::available(source, o, lang).err(),
                 })
             })
             .collect();
@@ -57,6 +63,7 @@ impl Chooser {
             fit: true,
             tree: None,
             hovered: None,
+            lang,
             refusal: None,
         })
     }
@@ -72,7 +79,11 @@ impl Chooser {
         if other == Some(id) {
             self.refusal = Some((
                 id,
-                "Use different sketches for the section and path.".into(),
+                crate::language::tr!(
+                    self.lang,
+                    "Use different sketches for the section and path."
+                )
+                .into(),
             ));
             return;
         }
@@ -98,21 +109,31 @@ impl Chooser {
         path: &mut Option<ObjectId>,
         reverse: &mut bool,
     ) {
+        use crate::language::tr;
+        let lang = ferritecad_ui::Language::from_ui(ui);
+        self.lang = lang;
         self.hovered = None;
-        for (role, label, color, current) in [
+        for (role, id_salt, label, color, current) in [
             (
                 Role::Section,
                 "Section",
+                tr!(lang, "Section"),
                 ui.visuals().hyperlink_color,
                 Some(*section),
             ),
-            (Role::Path, "Path", ui.visuals().warn_fg_color, *path),
+            (
+                Role::Path,
+                "Path",
+                tr!(lang, "Path"),
+                ui.visuals().warn_fg_color,
+                *path,
+            ),
         ] {
             let selected = self.choices.iter().find(|c| Some(c.id) == current).map_or(
                 if current.is_some() {
-                    "Unavailable sketch"
+                    tr!(lang, "Unavailable sketch")
                 } else {
-                    "Choose a sketch"
+                    tr!(lang, "Choose a sketch")
                 },
                 |c| c.name.as_str(),
             );
@@ -128,7 +149,7 @@ impl Chooser {
                 {
                     self.refusal = None;
                 }
-                egui::ComboBox::from_id_salt(label)
+                egui::ComboBox::from_id_salt(id_salt)
                     .width(ui.available_width())
                     .selected_text(selected)
                     .show_ui(ui, |ui| {
@@ -154,12 +175,15 @@ impl Chooser {
                 self.choose(section, path, id);
             }
         }
-        ui.small("Select Section or Path, then click a sketch in the tree or view.");
+        ui.small(tr!(
+            lang,
+            "Select Section or Path, then click a sketch in the tree or view."
+        ));
         if let Some((id, reason)) = &self.refusal {
             ui.colored_label(ui.visuals().warn_fg_color, reason);
             crate::references::problem(ui, *id);
         }
-        ui.checkbox(reverse, "Reverse");
+        ui.checkbox(reverse, tr!(lang, "Reverse"));
     }
 
     // Project the same solved strokes for both painting and hit testing.

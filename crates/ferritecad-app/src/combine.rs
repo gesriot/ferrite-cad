@@ -52,6 +52,7 @@ struct Form {
     operation: SolidOperation,
     keep_tools: bool,
     picking_target: bool,
+    lang: ferritecad_ui::Language,
     problem: Option<String>,
     hot: Option<ObjectId>,
 }
@@ -64,7 +65,13 @@ impl Editor {
         Some(self.form.as_ref()?.saved.as_ref()?.0)
     }
 
-    pub(crate) fn begin(&mut self, path: &Path, source: &Source, body: Option<ObjectId>) -> bool {
+    pub(crate) fn begin(
+        &mut self,
+        path: &Path,
+        source: &Source,
+        body: Option<ObjectId>,
+        lang: ferritecad_ui::Language,
+    ) -> bool {
         if self.active() {
             return false;
         }
@@ -96,20 +103,27 @@ impl Editor {
             choices,
             definitions: vec![],
             object: ObjectId::new(),
-            name: crate::object_names::next(&source.objects, "Combine"),
+            name: crate::object_names::next(&source.objects, "Combine", lang),
             saved: None,
             body,
             tools: vec![],
             operation: SolidOperation::Add,
             keep_tools: false,
             picking_target: body.is_none(),
+            lang,
             problem: None,
             hot: None,
         }));
         true
     }
 
-    pub(crate) fn edit(&mut self, path: &Path, source: &Source, id: ObjectId) -> bool {
+    pub(crate) fn edit(
+        &mut self,
+        path: &Path,
+        source: &Source,
+        id: ObjectId,
+        lang: ferritecad_ui::Language,
+    ) -> bool {
         let Some(ObjectPayload::Combine(c)) = source
             .objects
             .iter()
@@ -121,7 +135,7 @@ impl Editor {
         let Some(body) = source.body_of(id) else {
             return false;
         };
-        if !self.begin(path, source, Some(body)) {
+        if !self.begin(path, source, Some(body), lang) {
             return false;
         }
         let form = self.form.as_mut().expect("just opened");
@@ -131,7 +145,8 @@ impl Editor {
         form.tools.clone_from(&c.tools);
         form.operation = c.operation;
         form.keep_tools = c.keep_tools;
-        self.blocked = Some("Preparing the model before this feature…".into());
+        self.blocked =
+            Some(crate::language::tr!(lang, "Preparing the model before this feature…").into());
         true
     }
 
@@ -159,10 +174,18 @@ impl Editor {
         preview: &mut crate::sketch::Preview,
     ) {
         let Some(form) = &mut self.form else { return };
+        use crate::language::tr;
+        let lang = ferritecad_ui::Language::from_ui(ui);
+        form.lang = lang;
         let title = if form.saved.is_some() {
-            format!("Edit Combine · {}", form.name)
+            match lang {
+                ferritecad_ui::Language::English => format!("Edit Combine · {}", form.name),
+                ferritecad_ui::Language::Russian => {
+                    format!("Правка булевой операции · {}", form.name)
+                }
+            }
         } else {
-            "Combine".into()
+            crate::language::phrases::object_prefix(lang, "Combine").into()
         };
         let panel = Panel::fields(ui, &title, running, |ui| {
             ui.add_enabled_ui(self.blocked.is_none(), |ui| form.fields(ui));
@@ -177,7 +200,7 @@ impl Editor {
             if form.problem.is_none() {
                 match &changes {
                     Ok(c) if c.is_empty() => {
-                        ui.small("The form matches the saved Combine.");
+                        ui.small(tr!(lang, "The form matches the saved Combine."));
                     }
                     Err(e) => {
                         if let Some(reason) = &self.blocked {
@@ -208,31 +231,45 @@ impl Editor {
 
 impl Form {
     fn refusal(&self, c: &Choice) -> Option<String> {
+        use crate::language::tr;
+        let lang = self.lang;
         let tool = self.names.get(c.id);
         if self.picking_target {
             return if c.import.is_some() || c.empty {
-                Some("Select a native Body with a solid as the target.".into())
+                Some(tr!(lang, "Select a native Body with a solid as the target.").into())
             } else {
                 None
             };
         }
         let body = self.body?;
-        let reason = if c.id == body {
-            "cannot use itself as a tool"
-        } else if c.empty {
-            "cannot use an empty Body"
-        } else if c.import.is_some() {
-            "cannot use an imported STEP object directly, select a native Body"
-        } else {
-            return None;
+        let target = self.names.get(body);
+        let text = match lang {
+            ferritecad_ui::Language::English => {
+                let reason = if c.id == body {
+                    "cannot use itself as a tool"
+                } else if c.empty {
+                    "cannot use an empty Body"
+                } else if c.import.is_some() {
+                    "cannot use an imported STEP object directly, select a native Body"
+                } else {
+                    return None;
+                };
+                format!("Combine on ‘{target}’ with ‘{tool}’ {reason}")
+            }
+            ferritecad_ui::Language::Russian => {
+                let reason = if c.id == body {
+                    "нельзя использовать тело как собственный инструмент"
+                } else if c.empty {
+                    "нельзя использовать пустое тело"
+                } else if c.import.is_some() {
+                    "нельзя использовать импортированный объект STEP напрямую, выберите собственное тело"
+                } else {
+                    return None;
+                };
+                format!("Булева операция на «{target}» с «{tool}»: {reason}")
+            }
         };
-        Some(
-            CadError::input(format!(
-                "Combine on ‘{}’ with ‘{tool}’ {reason}",
-                self.names.get(body)
-            ))
-            .to_string(),
-        )
+        Some(CadError::input(text).to_string())
     }
 
     fn choose(&mut self, id: ObjectId) {
@@ -255,11 +292,16 @@ impl Form {
     }
 
     fn fields(&mut self, ui: &mut egui::Ui) {
+        use crate::language::{text, tr};
+        let lang = ferritecad_ui::Language::from_ui(ui);
+        self.lang = lang;
         let target_ink = ui.visuals().hyperlink_color;
         let tool_ink = ui.visuals().warn_fg_color;
         let label = format!(
-            "Target · {}",
-            self.body.map_or("Select a body", |id| self.names.get(id))
+            "{} · {}",
+            tr!(lang, "Target"),
+            self.body
+                .map_or(tr!(lang, "Select a body"), |id| self.names.get(id))
         );
         let text = RichText::new(label).color(target_ink).strong();
         let target = if self.saved.is_some() {
@@ -277,7 +319,7 @@ impl Form {
         if ui
             .selectable_label(
                 !self.picking_target,
-                RichText::new(format!("Tools ({})", self.tools.len()))
+                RichText::new(format!("{} ({})", tr!(lang, "Tools"), self.tools.len()))
                     .color(tool_ink)
                     .strong(),
             )
@@ -304,22 +346,25 @@ impl Form {
         let old = (self.operation, self.keep_tools);
         ui.horizontal_wrapped(|ui| {
             for (op, label) in [
-                (SolidOperation::Add, "Add"),
-                (SolidOperation::Cut, "Cut"),
-                (SolidOperation::Intersect, "Intersect"),
+                (SolidOperation::Add, text!("Add")),
+                (SolidOperation::Cut, text!("Cut")),
+                (SolidOperation::Intersect, text!("Intersect")),
             ] {
-                ui.selectable_value(&mut self.operation, op, label);
+                ui.selectable_value(&mut self.operation, op, label.get(lang));
             }
         });
-        ui.checkbox(&mut self.keep_tools, "Keep tools");
+        ui.checkbox(&mut self.keep_tools, tr!(lang, "Keep tools"));
         if old != (self.operation, self.keep_tools) {
             self.problem = None;
         }
         ui.separator();
         ui.small(if self.picking_target {
-            "Pick a target in the view, tree or list."
+            tr!(lang, "Pick a target in the view, tree or list.")
         } else {
-            "Click a tool in the view, tree or list to add or remove it."
+            tr!(
+                lang,
+                "Click a tool in the view, tree or list to add or remove it."
+            )
         });
         for choice in &self.choices {
             let id = choice.id;
@@ -363,14 +408,19 @@ impl Form {
     }
 
     fn changes(&self) -> Result<Vec<EditChange>> {
-        let body = self
-            .body
-            .ok_or_else(|| CadError::input("Select a target Body."))?;
+        let body = self.body.ok_or_else(|| {
+            CadError::input(crate::language::tr!(self.lang, "Select a target Body."))
+        })?;
         if self.tools.is_empty() {
-            return Err(CadError::input(format!(
-                "Combine on ‘{}’ needs at least one tool Body",
-                self.names.get(body)
-            )));
+            let name = self.names.get(body);
+            return Err(CadError::input(match self.lang {
+                ferritecad_ui::Language::English => {
+                    format!("Combine on ‘{name}’ needs at least one tool Body")
+                }
+                ferritecad_ui::Language::Russian => {
+                    format!("Для булевой операции на «{name}» нужно хотя бы одно тело-инструмент")
+                }
+            }));
         }
         let object = self.object;
         let operation = self.operation;

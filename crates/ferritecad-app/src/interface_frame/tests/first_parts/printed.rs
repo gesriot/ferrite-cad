@@ -74,7 +74,10 @@ impl Lesson {
             self.settle();
         }
         assert!(std::mem::take(&mut self.export));
-        let intent = self.exports.stl_intent().expect("STL options");
+        let intent = self
+            .exports
+            .stl_intent(ferritecad_ui::Language::English)
+            .expect("STL options");
         assert!(intent.separate);
         assert_eq!(intent.bodies.len(), 2);
         let folder = self.files.path().join(name);

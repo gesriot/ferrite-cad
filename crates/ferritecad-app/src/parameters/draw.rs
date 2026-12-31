@@ -18,75 +18,79 @@ impl Editor {
         self.document_arrived(Some(source));
         let Some(draft) = &mut self.draft else { return };
         draft.select(navigation.selected, source);
-        let can_apply = draft.can_apply(available, source).is_ok();
+        let lang = ferritecad_ui::Language::from_ui(ui);
+        let can_apply = draft.can_apply(available, source, lang).is_ok();
         let mut close = false;
         let height = ui.ctx().content_rect().height() * 0.75;
-        crate::form_window(ui, "Parameters")
-            .default_width(if source.sizes.is_some() { 690. } else { 440. })
-            .max_height(height)
-            .show(ui.ctx(), |ui| {
-                if source.sizes.is_some() {
-                    ui.set_min_width((ui.ctx().content_rect().width() - 48.).clamp(0., 660.));
-                }
-                if ui
-                    .add_enabled(
-                        draft.pending.is_none() && !self.sizes.dirty(source),
-                        egui::Button::new("Close"),
-                    )
-                    .clicked()
-                {
-                    close = true;
-                }
-                egui::ScrollArea::vertical()
-                    .id_salt("parameter fields")
-                    .max_height((height - 48.).max(0.))
-                    .show(ui, |ui| {
-                        ui.add_enabled_ui(can_apply, |ui| {
-                            if let Some(action) = self.sizes.draw(ui, source, tab) {
-                                chosen.parameter = Some(action);
-                            }
-                        });
-                        draft.error(ui, Field::Sizes);
-                        if self.sizes.files.active() {
-                            return;
+        crate::form_window(
+            ui,
+            ferritecad_ui::Text::new("Parameters", "Параметры").get(lang),
+        )
+        .default_width(if source.sizes.is_some() { 690. } else { 440. })
+        .max_height(height)
+        .show(ui.ctx(), |ui| {
+            if source.sizes.is_some() {
+                ui.set_min_width((ui.ctx().content_rect().width() - 48.).clamp(0., 660.));
+            }
+            if ui
+                .add_enabled(
+                    draft.pending.is_none() && !self.sizes.dirty(source),
+                    egui::Button::new(crate::language::tr!(lang, "Close")),
+                )
+                .clicked()
+            {
+                close = true;
+            }
+            egui::ScrollArea::vertical()
+                .id_salt("parameter fields")
+                .max_height((height - 48.).max(0.))
+                .show(ui, |ui| {
+                    ui.add_enabled_ui(can_apply, |ui| {
+                        if let Some(action) = self.sizes.draw(ui, source, tab) {
+                            chosen.parameter = Some(action);
                         }
-                        ui.separator();
-                        draft.table(ui, source, navigation);
-                        // A table click is a tree selection, visible to the fields in this frame.
-                        draft.select(navigation.selected, source);
-                        if let Some(row) = navigation.selected
-                            && parameter(source, row.0).is_some()
-                        {
-                            let offers: Vec<_> = commands::offers_in(
-                                source,
-                                row,
-                                available,
-                                ferritecad_ui::Language::from_ui(ui),
-                            )
-                            .into_iter()
-                            .filter(|offer| {
-                                matches!(
-                                    offer.command,
-                                    Command::Delete | Command::DeleteWithDependents
-                                )
-                            })
-                            .collect();
-                            if let Some(edit) = ferritecad_ui::model_commands(ui, &offers) {
-                                chosen.model = Some(ModelAction {
-                                    tab,
-                                    epoch: navigation.epoch,
-                                    row,
-                                    edit,
-                                });
-                            }
-                        }
-                        ui.add_enabled_ui(can_apply && !self.sizes.dirty(source), |ui| {
-                            if let Some(request) = draft.fields(ui, source) {
-                                chosen.parameter = Some(request);
-                            }
-                        });
                     });
-            });
+                    draft.error(ui, Field::Sizes);
+                    if self.sizes.files.active() {
+                        return;
+                    }
+                    ui.separator();
+                    draft.table(ui, source, navigation);
+                    // A table click is a tree selection, visible to the fields in this frame.
+                    draft.select(navigation.selected, source);
+                    if let Some(row) = navigation.selected
+                        && parameter(source, row.0).is_some()
+                    {
+                        let offers: Vec<_> = commands::offers(
+                            source,
+                            row,
+                            available,
+                            ferritecad_ui::Language::from_ui(ui),
+                        )
+                        .into_iter()
+                        .filter(|offer| {
+                            matches!(
+                                offer.command,
+                                Command::Delete | Command::DeleteWithDependents
+                            )
+                        })
+                        .collect();
+                        if let Some(edit) = ferritecad_ui::model_commands(ui, &offers) {
+                            chosen.model = Some(ModelAction {
+                                tab,
+                                epoch: navigation.epoch,
+                                row,
+                                edit,
+                            });
+                        }
+                    }
+                    ui.add_enabled_ui(can_apply && !self.sizes.dirty(source), |ui| {
+                        if let Some(request) = draft.fields(ui, source) {
+                            chosen.parameter = Some(request);
+                        }
+                    });
+                });
+        });
         if close {
             self.draft = None;
         }
@@ -95,6 +99,7 @@ impl Editor {
 
 impl Draft {
     fn table(&self, ui: &mut egui::Ui, source: &Source, navigation: &mut ModelNavigation) {
+        let lang = ferritecad_ui::Language::from_ui(ui);
         let mut rows: Vec<_> = source
             .objects
             .iter()
@@ -115,7 +120,12 @@ impl Draft {
                     .striped(true)
                     .max_col_width(180.)
                     .show(ui, |ui| {
-                        for label in ["Name", "Expression", "Value", "Consumers"] {
+                        for label in [
+                            crate::language::tr!(lang, "Name"),
+                            ferritecad_ui::Text::new("Expression", "Выражение").get(lang),
+                            ferritecad_ui::Text::new("Value", "Значение").get(lang),
+                            crate::language::tr!(lang, "Consumers"),
+                        ] {
                             ui.strong(label);
                         }
                         ui.end_row();
@@ -144,6 +154,7 @@ impl Draft {
                                             source.sketch_units,
                                             parameter.expression.value(),
                                             parameter.dimension,
+                                            lang,
                                         )
                                     }),
                             );
@@ -158,7 +169,8 @@ impl Draft {
                                     ui.label(count.to_string());
                                 }
                                 Err(reason) => {
-                                    ui.label("Unavailable").on_hover_text(reason);
+                                    ui.label(crate::language::tr!(lang, "Unavailable"))
+                                        .on_hover_text(reason);
                                 }
                             }
                             ui.end_row();
@@ -168,6 +180,7 @@ impl Draft {
     }
 
     fn fields(&mut self, ui: &mut egui::Ui, source: &Source) -> Option<Request> {
+        let lang = ferritecad_ui::Language::from_ui(ui);
         let mut submitted = None;
         if let Some(id) = self.selected {
             if let Some(saved) = parameter(source, id) {
@@ -175,18 +188,32 @@ impl Draft {
                 self.consumers(ui, source, id);
                 if let Some(table) = &source.sizes {
                     if table.column(id).is_some() {
-                        ui.strong(format!(
-                            "Editing the expression changes size {} only.",
-                            table.active
-                        ));
+                        let note = match lang {
+                            ferritecad_ui::Language::English => format!(
+                                "Editing the expression changes size {} only.",
+                                table.active
+                            ),
+                            ferritecad_ui::Language::Russian => {
+                                format!("Правка выражения меняет только размер «{}».", table.active)
+                            }
+                        };
+                        ui.strong(note);
                     } else {
-                        ui.label("This parameter is shared by all sizes.");
+                        ui.label(crate::language::tr!(
+                            lang,
+                            "This parameter is shared by all sizes."
+                        ));
                     }
                 }
-                ui.label("Parameter name");
+                ui.label(crate::language::tr!(lang, "Parameter name"));
                 ui.text_edit_singleline(&mut self.name);
                 if ui
-                    .add_enabled(self.name != saved.name, egui::Button::new("Rename"))
+                    .add_enabled(
+                        self.name != saved.name,
+                        egui::Button::new(
+                            ferritecad_ui::Text::new("Rename", "Переименовать").get(lang),
+                        ),
+                    )
                     .clicked()
                 {
                     submitted = Some((
@@ -200,7 +227,7 @@ impl Draft {
                 self.error(ui, Field::Name(id));
                 let unit = crate::quantity::unit(source.sketch_units, saved.dimension);
                 ui.horizontal(|ui| {
-                    ui.label("Parameter expression");
+                    ui.label(crate::language::tr!(lang, "Parameter expression"));
                     if !unit.symbol().is_empty() {
                         ui.label(format!("({unit})"));
                     }
@@ -211,7 +238,10 @@ impl Draft {
                 if ui
                     .add_enabled(
                         self.text != crate::quantity::parameter_text(&saved.expression, unit),
-                        egui::Button::new("Apply parameter"),
+                        egui::Button::new(
+                            ferritecad_ui::Text::new("Apply parameter", "Применить параметр")
+                                .get(lang),
+                        ),
                     )
                     .clicked()
                 {
@@ -226,7 +256,7 @@ impl Draft {
                 self.error(ui, Field::Text(id));
             } else {
                 ui.separator();
-                ui.heading("Values");
+                ui.heading(crate::language::tr!(lang, "Values"));
                 let status = source
                     .unbuilt_statuses
                     .iter()
@@ -236,7 +266,10 @@ impl Draft {
                     ui.label(status);
                 }
                 if self.slots.is_empty() {
-                    ui.label("The selected object has no value slots.");
+                    ui.label(crate::language::tr!(
+                        lang,
+                        "The selected object has no value slots."
+                    ));
                 }
                 for index in 0..self.slots.len() {
                     let (slot, text) = &mut self.slots[index];
@@ -247,7 +280,7 @@ impl Draft {
                     ui.push_id((id, index), |ui| {
                         let unit = crate::quantity::unit(source.sketch_units, saved.dimension);
                         ui.horizontal(|ui| {
-                            ui.label(words::slot(source, id, *slot));
+                            ui.label(words::slot(source, id, *slot, lang));
                             if !unit.symbol().is_empty() {
                                 ui.label(format!("({unit})"));
                             }
@@ -257,13 +290,17 @@ impl Draft {
                                 source.sketch_units,
                                 saved.expression.value(),
                                 saved.dimension,
+                                lang,
                             ));
                         }
                         ui.add(ferritecad_ui::number(egui::TextEdit::singleline(text)));
                         if ui
                             .add_enabled(
                                 *text != crate::quantity::parameter_text(&saved.expression, unit),
-                                egui::Button::new("Apply value"),
+                                egui::Button::new(
+                                    ferritecad_ui::Text::new("Apply value", "Применить значение")
+                                        .get(lang),
+                                ),
                             )
                             .clicked()
                         {
@@ -281,24 +318,33 @@ impl Draft {
                 }
             }
         } else {
-            ui.label("Choose a parameter or another object in Model to edit its values.");
+            ui.label(crate::language::tr!(
+                lang,
+                "Choose a parameter or another object in Model to edit its values."
+            ));
         }
         ui.separator();
-        ui.heading("Add parameter");
-        ui.label("New name");
+        ui.heading(crate::language::tr!(lang, "Add parameter"));
+        ui.label(crate::language::tr!(lang, "New name"));
         ui.text_edit_singleline(&mut self.add_name);
         ui.horizontal(|ui| {
             for (dimension, label) in [
-                (super::Dimension::Length, "Length"),
-                (super::Dimension::Angle, "Angle"),
-                (super::Dimension::Scalar, "Scalar"),
+                (
+                    super::Dimension::Length,
+                    crate::language::tr!(lang, "Length"),
+                ),
+                (super::Dimension::Angle, crate::language::tr!(lang, "Angle")),
+                (
+                    super::Dimension::Scalar,
+                    ferritecad_ui::Text::new("Scalar", "Число").get(lang),
+                ),
             ] {
                 ui.radio_value(&mut self.dimension, dimension, label);
             }
         });
         let unit = crate::quantity::unit(source.sketch_units, self.dimension);
         ui.horizontal(|ui| {
-            ui.label("New expression");
+            ui.label(crate::language::tr!(lang, "New expression"));
             if !unit.symbol().is_empty() {
                 ui.label(format!("({unit})"));
             }
@@ -306,7 +352,10 @@ impl Draft {
         ui.add(ferritecad_ui::number(egui::TextEdit::singleline(
             &mut self.add_text,
         )));
-        if ui.button("Add parameter").clicked() {
+        if ui
+            .button(crate::language::tr!(lang, "Add parameter"))
+            .clicked()
+        {
             submitted = Some((
                 Field::Add,
                 EditChange::AddParameter {
@@ -335,23 +384,28 @@ impl Draft {
     }
 
     fn consumers(&self, ui: &mut egui::Ui, source: &Source, id: ObjectId) {
-        ui.label("Consumers");
+        let lang = ferritecad_ui::Language::from_ui(ui);
+        ui.label(crate::language::tr!(lang, "Consumers"));
         match &source.parameter_consumers {
             Ok(consumers) => {
                 for consumer in consumers.iter().filter(|consumer| consumer.parameter == id) {
                     if let Some(object) = source.objects.iter().find(|o| o.id == consumer.object) {
                         let slot = consumer
                             .slot
-                            .map(|s| words::slot(source, object.id, s))
-                            .unwrap_or_else(|| "Parameter expression".into());
+                            .map(|s| words::slot(source, object.id, s, lang))
+                            .unwrap_or_else(|| {
+                                crate::language::tr!(lang, "Parameter expression").into()
+                            });
+                        let kind = object.payload.kind().map_or_else(
+                            || {
+                                ferritecad_ui::Text::new("Unknown object", "Неизвестный объект")
+                                    .get(lang)
+                            },
+                            |k| ferritecad_ui::i18n::model_kind(k.label(), lang),
+                        );
                         ui.label(format!(
-                            "{} · {} · {slot}",
+                            "{} · {kind} · {slot}",
                             source.object_name(object.id),
-                            object
-                                .payload
-                                .kind()
-                                .map(|k| k.label())
-                                .unwrap_or("Unknown object"),
                         ));
                     }
                 }

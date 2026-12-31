@@ -76,24 +76,38 @@ impl Form {
     }
 
     fn fields(&mut self, ui: &mut egui::Ui) {
+        let lang = ferritecad_ui::Language::from_ui(ui);
         if let Some(Resume::Part { label, next, .. }) = &self.resume {
-            ui.label(format!(
-                "Make a body from this STEP part to continue with {}.",
-                label.trim_end_matches('…')
-            ));
+            let trimmed = label.trim_end_matches('…');
+            let intro = match lang {
+                ferritecad_ui::Language::English => {
+                    format!("Make a body from this STEP part to continue with {trimmed}.")
+                }
+                ferritecad_ui::Language::Russian => {
+                    format!("Создайте тело из детали STEP, чтобы продолжить «{trimmed}».")
+                }
+            };
+            ui.label(intro);
             ui.label(match next {
-                Next::Hole => {
-                    "Apply, place hole centres on the selected face, then finish the sketch."
-                }
-                Next::Profile(_) => {
-                    "Apply, draw the profile on the selected face, then finish the sketch."
-                }
-                _ => "Apply to keep the selected face. Cancel leaves the part unchanged.",
+                Next::Hole => ferritecad_ui::Text::new(
+                    "Apply, place hole centres on the selected face, then finish the sketch.",
+                    "Нажмите «Применить», поставьте центры отверстий на грани и завершите эскиз.",
+                )
+                .get(lang),
+                Next::Profile(_) => ferritecad_ui::Text::new(
+                    "Apply, draw the profile on the selected face, then finish the sketch.",
+                    "Нажмите «Применить», нарисуйте профиль на грани и завершите эскиз.",
+                )
+                .get(lang),
+                _ => crate::language::tr!(
+                    lang,
+                    "Apply to keep the selected face. Cancel leaves the part unchanged."
+                ),
             });
         }
         if self.opening.is_some() {
             ui.spinner();
-            ui.label("Preparing the new tab…");
+            ui.label(crate::language::tr!(lang, "Preparing the new tab…"));
             return;
         }
         if let Some(job) = &self.job {
@@ -106,14 +120,28 @@ impl Form {
                     .and_then(|s| s.to_str())
                     .unwrap_or(&self.file);
                 if progress == 0. {
-                    ui.label(format!("Waiting to read {name}…"))
-                        .on_hover_text(&self.file);
-                    ui.label("Check for a system prompt asking for permission to access the file or folder.");
+                    let text = match lang {
+                        ferritecad_ui::Language::English => format!("Waiting to read {name}…"),
+                        ferritecad_ui::Language::Russian => format!("Ожидание чтения {name}…"),
+                    };
+                    ui.label(text).on_hover_text(&self.file);
+                    ui.label(crate::language::tr!(
+                        lang,
+                        "Check for a system prompt asking for permission to access the file or folder."
+                    ));
                 } else {
-                    ui.label(format!("Processing STEP geometry from {name}…"));
+                    let text = match lang {
+                        ferritecad_ui::Language::English => {
+                            format!("Processing STEP geometry from {name}…")
+                        }
+                        ferritecad_ui::Language::Russian => {
+                            format!("Обработка геометрии STEP из {name}…")
+                        }
+                    };
+                    ui.label(text);
                 }
             } else {
-                ui.label("Reading STEP…");
+                ui.label(crate::language::tr!(lang, "Reading STEP…"));
             }
             ui.add(egui::ProgressBar::new(progress).animate(true));
             return;
@@ -122,17 +150,25 @@ impl Form {
         if importing || matches!(self.operation, Operation::Replace(_)) {
             if importing && self.version.is_some() {
                 ui.horizontal_wrapped(|ui| {
-                    ui.radio_value(&mut self.new_tab, false, "Current model");
-                    ui.radio_value(&mut self.new_tab, true, "New tab");
+                    ui.radio_value(
+                        &mut self.new_tab,
+                        false,
+                        crate::language::tr!(lang, "Current model"),
+                    );
+                    ui.radio_value(
+                        &mut self.new_tab,
+                        true,
+                        crate::language::tr!(lang, "New tab"),
+                    );
                 });
             } else if importing {
-                ui.label("New tab");
+                ui.label(crate::language::tr!(lang, "New tab"));
             }
-            ui.label("STEP file");
+            ui.label(crate::language::tr!(lang, "STEP file"));
             if ui
                 .add(
                     egui::TextEdit::singleline(&mut self.file)
-                        .hint_text("Path to .step or .stp")
+                        .hint_text(crate::language::tr!(lang, "Path to .step or .stp"))
                         .desired_width(f32::INFINITY),
                 )
                 .changed()
@@ -141,15 +177,21 @@ impl Form {
             }
             if importing
                 && ui
-                    .checkbox(&mut self.convert, "Make all usable parts into Bodies")
+                    .checkbox(
+                        &mut self.convert,
+                        crate::language::tr!(lang, "Make all usable parts into Bodies"),
+                    )
                     .changed()
             {
                 self.forget();
             }
             ui.horizontal_wrapped(|ui| {
-                self.browse = ui.button("Browse…").clicked();
+                self.browse = ui.button(crate::language::tr!(lang, "Browse…")).clicked();
                 if ui
-                    .add_enabled(!self.file.trim().is_empty(), egui::Button::new("Read file"))
+                    .add_enabled(
+                        !self.file.trim().is_empty(),
+                        egui::Button::new(crate::language::tr!(lang, "Read file")),
+                    )
                     .clicked()
                 {
                     self.forget();
@@ -225,11 +267,12 @@ impl Editor {
         preview: &mut Preview,
     ) {
         let Some(f) = &mut self.form else { return };
+        let lang = ferritecad_ui::Language::from_ui(ui);
         let title = match f.operation {
-            Operation::Import => "Import STEP",
-            Operation::Convert(_) => "Make all bodies",
-            Operation::One => "Make body",
-            Operation::Replace(_) => "Replace source",
+            Operation::Import => crate::language::tr!(lang, "Import STEP"),
+            Operation::Convert(_) => crate::language::tr!(lang, "Make all bodies"),
+            Operation::One => crate::language::tr!(lang, "Make body"),
+            Operation::Replace(_) => crate::language::tr!(lang, "Replace source"),
         };
         let panel = Panel::fields(ui, title, running, |ui| f.fields(ui));
         let ready = f.reading.as_ref().filter(|r| r.ready());
@@ -269,13 +312,16 @@ impl Editor {
             ui.add_enabled_ui(!running, |ui| {
                 ui.horizontal(|ui| {
                     if ui
-                        .add_enabled(enabled, egui::Button::new("Apply"))
+                        .add_enabled(
+                            enabled,
+                            egui::Button::new(crate::language::tr!(lang, "Apply")),
+                        )
                         .clicked()
                         && let Some(reading) = f.reading.take()
                     {
                         f.opening = Some(worker::open(reading.batch.changes));
                     }
-                    cancel = ui.button("Cancel").clicked()
+                    cancel = ui.button(crate::language::tr!(lang, "Cancel")).clicked()
                         || ui
                             .input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
                 });
@@ -328,7 +374,7 @@ impl crate::App {
             if let Some(f) = &mut self.creates.sketch.step.form {
                 f.problem = Some(error.to_string());
             } else {
-                self.sessions.status = error.to_string();
+                self.sessions.status = error.to_string().into();
             }
         }
         self.input.request_redraw();

@@ -348,7 +348,12 @@ fn quit_keeps_the_saved_files_only_when_the_window_really_ends() {
         id,
         ferritecad_ui::CloseFormChoice::Back
     ));
-    crate::creates::answer_form(&mut w.creates, &mut w.input, NewChoice::Cancel);
+    crate::creates::answer_form(
+        &mut w.creates,
+        &mut w.input,
+        NewChoice::Cancel,
+        ferritecad_ui::Language::English,
+    );
     crate::end_new(&mut w.tabs, &mut w.sessions, &mut w.creates);
     assert!(!w.tabs.has_aside());
     w.creates.sketch.dismiss();
@@ -447,7 +452,7 @@ fn quit_keeps_the_saved_files_only_when_the_window_really_ends() {
     );
     assert!(!w2.sessions.dirty());
     assert_eq!(
-        next.report()[0],
+        next.report(ferritecad_ui::Language::English)[0],
         "3 of 3 saved files are open, each as it is saved on disk now."
     );
     assert_eq!(
@@ -616,7 +621,7 @@ fn reopen_restores_saved_files_beside_open_tabs_in_order_and_shows_the_last_show
         matches!(&outcomes[5], Some(Outcome::Failed(why)) if why.contains("device refused")),
         "{outcomes:?}"
     );
-    let report = restores.report();
+    let report = restores.report(ferritecad_ui::Language::English);
     assert_eq!(
         report[0],
         "3 of 6 saved files are open, each as it is saved on disk now."
@@ -662,7 +667,7 @@ fn reopen_restores_saved_files_beside_open_tabs_in_order_and_shows_the_last_show
     assert_eq!(w.sessions.tab(), order[3]);
     assert_eq!(restores.outcomes()[5], Some(Outcome::Opened));
     assert_eq!(
-        restores.report()[0],
+        restores.report(ferritecad_ui::Language::English)[0],
         "4 of 6 saved files are open, each as it is saved on disk now."
     );
     // And again: nothing new at all.
@@ -677,7 +682,11 @@ fn reopen_restores_saved_files_beside_open_tabs_in_order_and_shows_the_last_show
     assert_eq!(bytes(&folder.descriptor()), kept);
     // Not now hides the offer and its account; it opens and removes nothing.
     restores.later();
-    assert!(restores.rows().is_empty() && restores.report().is_empty() && !restores.can_begin());
+    assert!(
+        restores.rows().is_empty()
+            && restores.report(ferritecad_ui::Language::English).is_empty()
+            && !restores.can_begin()
+    );
     assert_eq!(bytes(&folder.descriptor()), kept);
 }
 
@@ -738,7 +747,7 @@ fn cancel_late_answers_and_a_full_window_never_revive_or_mix_a_reopen() {
         ]
     );
     assert_eq!(w.tabs.order(), [a], "A stays open");
-    let report = restores.report();
+    let report = restores.report(ferritecad_ui::Language::English);
     assert_eq!(report[1], "b.fcad – not opened: cancelled");
     assert_eq!(report[2], "c.fcad – not opened: cancelled");
     let late_read = w.reading(&files[1]);
@@ -798,7 +807,10 @@ fn cancel_late_answers_and_a_full_window_never_revive_or_mix_a_reopen() {
     assert_eq!(outcomes[2], Some(Outcome::NotOpened(crate::tabs::full())));
     assert_eq!(shown, None, "A was read last: it is shown already");
     assert_eq!(logical(&full, full.sessions.tab()), files[0]);
-    assert!(restores.report()[1].starts_with("b.fcad – not opened: 8 documents are open"));
+    assert!(
+        restores.report(ferritecad_ui::Language::English)[1]
+            .starts_with("b.fcad – not opened: 8 documents are open")
+    );
 
     // Capacity is not cancellation: a later listed file may already be open,
     // and the previous active file must still be selected at the end.
@@ -819,7 +831,10 @@ fn cancel_late_answers_and_a_full_window_never_revive_or_mix_a_reopen() {
         Some(Outcome::NotOpened(crate::tabs::full()))
     );
     assert_eq!(restores.outcomes()[1], Some(Outcome::AlreadyOpen));
-    assert!(restores.report()[0].starts_with("1 of 2 saved files are open"));
+    assert!(
+        restores.report(ferritecad_ui::Language::English)[0]
+            .starts_with("1 of 2 saved files are open")
+    );
 }
 
 /// Without a kernel, the production reading refuses each file at its picture: the
@@ -875,7 +890,9 @@ fn stub_reopen_is_refused_at_the_picture_and_keeps_the_open_tab() {
         "{outcomes:?}"
     );
     assert_eq!(outcomes[1], Some(Outcome::AlreadyOpen));
-    assert!(restores.report()[1].starts_with("a.fcad – not opened: "));
+    assert!(
+        restores.report(ferritecad_ui::Language::English)[1].starts_with("a.fcad – not opened: ")
+    );
 }
 
 /// Open CASCADE without the sketch solver: two files kept at Quit are reopened by
@@ -942,11 +959,13 @@ fn reopen_waits_for_a_gesture_and_is_offered_only_with_a_list() {
     let refused = offered(&folder);
     assert!(!refused.can_begin());
     assert!(
-        refused.refused().is_some_and(
-            |why| why.contains("(unknown-version)") && why.contains("Nothing was opened")
-        ),
+        refused
+            .refused(ferritecad_ui::Language::English)
+            .is_some_and(
+                |why| why.contains("(unknown-version)") && why.contains("Nothing was opened")
+            ),
         "{:?}",
-        refused.refused()
+        refused.refused(ferritecad_ui::Language::English)
     );
 }
 

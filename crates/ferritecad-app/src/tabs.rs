@@ -449,12 +449,7 @@ impl Tabs {
         }
     }
 
-    #[cfg(test)]
-    pub(crate) fn description(&self, active: &Sessions, tab: TabId) -> String {
-        self.description_in(active, tab, ferritecad_ui::Language::English)
-    }
-
-    pub(crate) fn description_in(
+    pub(crate) fn description(
         &self,
         active: &Sessions,
         tab: TabId,
@@ -465,7 +460,7 @@ impl Tabs {
             .and_then(Sessions::export_source)
             .map(|snapshot| {
                 let accepted = crate::dates::unix_ms(snapshot.accepted_at);
-                let date = crate::dates::Date::new_in(accepted, crate::dates::now(), lang);
+                let date = crate::dates::Date::new(accepted, crate::dates::now(), lang);
                 crate::language::phrases::tab_description(lang, &snapshot.contents, &date.short)
             })
             .unwrap_or_default()
@@ -709,12 +704,13 @@ impl Tabs {
                     generation: pass.generation,
                 }),
         });
-        active.status = format!(
-            "Showing {}…",
-            self.hidden(target)
-                .and_then(|hidden| hidden.sessions.name())
-                .unwrap_or_default()
-        );
+        let shown_name = self
+            .hidden(target)
+            .and_then(|hidden| hidden.sessions.name())
+            .unwrap_or_default();
+        active.status = crate::language::Localized::from_phrase(|lang| {
+            crate::language::phrases::showing_tab(lang, &shown_name)
+        });
         Ok(generation)
     }
 
@@ -835,9 +831,13 @@ impl Tabs {
         if let Err(error) = shown {
             active.finish_switch(generation);
             active.status = if error.kind() == ferritecad_types::ErrorKind::Cancellation {
-                "Switching tabs cancelled; this document stays.".to_owned()
+                crate::language::text!("Switching tabs cancelled; this document stays.").into()
             } else {
-                format!("The other document could not be shown; this one stays: {error}")
+                let error_text = error.to_string();
+                crate::language::Localized::pair(
+                    format!("The other document could not be shown; this one stays: {error_text}"),
+                    format!("Не удалось открыть другой документ; остался текущий: {error_text}"),
+                )
             };
             if switch.after == Some(After::Quit) {
                 self.abort_quit();

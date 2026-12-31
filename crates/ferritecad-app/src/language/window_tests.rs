@@ -284,7 +284,10 @@ fn ribbon_width_and_breakpoints_match_english_at_both_scales_and_themes() {
     }
 }
 
-fn unexpected_latin_words(strings: &[String], extra_allowed: &[&str]) -> Vec<(String, String)> {
+pub(crate) fn unexpected_latin_words(
+    strings: &[String],
+    extra_allowed: &[&str],
+) -> Vec<(String, String)> {
     const ALLOWED: &[&str] = &[
         // Product name and bilingual language switcher choices
         "FerriteCAD",
@@ -298,6 +301,7 @@ fn unexpected_latin_words(strings: &[String], extra_allowed: &[&str]) -> Vec<(St
         "MF", // from "3MF"
         "SVG",
         "PDF",
+        "CSV",
         "UUID",
         // Axes, datum planes and expression units
         "X",
@@ -842,4 +846,875 @@ fn russian_frame_time_matches_english_within_budget() {
             "Russian frame time regressed sharply: en={en}ns ru={ru}ns ratio={ratio:.4}"
         );
     }
+}
+
+fn collect_accesskit_strings(output: &egui::FullOutput, bag: &mut Vec<String>) {
+    if let Some(update) = &output.platform_output.accesskit_update {
+        for (_, node) in &update.nodes {
+            if let Some(label) = node.label() {
+                // `egui::Window` hardcodes "Hide"/"Show" as the AccessKit label of its
+                // title-bar collapse triangle (not visible text; cannot be overridden in egui).
+                if !(node.role() == egui::accesskit::Role::Button
+                    && matches!(label, "Hide" | "Show"))
+                {
+                    bag.push(label.to_owned());
+                }
+            }
+            if let Some(desc) = node.description() {
+                bag.push(desc.to_owned());
+            }
+        }
+    }
+}
+
+fn audit_russian_form_frame(
+    ctx: &egui::Context,
+    output: &egui::FullOutput,
+    form_name: &str,
+    extra_allowed: &[&str],
+) {
+    let mut bag = Vec::new();
+    collect_output_strings(output, &mut bag);
+    collect_accesskit_strings(output, &mut bag);
+    // Keep checking the Russian prefix of preview refusal lines; upstream `CadError`
+    // messages (`invalid input: ...`) are translated at the boundary in PR #3.
+    // Parameter names (`Fillet1`, `Offset1`, etc.) stay ASCII by design.
+    let bag: Vec<String> = bag
+        .into_iter()
+        .filter(|s| !s.starts_with("invalid input: "))
+        .map(|s| {
+            if s.starts_with("Предпросмотр недоступен: ") {
+                "Предпросмотр недоступен:".to_owned()
+            } else if let Some((_, tail)) = s.split_once(" · Править в параметрах")
+            {
+                format!("· Править в параметрах{tail}")
+            } else if s.starts_with("Создаст ") {
+                "Создаст".to_owned()
+            } else {
+                s
+            }
+        })
+        .collect();
+    let bad = unexpected_latin_words(&bag, extra_allowed);
+    assert!(
+        bad.is_empty(),
+        "Form {form_name:?} leaked unexpected Latin words in Russian: {bad:#?}"
+    );
+
+    // Check right-panel 988pt layout: editable fields >= 60pt, dimensional rows single-line & unclipped.
+    let panel_x = 988.0 - 300.0; // right panel sits on the right side of the 988pt window
+    let text_input_ids: BTreeSet<_> = output
+        .platform_output
+        .accesskit_update
+        .as_ref()
+        .map(|tree| {
+            tree.nodes
+                .iter()
+                .filter(|(_, n)| n.role() == egui::accesskit::Role::TextInput)
+                .map(|(id, _)| *id)
+                .collect()
+        })
+        .unwrap_or_default();
+
+    let input_rects: Vec<egui::Rect> = ctx.viewport(|v| {
+        v.prev_pass
+            .widgets
+            .layers()
+            .flat_map(|(_, widgets)| widgets)
+            .filter(|w| {
+                text_input_ids.contains(&w.id.accesskit_id())
+                    && w.enabled
+                    && w.rect.is_positive()
+                    && w.rect.left() >= panel_x
+            })
+            .map(|w| w.rect)
+            .collect()
+    });
+
+    for r in &input_rects {
+        assert!(
+            r.right() <= 988.5,
+            "Form {form_name:?}: right-panel TextInput {r:?} clips past 988pt"
+        );
+        assert!(
+            r.width() >= 59.5,
+            "Form {form_name:?}: right-panel TextInput width {:.1}pt < 60pt ({r:?})",
+            r.width()
+        );
+    }
+
+    // Check dimensional labels in the right panel: label + unit stay single-line and aligned with their field.
+    for shape in &output.shapes {
+        let egui::Shape::Text(t) = &shape.shape else {
+            continue;
+        };
+        let txt = t.galley.text();
+        if txt.is_empty() {
+            continue;
+        }
+        let bounds = t.visual_bounding_rect();
+        if !bounds.is_finite() || bounds.left() < panel_x {
+            continue;
+        }
+        assert!(
+            bounds.max.x <= 988.5,
+            "Form {form_name:?}: right-panel text {txt:?} ({bounds:?}) overflows 988pt"
+        );
+        let has_unit_suffix = txt.ends_with("(mm)")
+            || txt.ends_with("(mm):")
+            || txt.ends_with("(deg)")
+            || txt.ends_with("(deg):")
+            || txt.ends_with("(rad)")
+            || txt.ends_with("(°)");
+        if has_unit_suffix {
+            assert_eq!(
+                t.galley.rows.len(),
+                1,
+                "Form {form_name:?}: dimensional label {txt:?} wrapped onto {} lines at 988pt ({bounds:?})",
+                t.galley.rows.len()
+            );
+            // If a TextInput shares this row, verify it sits to the right without overlapping or clipping.
+            for ir in &input_rects {
+                if (ir.center().y - bounds.center().y).abs() <= 10.0 {
+                    assert!(
+                        ir.left() >= bounds.right() - 2.0,
+                        "Form {form_name:?}: dimensional label {txt:?} ({bounds:?}) overlaps input {ir:?}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn all_russian_forms_have_no_unexpected_latin_and_fit_988pt_panel() {
+    use ferritecad_document::{
+        DatumPlane, Document, EditChange, EndCondition, Expression, FeatureAddition, Sketch,
+        SketchCurve, SketchGeometry, SolidOperation,
+    };
+    use ferritecad_types::{ObjectId, StableEntityId, Transform, Vec3};
+
+    // 1. Audit start/modal/export dialogs in ferritecad-ui at 988x768.
+    {
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        configure_context(&ctx, Language::Russian, egui::Theme::Light, 1.0);
+        let raw = || egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(988., 768.),
+            )),
+            ..Default::default()
+        };
+        let check_dialog = |name: &str, draw: &mut dyn FnMut(&mut egui::Ui)| {
+            let mut out = egui::FullOutput::default();
+            for _ in 0..3 {
+                out = ctx.run_ui(raw(), |ui| draw(ui));
+                out.textures_delta.clear();
+            }
+            audit_russian_form_frame(&ctx, &out, name, &["fcad"]);
+        };
+
+        // New document form (Empty + SamplePlate)
+        let mut new_form = ferritecad_ui::NewDocumentForm {
+            content: ferritecad_ui::NewContent::Empty,
+            width: "60".into(),
+            depth: "40".into(),
+            height: "10".into(),
+            refusal: None,
+            can_create: true,
+        };
+        check_dialog("NewDocument(Empty)", &mut |ui| {
+            let _ = ferritecad_ui::new_document_form(ui, Some(&mut new_form));
+        });
+        new_form.content = ferritecad_ui::NewContent::SamplePlate;
+        check_dialog("NewDocument(SamplePlate)", &mut |ui| {
+            let _ = ferritecad_ui::new_document_form(ui, Some(&mut new_form));
+        });
+
+        // Close form, Open over New, Replace confirmation
+        check_dialog("CloseForm", &mut |ui| {
+            let _ = ferritecad_ui::close_form_panel(
+                ui,
+                Some(ferritecad_ui::CloseFormPanel {
+                    document: "корпус.fcad",
+                    quitting: false,
+                }),
+            );
+        });
+        check_dialog("OpenOverNew", &mut |ui| {
+            let _ = ferritecad_ui::open_over_new_panel(
+                ui,
+                Some(ferritecad_ui::OpenOverNewPanel {
+                    file: "корпус.fcad",
+                    losing: "введённые размеры будут потеряны",
+                    can_discard: true,
+                }),
+            );
+        });
+        check_dialog("ReplaceConfirmation", &mut |ui| {
+            let _ = ferritecad_ui::replace_confirmation(ui, Some("корпус.fcad"));
+        });
+        // STL / 3MF export form
+        let mut stl_form = ferritecad_ui::StlExportForm {
+            three_mf: false,
+            open_in_slicer: false,
+            imports: Vec::new(),
+            count: "2 тела · 1 файл".into(),
+            length_unit: ferritecad_types::Unit::Millimeter,
+            angle_unit: ferritecad_types::Unit::Degree,
+            bodies: vec![ferritecad_ui::StlBodyRow {
+                id: ObjectId::new(),
+                label: "Тело 1".into(),
+            }],
+            selected: Vec::new(),
+            hovered: None,
+            separate: false,
+            linear_mm: "0.02".into(),
+            angular_rad: "10".into(),
+            error: None,
+        };
+        check_dialog("StlExportForm(STL)", &mut |ui| {
+            let _ = ferritecad_ui::stl_export_form(ui, Some(&mut stl_form));
+        });
+        stl_form.three_mf = true;
+        check_dialog("StlExportForm(3MF)", &mut |ui| {
+            let _ = ferritecad_ui::stl_export_form(ui, Some(&mut stl_form));
+        });
+    }
+
+    // 2. Build a real Cyrillic-named document with a plate, closed sketch, point sketch and open line.
+    if !ferritecad_fixtures::native_dependencies(&[
+        (ferritecad_occt::is_available(), "OCCT"),
+        (ferritecad_eval::solver_available(), "PLANEGCS"),
+    ]) {
+        return;
+    }
+    let dir = tempfile::tempdir().expect("forms dir");
+    let path = dir.path().join("деталь.fcad");
+    let mut doc = Document::create(&path).expect("doc");
+    let xy_id = ObjectId::new();
+    let top_id = ObjectId::new();
+    let base_sketch_id = ObjectId::new();
+    let base_ext_id = ObjectId::new();
+    let body_id = ObjectId::new();
+    let profile_sketch_id = ObjectId::new();
+    let point_sketch_id = ObjectId::new();
+    let open_sketch_id = ObjectId::new();
+    let axis_id = ObjectId::new();
+    let rect_curves =
+        ferritecad_fixtures::datum_planes::circle(xy_id, [30., 20.], 30.).expect("base circle");
+    let circle_sketch =
+        ferritecad_fixtures::datum_planes::circle(top_id, [30., 20.], 8.).expect("circle");
+    doc.write_changes(&[
+        EditChange::AddDatumPlane {
+            object: xy_id,
+            name: Some("XY".into()),
+            plane: DatumPlane::Fixed {
+                placement: Transform::from_translation(Vec3::new(0., 0., 0.).expect("0"))
+                    .expect("id"),
+            },
+        },
+        EditChange::AddSketch {
+            object: base_sketch_id,
+            name: Some("Основание".into()),
+            sketch: rect_curves,
+        },
+        EditChange::AddBody {
+            object: body_id,
+            name: Some("Тело 1".into()),
+            feature_object: base_ext_id,
+            feature_name: Some("Вытягивание 1".into()),
+            feature: FeatureAddition::Extrude {
+                profile: base_sketch_id,
+                regions: Vec::new(),
+                end_condition: EndCondition::Blind {
+                    distance: Expression::constant(10.).expect("h"),
+                },
+                reversed: false,
+                operation: SolidOperation::NewBody,
+            },
+        },
+        EditChange::AddDatumPlane {
+            object: top_id,
+            name: Some("Верх".into()),
+            plane: DatumPlane::Offset {
+                from: xy_id,
+                distance_mm: Expression::constant(10.).expect("10"),
+            },
+        },
+        EditChange::AddSketch {
+            object: profile_sketch_id,
+            name: Some("Профиль 1".into()),
+            sketch: circle_sketch,
+        },
+        EditChange::AddSketch {
+            object: point_sketch_id,
+            name: Some("Точки 1".into()),
+            sketch: Sketch {
+                plane: top_id,
+                curves: vec![SketchCurve {
+                    id: StableEntityId::new(),
+                    construction: false,
+                    projection: None,
+                    geometry: SketchGeometry::Point {
+                        at: ferritecad_document::Point2::new(30., 20.).expect("pt"),
+                    },
+                }],
+                constraints: Vec::new(),
+            },
+        },
+        EditChange::AddSketch {
+            object: open_sketch_id,
+            name: Some("Линия 1".into()),
+            sketch: Sketch {
+                plane: top_id,
+                curves: vec![SketchCurve {
+                    id: StableEntityId::new(),
+                    construction: false,
+                    projection: None,
+                    geometry: SketchGeometry::Line {
+                        start: ferritecad_document::Point2::new(10., 10.).expect("a"),
+                        end: ferritecad_document::Point2::new(50., 30.).expect("b"),
+                    },
+                }],
+                constraints: Vec::new(),
+            },
+        },
+        EditChange::AddDatumAxis {
+            object: axis_id,
+            name: Some("Ось 1".into()),
+            axis: ferritecad_document::DatumAxis::Planes {
+                first: ferritecad_document::DatumReference::Plane { object: xy_id },
+                second: ferritecad_document::DatumReference::Plane { object: top_id },
+            },
+        },
+        EditChange::AddParameter {
+            object: ObjectId::new(),
+            name: "thickness".into(),
+            dimension: ferritecad_types::Dimension::Length,
+            expression: "10 mm".into(),
+        },
+    ])
+    .expect("write fixture");
+    doc.close().expect("close");
+
+    let mut w = open(&path, Drawn::Native);
+    let mut ui = Ui::new(&mut w);
+    ui.size = egui::vec2(988., 768.);
+    ui.ctx.enable_accesskit();
+    configure_context(&ui.ctx, Language::Russian, egui::Theme::Light, 1.0);
+
+    // Extra allowlist: file extension, ASCII parameter name (parameters stay English by design),
+    // and standard thread/font identifiers shown in Thread/Text forms.
+    const FORM_EXTRA: &[&str] = &[
+        "fcad",
+        "step",
+        "stp",
+        "thickness",
+        "ISO",
+        "UNC",
+        "UNF",
+        "BSP",
+        "NPT",
+        "ANSI",
+        "DIN",
+        "Liberation",
+        "Sans",
+        "DejaVu",
+        "Noto",
+        "Arial",
+        "Helvetica",
+    ];
+
+    let audit_open = |w: &mut Window, ui: &mut Ui, label: &str| {
+        let out = ui.settle(w);
+        audit_russian_form_frame(&ui.ctx, &out, label, FORM_EXTRA);
+    };
+
+    let launch_edit = |w: &mut Window, obj: ObjectId, edit: ferritecad_ui::ModelEdit| -> bool {
+        let source = w.scene.edit_source.as_ref().expect("source");
+        let nav = w.tabs.model_navigation(w.sessions.tab());
+        let Some(row) = source
+            .model_tree
+            .rows
+            .iter()
+            .find(|r| r.id.0 == obj)
+            .map(|r| r.id)
+        else {
+            return false;
+        };
+        crate::commands::select_row(source, nav, row);
+        let action = ferritecad_ui::ModelAction {
+            tab: w.sessions.tab().key(),
+            epoch: nav.epoch,
+            row,
+            edit: crate::commands::Command::Edit(edit),
+        };
+        matches!(
+            crate::commands::launch(
+                action,
+                source,
+                &w.scene.sketches,
+                &mut w.creates,
+                &w.sessions,
+                &w.tabs,
+                &crate::Loads::default(),
+                &crate::exports::Exports::default(),
+                &w.input,
+                false,
+                Language::Russian,
+            ),
+            Ok(crate::commands::Launch::Opened(true))
+        )
+    };
+
+    let close_all = |w: &mut Window, ui: &mut Ui| {
+        w.creates.sketch.dismiss();
+        ui.settle(w);
+    };
+
+    // Audit every basic shape form (Box, Cylinder, Sphere, Cone, Torus)
+    let xy_frame = ferritecad_kernel::SketchPlane::new(
+        ferritecad_types::Point3::new(0., 0., 0.).expect("o"),
+        Vec3::new(1., 0., 0.).expect("x"),
+        Vec3::new(0., 0., 1.).expect("n"),
+    )
+    .expect("xy");
+    for shape in [
+        ferritecad_jobs::basic_shapes::Shape::Box,
+        ferritecad_jobs::basic_shapes::Shape::Cylinder,
+        ferritecad_jobs::basic_shapes::Shape::Sphere,
+        ferritecad_jobs::basic_shapes::Shape::Cone,
+        ferritecad_jobs::basic_shapes::Shape::Torus,
+    ] {
+        let path_now = w.sessions.export_path().expect("path");
+        let source = w.scene.edit_source.as_ref().expect("source");
+        assert!(w.creates.sketch.shapes.begin(
+            &path_now,
+            source,
+            shape,
+            ferritecad_jobs::basic_shapes::Support::Plane(xy_id),
+            xy_frame,
+            None,
+            Language::Russian,
+        ));
+        audit_open(&mut w, &mut ui, &format!("BasicShape({shape:?})"));
+        close_all(&mut w, &mut ui);
+    }
+
+    // Audit Plane / Axis / Point form tabs
+    {
+        let path_now = w.sessions.export_path().expect("path");
+        let source = w.scene.edit_source.as_ref().expect("source");
+        assert!(
+            w.creates
+                .sketch
+                .planes
+                .begin(&path_now, source, None, Language::Russian)
+        );
+        audit_open(&mut w, &mut ui, "Planes(Plane)");
+        for tab_label in ["Ось", "Точка"] {
+            let out = ui.settle(&mut w);
+            let at = rect(&out, tab_label, false).center();
+            ui.frame(&mut w, clicks(at));
+            audit_open(&mut w, &mut ui, &format!("Planes({tab_label})"));
+        }
+        close_all(&mut w, &mut ui);
+    }
+
+    // Audit ModelEdit forms launched on real objects
+    let edits_to_audit: &[(&str, ObjectId, ferritecad_ui::ModelEdit)] = &[
+        (
+            "Extrude",
+            profile_sketch_id,
+            ferritecad_ui::ModelEdit::Extrude,
+        ),
+        (
+            "Revolve",
+            profile_sketch_id,
+            ferritecad_ui::ModelEdit::Revolve,
+        ),
+        ("Sweep", profile_sketch_id, ferritecad_ui::ModelEdit::Sweep),
+        ("Loft", profile_sketch_id, ferritecad_ui::ModelEdit::Loft),
+        ("Helix", profile_sketch_id, ferritecad_ui::ModelEdit::Helix),
+        (
+            "EditExtrude",
+            base_ext_id,
+            ferritecad_ui::ModelEdit::EditExtrude,
+        ),
+        ("Shell", body_id, ferritecad_ui::ModelEdit::Shell),
+        ("Draft", body_id, ferritecad_ui::ModelEdit::Draft),
+        (
+            "DeleteFaces",
+            body_id,
+            ferritecad_ui::ModelEdit::DeleteFaces,
+        ),
+        ("MoveFaces", body_id, ferritecad_ui::ModelEdit::MoveFaces),
+        ("Thread", body_id, ferritecad_ui::ModelEdit::Thread),
+        ("Lip", body_id, ferritecad_ui::ModelEdit::Lip),
+        ("Snap", body_id, ferritecad_ui::ModelEdit::Snap),
+        ("Joint", body_id, ferritecad_ui::ModelEdit::Joint),
+        ("Grid", body_id, ferritecad_ui::ModelEdit::Grid),
+        ("Pattern", body_id, ferritecad_ui::ModelEdit::Pattern),
+        ("Mirror", body_id, ferritecad_ui::ModelEdit::Mirror),
+    ];
+    for &(label, obj, edit) in edits_to_audit {
+        assert!(
+            launch_edit(&mut w, obj, edit),
+            "failed to open form {label}"
+        );
+        audit_open(&mut w, &mut ui, label);
+        close_all(&mut w, &mut ui);
+    }
+
+    // Audit Cut, Fillet, Chamfer, Hole, Boss, Rib, Pipe, Combine, Move/Copy/Scale, Split
+    {
+        let path_now = w.sessions.export_path().expect("path");
+        let source = w.scene.edit_source.as_ref().expect("source");
+        assert!(w.creates.sketch.parameters.begin(source));
+        audit_open(&mut w, &mut ui, "Parameters");
+        close_all(&mut w, &mut ui);
+
+        let source = w.scene.edit_source.as_ref().expect("source");
+        assert!(w.creates.sketch.cuts.begin(&path_now, source, body_id));
+        audit_open(&mut w, &mut ui, "Cut");
+        close_all(&mut w, &mut ui);
+
+        let source = w.scene.edit_source.as_ref().expect("source");
+        assert!(
+            w.creates
+                .sketch
+                .fillets
+                .begin_selected(&path_now, source, body_id, None)
+        );
+        audit_open(&mut w, &mut ui, "Fillet");
+        close_all(&mut w, &mut ui);
+
+        let source = w.scene.edit_source.as_ref().expect("source");
+        assert!(
+            w.creates
+                .sketch
+                .chamfers
+                .begin_selected(&path_now, source, body_id, None)
+        );
+        audit_open(&mut w, &mut ui, "Chamfer");
+        close_all(&mut w, &mut ui);
+
+        let source = w.scene.edit_source.as_ref().expect("source");
+        assert!(w.creates.sketch.holes.begin(
+            &path_now,
+            source,
+            point_sketch_id,
+            Language::Russian
+        ));
+        audit_open(&mut w, &mut ui, "Hole");
+        close_all(&mut w, &mut ui);
+
+        let source = w.scene.edit_source.as_ref().expect("source");
+        assert!(
+            w.creates
+                .sketch
+                .boss
+                .begin(&path_now, source, point_sketch_id, Language::Russian)
+        );
+        audit_open(&mut w, &mut ui, "Boss");
+        close_all(&mut w, &mut ui);
+
+        let source = w.scene.edit_source.as_ref().expect("source");
+        assert!(
+            w.creates
+                .sketch
+                .rib
+                .begin(&path_now, source, open_sketch_id, Language::Russian)
+        );
+        audit_open(&mut w, &mut ui, "Rib");
+        close_all(&mut w, &mut ui);
+
+        let source = w.scene.edit_source.as_ref().expect("source");
+        assert!(
+            w.creates
+                .sketch
+                .pipe
+                .begin(&path_now, source, None, Language::Russian)
+        );
+        audit_open(&mut w, &mut ui, "Pipe");
+        close_all(&mut w, &mut ui);
+
+        let source = w.scene.edit_source.as_ref().expect("source");
+        assert!(w.creates.sketch.combine.begin(
+            &path_now,
+            source,
+            Some(body_id),
+            Language::Russian
+        ));
+        audit_open(&mut w, &mut ui, "Combine");
+        close_all(&mut w, &mut ui);
+
+        let source = w.scene.edit_source.as_ref().expect("source");
+        assert!(w.creates.sketch.placement.begin(
+            &path_now,
+            source,
+            body_id,
+            None,
+            Language::Russian
+        ));
+        audit_open(&mut w, &mut ui, "Move");
+        close_all(&mut w, &mut ui);
+
+        let source = w.scene.edit_source.as_ref().expect("source");
+        assert!(
+            w.creates
+                .sketch
+                .placement
+                .scale(&path_now, source, body_id, Language::Russian)
+        );
+        audit_open(&mut w, &mut ui, "Scale");
+        close_all(&mut w, &mut ui);
+
+        let source = w.scene.edit_source.as_ref().expect("source");
+        assert!(w.creates.sketch.placement.begin(
+            &path_now,
+            source,
+            body_id,
+            Some(ferritecad_document::CopySource::Body(body_id)),
+            Language::Russian,
+        ));
+        audit_open(&mut w, &mut ui, "Copy");
+        close_all(&mut w, &mut ui);
+
+        let source = w.scene.edit_source.as_ref().expect("source");
+        assert!(
+            w.creates
+                .sketch
+                .split
+                .begin(&path_now, source, body_id, Language::Russian)
+        );
+        audit_open(&mut w, &mut ui, "Split");
+        close_all(&mut w, &mut ui);
+    }
+
+    // Audit Rename form via Command::Rename
+    {
+        let source = w.scene.edit_source.as_ref().expect("source");
+        let nav = w.tabs.model_navigation(w.sessions.tab());
+        let row = source
+            .model_tree
+            .rows
+            .iter()
+            .find(|r| r.id.0 == body_id)
+            .expect("body row")
+            .id;
+        let action = ferritecad_ui::ModelAction {
+            tab: w.sessions.tab().key(),
+            epoch: nav.epoch,
+            row,
+            edit: crate::commands::Command::Rename,
+        };
+        assert!(matches!(
+            crate::commands::launch(
+                action,
+                source,
+                &w.scene.sketches,
+                &mut w.creates,
+                &w.sessions,
+                &w.tabs,
+                &crate::Loads::default(),
+                &crate::exports::Exports::default(),
+                &w.input,
+                false,
+                Language::Russian,
+            ),
+            Ok(crate::commands::Launch::Opened(true))
+        ));
+        audit_open(&mut w, &mut ui, "Rename");
+        close_all(&mut w, &mut ui);
+    }
+
+    // 3. Audit Sketch mode and EVERY sketch tool panel at 988x768!
+    {
+        assert!(launch_edit(
+            &mut w,
+            profile_sketch_id,
+            ferritecad_ui::ModelEdit::Sketch
+        ));
+        audit_open(&mut w, &mut ui, "SketchMode(Default)");
+        for tool_name in [
+            "Line",
+            "Rectangle",
+            "Circle",
+            "3-point arc",
+            "Slot",
+            "Polygon",
+            "Spline",
+            "Fillet",
+            "Chamfer",
+            "Trim",
+            "Mirror",
+            "Offset",
+            "Patterns",
+            "Project",
+            "Text",
+        ] {
+            let out = ui.settle(&mut w);
+            if let Some(r) = ui
+                .ctx
+                .data(|d| d.get_temp::<egui::Rect>(egui::Id::new(("top button", tool_name))))
+            {
+                ui.frame(&mut w, clicks(r.center()));
+                audit_open(&mut w, &mut ui, &format!("SketchTool({tool_name})"));
+            } else {
+                let _ = out;
+            }
+        }
+        close_all(&mut w, &mut ui);
+    }
+}
+
+#[test]
+fn all_creation_forms_name_new_objects_in_russian() {
+    // 1. Verify every object prefix maps to Russian nouns per lead conventions.
+    let expected_prefixes = [
+        ("Sketch", "Эскиз 1"),
+        ("Plane", "Плоскость 1"),
+        ("Axis", "Ось 1"),
+        ("Point", "Точка 1"),
+        ("Body", "Тело 1"),
+        ("Box", "Блок 1"),
+        ("Cylinder", "Цилиндр 1"),
+        ("Sphere", "Сфера 1"),
+        ("Cone", "Конус 1"),
+        ("Torus", "Тор 1"),
+        ("Face plane", "Плоскость грани 1"),
+        ("Section plane", "Плоскость сечения 1"),
+        ("Section axis", "Ось сечения 1"),
+        ("Extrude", "Вытягивание 1"),
+        ("Revolve", "Вращение 1"),
+        ("Sweep", "По пути 1"),
+        ("Loft", "По сечениям 1"),
+        ("Helix", "Спираль 1"),
+        ("Pipe", "Труба 1"),
+        ("Rib", "Ребро 1"),
+        ("Boss", "Стойка 1"),
+        ("Hole", "Отверстие 1"),
+        ("Cut", "Вырез 1"),
+        ("Cut tool", "Профиль выреза 1"),
+        ("Fillet", "Скругление 1"),
+        ("Chamfer", "Фаска 1"),
+        ("Shell", "Оболочка 1"),
+        ("Draft", "Уклон 1"),
+        ("Move faces", "Сдвиг граней 1"),
+        ("Delete faces", "Удаление граней 1"),
+        ("Thread", "Резьба 1"),
+        ("Lip", "Бортик 1"),
+        ("Groove", "Паз 1"),
+        ("Hook", "Крючок 1"),
+        ("Catch", "Ответная часть 1"),
+        ("Fingers", "Шипы 1"),
+        ("Sockets", "Гнёзда 1"),
+        ("Grid", "Решётка 1"),
+        ("Pattern", "Массив 1"),
+        ("Mirror", "Зеркало 1"),
+        ("Combine", "Булева операция 1"),
+        ("Move", "Сдвиг 1"),
+        ("Copy", "Копия 1"),
+        ("Scale", "Масштаб 1"),
+        ("Split", "Разделение 1"),
+        ("Keep solids", "Выбор частей 1"),
+        ("Emboss", "Рельеф 1"),
+        ("Engrave", "Гравировка 1"),
+    ];
+    for (en, ru) in expected_prefixes {
+        assert_eq!(
+            crate::object_names::next(&[], en, Language::Russian),
+            ru,
+            "Russian name mismatch for {en:?}"
+        );
+        assert_eq!(
+            crate::object_names::next(&[], en, Language::English),
+            format!("{en} 1"),
+            "English name mismatch for {en:?}"
+        );
+    }
+
+    // 2. Verify live creation forms emit Russian names in EditChange when UI is Russian.
+    let (_root, path, _) = fixture(0);
+    let mut w = open(&path, Drawn::Mock);
+    let mut ui = Ui::new(&mut w);
+    ui.size = egui::vec2(1280., 800.);
+    configure_context(&ui.ctx, Language::Russian, egui::Theme::Light, 1.0);
+
+    // Basic shape Box -> emits "Блок 1" and "Профиль блока 1"
+    let path_now = w.sessions.export_path().expect("path");
+    let source = w.scene.edit_source.as_ref().expect("source");
+    let plane_id = source
+        .objects
+        .iter()
+        .find(|o| matches!(o.payload, ferritecad_document::ObjectPayload::DatumPlane(_)))
+        .expect("datum plane")
+        .id;
+    let xy_frame = ferritecad_kernel::SketchPlane::new(
+        ferritecad_types::Point3::new(0., 0., 0.).expect("o"),
+        ferritecad_types::Vec3::new(1., 0., 0.).expect("x"),
+        ferritecad_types::Vec3::new(0., 0., 1.).expect("n"),
+    )
+    .expect("xy");
+    assert!(w.creates.sketch.shapes.begin(
+        &path_now,
+        source,
+        ferritecad_jobs::basic_shapes::Shape::Box,
+        ferritecad_jobs::basic_shapes::Support::Plane(plane_id),
+        xy_frame,
+        None,
+        Language::Russian,
+    ));
+    let out = ui.settle(&mut w);
+    let apply_at = rect(&out, "Применить", false).center();
+    ui.frame(&mut w, clicks(apply_at));
+    let req = w
+        .creates
+        .sketch
+        .take_model_request()
+        .expect("Box edit request");
+    let names: Vec<&str> = req
+        .changes
+        .iter()
+        .filter_map(|c| match c {
+            ferritecad_document::EditChange::AddBody { name, .. }
+            | ferritecad_document::EditChange::AddSketch { name, .. }
+            | ferritecad_document::EditChange::AddDatumPlane { name, .. } => name.as_deref(),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        names.contains(&"Блок") && names.contains(&"Профиль блока"),
+        "expected Russian Box names in {names:?}"
+    );
+    w.creates.sketch.dismiss();
+
+    // Datum Point -> emits "Точка 1"
+    let source = w.scene.edit_source.as_ref().expect("source");
+    assert!(
+        w.creates
+            .sketch
+            .planes
+            .construct(&path_now, source, false, Language::Russian)
+    );
+    let out = ui.settle(&mut w);
+    let apply_at = rect(&out, "Применить", false).center();
+    ui.frame(&mut w, clicks(apply_at));
+    let req = w
+        .creates
+        .sketch
+        .take_model_request()
+        .expect("Point edit request");
+    assert!(
+        req.changes.iter().any(|c| matches!(
+            c,
+            ferritecad_document::EditChange::AddDatumPoint { name: Some(n), .. } if n == "Точка 1"
+        )),
+        "expected Точка 1 in {:?}",
+        req.changes
+    );
+    w.creates.sketch.dismiss();
 }

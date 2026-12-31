@@ -130,6 +130,8 @@ impl Tool {
         let Some(query) = self.query() else {
             return false;
         };
+        let lang = ferritecad_ui::Language::of(ctx);
+        let measuring = ferritecad_ui::Text::new("Measuring…", "Измерение…").get(lang);
         let trial = match view {
             View::Pending => {
                 // The last image can outlive its candidate during debounce.
@@ -137,7 +139,7 @@ impl Tool {
                 self.result = None;
                 self.version = None;
                 if self.second.is_some() {
-                    nav.measurement_status = Some("Measuring…".into());
+                    nav.measurement_status = Some(measuring.into());
                     return true;
                 }
                 return false;
@@ -159,17 +161,26 @@ impl Tool {
             return false;
         }
         match &self.result {
-            None => nav.measurement_status = Some("Measuring…".into()),
-            Some(Ok(Reading::Pair(m))) => nav.dimension = Some(dimension(m, units)),
+            None => nav.measurement_status = Some(measuring.into()),
+            Some(Ok(Reading::Pair(m))) => nav.dimension = Some(dimension(m, units, lang)),
             Some(Err(e)) => {
                 let text = match e {
-                    CadError::Input { .. } if trial.is_none() => {
-                        "Measurement cleared. An element is no longer available.".to_owned()
-                    }
-                    CadError::Input { .. } => {
-                        "An element is unavailable in the preview.".to_owned()
-                    }
-                    _ => format!("Cannot measure: {e}"),
+                    CadError::Input { .. } if trial.is_none() => ferritecad_ui::Text::new(
+                        "Measurement cleared. An element is no longer available.",
+                        "Измерение сброшено. Элемент больше недоступен.",
+                    )
+                    .get(lang)
+                    .to_owned(),
+                    CadError::Input { .. } => ferritecad_ui::Text::new(
+                        "An element is unavailable in the preview.",
+                        "Элемент недоступен в предпросмотре.",
+                    )
+                    .get(lang)
+                    .to_owned(),
+                    _ => match lang {
+                        ferritecad_ui::Language::English => format!("Cannot measure: {e}"),
+                        ferritecad_ui::Language::Russian => format!("Не удалось измерить: {e}"),
+                    },
                 };
                 nav.measurement_status = Some(text.as_str().into());
                 if trial.is_none() {
@@ -183,7 +194,11 @@ impl Tool {
     }
 }
 
-fn dimension(m: &ferritecad_kernel::Between, units: SketchUnits) -> Dimension {
+fn dimension(
+    m: &ferritecad_kernel::Between,
+    units: SketchUnits,
+    lang: ferritecad_ui::Language,
+) -> Dimension {
     let unit = units.length_unit();
     let places = (7. + unit.per_base_unit().log10()).ceil() as usize;
     let length = |mm: f64| {
@@ -193,11 +208,11 @@ fn dimension(m: &ferritecad_kernel::Between, units: SketchUnits) -> Dimension {
     let distance = |mm| format!("{} {}", length(mm), unit.symbol());
     let mut angle = None;
     let primary = m.relation.map(|relation| match relation {
-        Relation::ParallelPlanes(x) => ("Planes", distance(x)),
-        Relation::ParallelLines(x) => ("Lines", distance(x)),
-        Relation::AxisPlane(x) => ("Axis to plane", distance(x)),
-        Relation::AxisLine(x) => ("Axis to line", distance(x)),
-        Relation::Axes(x) => ("Axes", distance(x)),
+        Relation::ParallelPlanes(x) => (crate::language::tr!(lang, "Planes"), distance(x)),
+        Relation::ParallelLines(x) => (crate::language::tr!(lang, "Lines"), distance(x)),
+        Relation::AxisPlane(x) => (crate::language::tr!(lang, "Axis to plane"), distance(x)),
+        Relation::AxisLine(x) => (crate::language::tr!(lang, "Axis to line"), distance(x)),
+        Relation::Axes(x) => (crate::language::tr!(lang, "Axes"), distance(x)),
         Relation::Angle { radians, rays } => {
             angle = Some((rays, radians));
             // Sketch labels can abbreviate values with an ellipsis. Keep the
@@ -205,9 +220,13 @@ fn dimension(m: &ferritecad_kernel::Between, units: SketchUnits) -> Dimension {
             let value = if units.angle_unit() == ferritecad_types::Unit::Degree {
                 format!("{}°", trimmed(format!("{:.8}", radians.to_degrees())))
             } else {
-                format!("{} rad", trimmed(format!("{radians:.10}")))
+                format!(
+                    "{} {}",
+                    trimmed(format!("{radians:.10}")),
+                    ferritecad_types::Unit::Radian
+                )
             };
-            ("Angle", value)
+            (crate::language::tr!(lang, "Angle"), value)
         }
     });
     let [x, y, z] = m.delta().map(length);
@@ -254,7 +273,7 @@ mod tests {
                 points: [[0.; 3], [7., 0., 0.]],
                 relation: Some(relation),
             };
-            let result = dimension(&m, SketchUnits::default());
+            let result = dimension(&m, SketchUnits::default(), ferritecad_ui::Language::English);
             assert_eq!(result.primary, Some((label, "10 mm".into())));
             assert_eq!(result.minimum, "7 mm");
             assert!(result.angle.is_none());
@@ -272,7 +291,7 @@ mod tests {
                     rays: [[0.; 3]; 2],
                 }),
             };
-            dimension(&m, SketchUnits::default())
+            dimension(&m, SketchUnits::default(), ferritecad_ui::Language::English)
                 .primary
                 .expect("angle")
                 .1

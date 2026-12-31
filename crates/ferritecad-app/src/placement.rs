@@ -67,6 +67,7 @@ struct Form {
     axis: Option<Ref>,
     planes_pair: [Option<Ref>; 2],
     slot: usize,
+    lang: ferritecad_ui::Language,
     problem: Option<String>,
 }
 
@@ -77,7 +78,11 @@ impl Editor {
             return None;
         }
         Some(crate::size_handles::Field {
-            label: ["X", "Y", "Z"][slot],
+            label: [
+                ferritecad_ui::Text::new("X", "X"),
+                ferritecad_ui::Text::new("Y", "Y"),
+                ferritecad_ui::Text::new("Z", "Z"),
+            ][slot],
             text: &mut f.xyz[slot],
             saved: match &f.saved {
                 Some((_, Motion::Translate { x, y, z })) => Some([x, y, z][slot]),
@@ -102,6 +107,7 @@ impl Editor {
         source: &Source,
         body: ObjectId,
         link: Option<CopySource>,
+        lang: ferritecad_ui::Language,
     ) -> bool {
         if self.active() {
             return false;
@@ -116,9 +122,13 @@ impl Editor {
             version: source.version,
             object,
             body: if copy { ObjectId::new() } else { body },
-            name: crate::object_names::next(&source.objects, if copy { "Copy" } else { "Move" }),
+            name: crate::object_names::next(
+                &source.objects,
+                if copy { "Copy" } else { "Move" },
+                lang,
+            ),
             body_name: if copy {
-                crate::object_names::next(&source.objects, "Body")
+                crate::object_names::next(&source.objects, "Body", lang)
             } else {
                 source.object_name(body).into()
             },
@@ -138,6 +148,7 @@ impl Editor {
             axis: None,
             planes_pair: [None; 2],
             slot: 0,
+            lang,
             problem: None,
         };
         for o in &source.objects {
@@ -159,7 +170,13 @@ impl Editor {
         true
     }
 
-    pub(crate) fn edit(&mut self, path: &Path, source: &Source, id: ObjectId) -> bool {
+    pub(crate) fn edit(
+        &mut self,
+        path: &Path,
+        source: &Source,
+        id: ObjectId,
+        lang: ferritecad_ui::Language,
+    ) -> bool {
         let (link, motion) = match source
             .objects
             .iter()
@@ -173,7 +190,7 @@ impl Editor {
         let Some(body) = source.body_of(id) else {
             return false;
         };
-        if !self.begin(path, source, body, link) {
+        if !self.begin(path, source, body, link, lang) {
             return false;
         }
         let f = self.form.as_mut().expect("just opened");
@@ -220,10 +237,22 @@ impl Editor {
         preview: &mut Preview,
     ) {
         let Some(f) = self.form.as_mut() else { return };
+        use crate::language::tr;
+        let lang = ferritecad_ui::Language::from_ui(ui);
+        f.lang = lang;
         let title = if f.saved.is_some() {
-            format!("Edit {} · {}", f.command(), f.name)
+            match (lang, f.command()) {
+                (ferritecad_ui::Language::English, cmd) => format!("Edit {cmd} · {}", f.name),
+                (ferritecad_ui::Language::Russian, "Scale") => {
+                    format!("Правка масштаба · {}", f.name)
+                }
+                (ferritecad_ui::Language::Russian, "Copy") => {
+                    format!("Правка копии · {}", f.name)
+                }
+                (ferritecad_ui::Language::Russian, _) => format!("Правка сдвига · {}", f.name),
+            }
         } else {
-            f.command().into()
+            crate::language::phrases::object_prefix(lang, f.command()).into()
         };
         let panel = Panel::fields(ui, &title, running, |ui| {
             ui.add_enabled_ui(self.blocked.is_none(), |ui| f.fields(ui));
@@ -267,7 +296,7 @@ impl Editor {
                         ui.label(e.to_string());
                     }
                     Ok(c) if c.is_empty() => {
-                        ui.small("No changes.");
+                        ui.small(tr!(lang, "No changes."));
                     }
                     _ => {}
                 }
@@ -328,9 +357,12 @@ impl Form {
                     _ => None,
                 };
                 Motion::Rotate {
-                    axis: self
-                        .axis
-                        .ok_or_else(|| CadError::input("Pick a straight edge or a sketch line."))?,
+                    axis: self.axis.ok_or_else(|| {
+                        CadError::input(crate::language::tr!(
+                            self.lang,
+                            "Pick a straight edge or a sketch line."
+                        ))
+                    })?,
                     angle: self
                         .inputs
                         .value(&self.angle, self.units.angle_unit(), old)?,
@@ -338,7 +370,10 @@ impl Form {
             }
             Method::Align => {
                 let [Some(from), Some(to)] = self.planes_pair else {
-                    return Err(CadError::input("Pick the two planes or planar faces."));
+                    return Err(CadError::input(crate::language::tr!(
+                        self.lang,
+                        "Pick the two planes or planar faces."
+                    )));
                 };
                 Motion::Align { from, to }
             }
@@ -378,38 +413,56 @@ impl Form {
     }
 
     fn fields(&mut self, ui: &mut egui::Ui) {
+        use crate::language::{text, tr};
+        let lang = ferritecad_ui::Language::from_ui(ui);
+        self.lang = lang;
         if let Some(link) = self.link {
-            ui.label(format!("Source · {}", self.names.get(link.id())));
+            ui.label(format!(
+                "{} · {}",
+                tr!(lang, "Source"),
+                self.names.get(link.id())
+            ));
             ui.small(match link {
-                CopySource::Body(_) => "Follows the Body, including later operations and rollback.",
-                CopySource::Feature(_) => "Follows edits through this operation only.",
+                CopySource::Body(_) => {
+                    tr!(
+                        lang,
+                        "Follows the Body, including later operations and rollback."
+                    )
+                }
+                CopySource::Feature(_) => tr!(lang, "Follows edits through this operation only."),
             });
-            ui.small("Choose a Body or operation in the tree to change the source.");
+            ui.small(tr!(
+                lang,
+                "Choose a Body or operation in the tree to change the source."
+            ));
         } else {
-            ui.label(format!("Body · {}", self.body_name));
+            ui.label(format!("{} · {}", tr!(lang, "Body"), self.body_name));
         }
         if self.method == Method::Scale {
             return self.scale_fields(ui);
         }
         ui.horizontal(|ui| {
             for (method, label) in [
-                (Method::Translate, "Translate"),
-                (Method::Rotate, "Rotate"),
-                (Method::Align, "Align"),
+                (Method::Translate, text!("Translate")),
+                (Method::Rotate, text!("Rotate")),
+                (Method::Align, text!("Align")),
             ] {
-                if ui.selectable_label(self.method == method, label).clicked() {
+                if ui
+                    .selectable_label(self.method == method, label.get(lang))
+                    .clicked()
+                {
                     self.method = method;
                     self.slot = 0;
                     self.problem = None;
                 }
             }
         });
-        let field = |ui: &mut egui::Ui, label: &str, s: &mut String, unit: Unit| {
+        let field = |ui: &mut egui::Ui, salt: &str, label: &str, s: &mut String, unit: Unit| {
             ui.horizontal(|ui| {
                 ui.label(format!("{label} ({unit})"));
-                ui.push_id(label, |ui| {
+                ui.push_id(salt, |ui| {
                     ui.add(ferritecad_ui::number(
-                        egui::TextEdit::singleline(s).desired_width(140.),
+                        egui::TextEdit::singleline(s).desired_width(115.),
                     ))
                 });
             });
@@ -418,27 +471,41 @@ impl Form {
             Method::Scale => unreachable!(),
             Method::Translate => {
                 for (label, s) in ["X", "Y", "Z"].into_iter().zip(&mut self.xyz) {
-                    field(ui, label, s, self.units.length_unit());
+                    field(ui, label, label, s, self.units.length_unit());
                 }
-                ui.small("Drag a numeric arrow or edit a formula in its field. Pick a face to align or a straight edge to rotate.");
+                ui.small(tr!(
+                    lang,
+                    "Drag a numeric arrow or edit a formula in its field. Pick a face to align or a straight edge to rotate."
+                ));
             }
             Method::Rotate => {
-                self.reference(ui, "Axis", 0, self.axis);
-                ui.small("You can also select an axis in the tree.");
-                field(ui, "Angle", &mut self.angle, self.units.angle_unit());
-                ui.small(
-                    "Pick a straight edge or a sketch line. Hold Shift to prefer sketch lines.",
+                self.reference(ui, tr!(lang, "Axis"), 0, self.axis);
+                ui.small(tr!(lang, "You can also select an axis in the tree."));
+                field(
+                    ui,
+                    "Angle",
+                    tr!(lang, "Angle"),
+                    &mut self.angle,
+                    self.units.angle_unit(),
                 );
+                ui.small(tr!(
+                    lang,
+                    "Pick a straight edge or a sketch line. Hold Shift to prefer sketch lines."
+                ));
             }
             Method::Align => {
-                self.reference(ui, "From", 0, self.planes_pair[0]);
-                self.reference(ui, "To", 1, self.planes_pair[1]);
-                ui.small("Align both origins, normals and X directions.");
+                self.reference(ui, tr!(lang, "From"), 0, self.planes_pair[0]);
+                self.reference(ui, tr!(lang, "To"), 1, self.planes_pair[1]);
+                ui.small(tr!(lang, "Align both origins, normals and X directions."));
             }
         }
     }
     fn reference(&mut self, ui: &mut egui::Ui, title: &str, i: usize, input: Option<Ref>) {
-        let label = input.map_or_else(|| "Pick…".into(), |r| self.label(r));
+        let lang = ferritecad_ui::Language::from_ui(ui);
+        let label = input.map_or_else(
+            || crate::language::tr!(lang, "Pick…").into(),
+            |r| self.label(r),
+        );
         let clicked = if let Some(r) = input {
             crate::references::link(ui, &format!("{title} · {label}"), r, self.slot == i).clicked()
         } else {

@@ -103,21 +103,26 @@ fn the_accepted_scene_hands_a_form_the_real_presentation_of_its_own_version() {
     let (mut scene, mut camera) = empty();
     assert!(scene.sketches.presentation(&source, sketch).is_none());
     let mut form = crate::sketch::Editor::default();
-    assert!(
-        !form
-            .viewport
-            .begin_with(&path, &source, &scene.sketches, sketch)
-    );
+    assert!(!form.viewport.begin_with(
+        &path,
+        &source,
+        &scene.sketches,
+        sketch,
+        ferritecad_ui::Language::English
+    ));
     arrive(&mut scene, &mut camera, &path, loaded);
     let facts = scene.edit_source.as_ref().expect("facts");
     assert_eq!(
         scene.sketches.presentation(facts, sketch),
         Some(&presentation)
     );
-    assert!(
-        form.viewport
-            .begin_with(&path, facts, &scene.sketches, sketch)
-    );
+    assert!(form.viewport.begin_with(
+        &path,
+        facts,
+        &scene.sketches,
+        sketch,
+        ferritecad_ui::Language::English
+    ));
     let shown = curves(&form);
     assert_eq!(shown.len(), presentation.curves().len());
     for (curve, built) in shown.iter().zip(presentation.curves()) {

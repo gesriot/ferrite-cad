@@ -94,7 +94,7 @@ pub(crate) struct Chains {
     last: Option<(Instant, Marked, egui::Pos2)>,
     selected: Option<Batch>,
     expanded: bool,
-    options: Vec<(&'static str, Option<Batch>)>,
+    options: Vec<(ferritecad_ui::Text, Option<Batch>)>,
     popup: Option<egui::Pos2>,
 }
 
@@ -122,6 +122,7 @@ impl Chains {
         face: FacePickId,
         double: bool,
     ) {
+        use crate::language::text;
         self.options.clear();
         let mut add = |label, marks| {
             self.options
@@ -133,10 +134,16 @@ impl Chains {
                     return;
                 };
                 let topo = topology::Topology::new(snapshot, i);
-                add("Tangent chain", topo.edges(edge, face, Group::Tangent));
+                add(
+                    text!("Tangent chain"),
+                    topo.edges(edge, face, Group::Tangent),
+                );
                 if !double && snapshot.edge_bounds_face(edge, face) {
-                    add("Face loop", topo.edges(edge, face, Group::Loop));
-                    add("All edges of face", topo.edges(edge, face, Group::All));
+                    add(text!("Face loop"), topo.edges(edge, face, Group::Loop));
+                    add(
+                        text!("All edges of face"),
+                        topo.edges(edge, face, Group::All),
+                    );
                 }
             }
             Marked::Face(seed) => {
@@ -144,7 +151,7 @@ impl Chains {
                     return;
                 };
                 let topo = topology::Topology::new(snapshot, i);
-                add("Tangent faces", topo.tangent_faces(seed));
+                add(text!("Tangent faces"), topo.tangent_faces(seed));
                 let mesh = &snapshot.meshes()[i];
                 let ordinal = (seed.to_raw() - mesh.pick_bases()[0] - 1) as usize;
                 if let Some(group) = details::groups(mesh)
@@ -156,7 +163,7 @@ impl Chains {
                         .into_iter()
                         .map(|j| Marked::Face(snapshot.face_of(i, j).expect("face of this mesh")))
                         .collect();
-                    add("Same hole or pocket", faces);
+                    add(text!("Same hole or pocket"), faces);
                 }
             }
             _ => {}
@@ -195,7 +202,7 @@ impl Chains {
             let actual = self
                 .options
                 .iter()
-                .find(|(label, _)| *label == "Same hole or pocket");
+                .find(|(label, _)| label.en == "Same hole or pocket");
             if expected
                 .iter()
                 .any(|e| e.meaning == Kind::Face.meaning(name))
@@ -218,11 +225,15 @@ impl Chains {
     }
 
     fn buttons(&mut self, ui: &mut egui::Ui) -> Option<Batch> {
+        let lang = ferritecad_ui::Language::from_ui(ui);
         let mut selected = None;
         for (label, batch) in &mut self.options {
-            let response = ui.add_enabled(batch.is_some(), egui::Button::new(*label));
+            let response = ui.add_enabled(batch.is_some(), egui::Button::new(label.get(lang)));
             if response
-                .on_disabled_hover_text("Some members have no unique name.")
+                .on_disabled_hover_text(crate::language::tr!(
+                    lang,
+                    "Some members have no unique name."
+                ))
                 .clicked()
             {
                 selected = batch.take();
@@ -402,10 +413,8 @@ impl crate::sketch::Editor {
 impl Picker {
     fn queue(&mut self, batch: Batch, toggle: Option<Marked>) {
         if self.primary != batch.kind || self.body != batch.body || self.version != batch.version {
-            self.receive(
-                self.primary,
-                Err("Choose geometry on the current body.".into()),
-            );
+            let reason = crate::language::tr!(self.lang, "Choose geometry on the current body.");
+            self.receive(self.primary, Err(reason.into()));
         } else {
             self.groups.push((batch, toggle));
         }
@@ -430,7 +439,7 @@ impl Picker {
                     .iter()
                     .any(|(m, item)| self.names.get(&item.reference.meaning) != Some(m))
             {
-                *refusal = Some(Self::STALE.into());
+                *refusal = Some(Self::stale_msg(self.lang).into());
                 continue;
             }
             let contains = |item: &PickedEntity| {
@@ -490,7 +499,10 @@ mod tests {
         let point = egui::pos2(300., 200.);
         let seed = Kind::Edge.reference(
             Kind::Edge
-                .unique(scene.edges.of(edge, snapshot))
+                .unique(
+                    scene.edges.of(edge, snapshot),
+                    ferritecad_ui::Language::English,
+                )
                 .expect("name"),
         );
         let mut editor = crate::sketch::Editor::default();

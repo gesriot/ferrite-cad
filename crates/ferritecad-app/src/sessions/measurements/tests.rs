@@ -134,7 +134,9 @@ fn pair(solid: Solid, unit: Unit, mm: f64) -> Result<()> {
     close(number(&p["cavity_volume"]), cavity_volume);
     if matches!(solid, Solid::Wall) && unit == Unit::Millimeter {
         assert_eq!(
-            lines(&measured).lines().last(),
+            lines(&measured, ferritecad_ui::Language::English)
+                .lines()
+                .last(),
             Some("Cavity volume  24000 mm³")
         );
     }
@@ -232,7 +234,12 @@ fn native_closed_shell_reports_its_cavity_separately_in_both_readers() -> Result
 
 #[test]
 fn details_print_no_digits_beyond_the_measured_accuracy() {
-    let print = |unit, geometry| lines(&Measured { unit, geometry });
+    let print = |unit, geometry| {
+        lines(
+            &Measured { unit, geometry },
+            ferritecad_ui::Language::English,
+        )
+    };
     let body = |size: f64, volume, area| Measurement::Body {
         centre: [0.; 3],
         moments: [0.; 3],

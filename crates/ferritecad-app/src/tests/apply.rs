@@ -147,7 +147,7 @@ fn refused_apply_matches_cli_and_clears_details_on_retry() {
 
     let mut w = open(&source, Drawn::Native);
     assert!(!apply(&mut w, request));
-    let outcome = w.sessions.outcome();
+    let outcome = w.sessions.outcome(ferritecad_ui::Language::English);
     assert_eq!(
         outcome.text,
         format!("Could not apply the change: {message}")
@@ -160,7 +160,10 @@ fn refused_apply_matches_cli_and_clears_details_on_retry() {
         .sessions
         .begin_apply(|_, _, _| std::thread::spawn(|| {}))
         .expect("retry");
-    assert_eq!(w.sessions.outcome().details, None);
+    assert_eq!(
+        w.sessions.outcome(ferritecad_ui::Language::English).details,
+        None
+    );
     assert_eq!(
         w.sessions.finish_apply(next, Err(CadError::Cancelled)),
         Edited::Failed

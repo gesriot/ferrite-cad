@@ -226,10 +226,18 @@ impl Editor {
             let work = self.work.take().expect("finished reading");
             let result = work.worker.join();
             if !work.cancel.is_cancelled() && work.checking {
+                let lang = ferritecad_ui::Language::of(ctx);
                 match result {
                     Ok(Ok((sheet, _))) => self.submit(version, sheet.plan),
                     Ok(Err(e)) => self.message = e.to_string(),
-                    Err(_) => self.message = "Could not validate this placement.".into(),
+                    Err(_) => {
+                        self.message = ferritecad_ui::Text::new(
+                            "Could not validate this placement.",
+                            "Не удалось проверить это размещение.",
+                        )
+                        .get(lang)
+                        .into();
+                    }
                 }
                 ctx.request_repaint();
                 return;
@@ -292,8 +300,14 @@ impl Editor {
                         self.message = e.to_string();
                     }
                     Err(_) => {
+                        let lang = ferritecad_ui::Language::of(ctx);
                         self.ready = None;
-                        self.message = "Could not read the sheet.".into();
+                        self.message = ferritecad_ui::Text::new(
+                            "Could not read the sheet.",
+                            "Не удалось прочитать лист.",
+                        )
+                        .get(lang)
+                        .into();
                     }
                 }
                 ctx.request_repaint();
@@ -423,17 +437,21 @@ impl Editor {
             .filter(|a| a.label.missing)
             .count();
         let changed = ready.changed.iter().filter(|v| **v).count();
+        let lang = ferritecad_ui::Language::from_ui(ui);
         let enabled = editable && !creating;
         ui.horizontal_wrapped(|ui| {
             ui.add_enabled_ui(enabled, |ui| {
                 for (kind, name) in [
-                    (None, "Select"),
-                    (Some(Kind::Length), "Length"),
-                    (Some(Kind::Distance), "Distance"),
-                    (Some(Kind::Diameter), "Diameter"),
-                    (Some(Kind::Radius), "Radius"),
-                    (Some(Kind::Angle), "Angle"),
-                    (Some(Kind::Hole), "Hole / thread"),
+                    (None, crate::language::tr!(lang, "Select")),
+                    (Some(Kind::Length), crate::language::tr!(lang, "Length")),
+                    (Some(Kind::Distance), crate::language::tr!(lang, "Distance")),
+                    (Some(Kind::Diameter), crate::language::tr!(lang, "Diameter")),
+                    (Some(Kind::Radius), crate::language::tr!(lang, "Radius")),
+                    (Some(Kind::Angle), crate::language::tr!(lang, "Angle")),
+                    (
+                        Some(Kind::Hole),
+                        crate::language::tr!(lang, "Hole / thread"),
+                    ),
                 ] {
                     if ui.selectable_label(self.tool == kind, name).clicked() {
                         self.placement = None;
@@ -445,8 +463,11 @@ impl Editor {
                 }
                 ui.separator();
                 if ui
-                    .button("Auto")
-                    .on_hover_text("Replace automatic dimensions and keep manual ones")
+                    .button(crate::language::tr!(lang, "Auto"))
+                    .on_hover_text(crate::language::tr!(
+                        lang,
+                        "Replace automatic dimensions and keep manual ones"
+                    ))
                     .clicked()
                 {
                     let old = ready.sheet.plan.clone();
@@ -457,7 +478,10 @@ impl Editor {
                     ready.sheet.plan = old;
                 }
                 let delete = ui
-                    .add_enabled(self.selected.is_some(), egui::Button::new("Delete"))
+                    .add_enabled(
+                        self.selected.is_some(),
+                        egui::Button::new(crate::language::tr!(lang, "Delete")),
+                    )
                     .clicked();
                 if enabled
                     && let Some(i) = self.selected
@@ -498,7 +522,7 @@ impl Editor {
             change = change.or(tool);
         }
         ui.horizontal_wrapped(|ui| {
-            ui.label("Title");
+            ui.label(crate::language::tr!(lang, "Title"));
             let title = ui.add_enabled(
                 editable,
                 egui::TextEdit::singleline(&mut self.title)
@@ -508,7 +532,11 @@ impl Editor {
             if ui
                 .add_enabled(
                     editable && (creating || self.title != plan.title),
-                    egui::Button::new(if creating { "Save sheet" } else { "Set title" }),
+                    egui::Button::new(if creating {
+                        crate::language::tr!(lang, "Save sheet")
+                    } else {
+                        crate::language::tr!(lang, "Set title")
+                    }),
                 )
                 .clicked()
                 || editable && title.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter))
@@ -517,7 +545,10 @@ impl Editor {
                 change = Some(plan.clone());
             }
             ui.separator();
-            if ui.selectable_label(self.zoom == 0, "Fit").clicked() {
+            if ui
+                .selectable_label(self.zoom == 0, crate::language::tr!(lang, "Fit"))
+                .clicked()
+            {
                 self.zoom = 0
             }
             if ui.selectable_label(self.zoom == 1, "150%").clicked() {
@@ -528,35 +559,52 @@ impl Editor {
             }
             ui.separator();
             if missing > 0 {
-                ui.colored_label(ui.visuals().error_fg_color, format!("{missing} missing"));
+                let text = match lang {
+                    ferritecad_ui::Language::English => format!("{missing} missing"),
+                    ferritecad_ui::Language::Russian => format!("Пропущено: {missing}"),
+                };
+                ui.colored_label(ui.visuals().error_fg_color, text);
             }
             if changed > 0 {
-                ui.colored_label(ui.visuals().hyperlink_color, format!("{changed} changed"));
+                let text = match lang {
+                    ferritecad_ui::Language::English => format!("{changed} changed"),
+                    ferritecad_ui::Language::Russian => format!("Изменено: {changed}"),
+                };
+                ui.colored_label(ui.visuals().hyperlink_color, text);
             }
             if busy {
-                ui.label("Applying the change…");
+                ui.label(crate::language::tr!(lang, "Applying the change…"));
             } else if updating {
-                ui.label("Building drawing…");
+                ui.label(crate::language::tr!(lang, "Building drawing…"));
             } else if let Some(error) = source.refusal.as_ref() {
                 ui.label(error);
             } else if !self.message.is_empty() {
                 ui.colored_label(ui.visuals().error_fg_color, &self.message);
             } else {
                 ui.label(if creating {
-                    "Save this sheet to start dimensioning."
+                    crate::language::tr!(lang, "Save this sheet to start dimensioning.")
                 } else {
                     match self.tool {
                         Some(kind) if self.picked.len() > usize::from(kind.paired()) => {
-                            "Click to place the dimension. Esc cancels."
+                            crate::language::tr!(lang, "Click to place the dimension. Esc cancels.")
                         }
                         Some(_) if !self.picked.is_empty() => {
-                            "Pick the second support in the same view."
+                            crate::language::tr!(lang, "Pick the second support in the same view.")
                         }
-                        Some(Kind::Hole) => "Pick a bore or a threaded wall.",
-                        Some(Kind::Radius | Kind::Diameter) => "Pick a circular edge.",
-                        Some(Kind::Distance) => "Pick an edge, an edge-on face or an axis.",
-                        Some(_) => "Pick an edge or axis.",
-                        None => "Drag a view or label. Double-click a dimension to edit it.",
+                        Some(Kind::Hole) => {
+                            crate::language::tr!(lang, "Pick a bore or a threaded wall.")
+                        }
+                        Some(Kind::Radius | Kind::Diameter) => {
+                            crate::language::tr!(lang, "Pick a circular edge.")
+                        }
+                        Some(Kind::Distance) => {
+                            crate::language::tr!(lang, "Pick an edge, an edge-on face or an axis.")
+                        }
+                        Some(_) => crate::language::tr!(lang, "Pick an edge or axis."),
+                        None => crate::language::tr!(
+                            lang,
+                            "Drag a view or label. Double-click a dimension to edit it."
+                        ),
                     }
                 });
             }
@@ -676,7 +724,13 @@ impl Editor {
                         return Some(plan);
                     }
                 } else if hit.clicked() {
-                    self.message = "These supports cannot be measured here. Pick again.".into();
+                    let lang = ferritecad_ui::Language::from_ui(ui);
+                    self.message = ferritecad_ui::Text::new(
+                        "These supports cannot be measured here. Pick again.",
+                        "Между этими элементами здесь нельзя поставить размер. Выберите другие.",
+                    )
+                    .get(lang)
+                    .into();
                     self.picked.clear();
                 }
             } else if let Some((key, pick)) = canvas.closest(sheet, kind, pos, &self.picked) {
@@ -686,7 +740,13 @@ impl Editor {
                     self.message.clear();
                 }
             } else if hit.clicked() {
-                self.message = "Choose a compatible named edge in this view.".into();
+                let lang = ferritecad_ui::Language::from_ui(ui);
+                self.message = ferritecad_ui::Text::new(
+                    "Choose a compatible named edge in this view.",
+                    "Выберите подходящее ребро на этом виде.",
+                )
+                .get(lang)
+                .into();
             }
             return None;
         }

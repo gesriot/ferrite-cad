@@ -21,11 +21,7 @@ impl Tool {
         )
     }
 
-    fn hint(self) -> &'static str {
-        self.hint_in(Language::English)
-    }
-
-    fn hint_in(self, lang: Language) -> &'static str {
+    fn hint(self, lang: Language) -> &'static str {
         match self {
             Hole => tr!(lang, "Click a sketch with hole centres."),
             Boss => tr!(lang, "Click a sketch with boss centres."),
@@ -88,7 +84,7 @@ impl<'a> Context<'_, 'a> {
         let Some(source) = self.scene.edit_source else {
             return direct;
         };
-        super::super::editing_available(source, self.idle).map_err(|e| self.err(e))?;
+        super::super::editing_available(source, self.idle, self.lang)?;
         if tool.sketch()
             && !self
                 .scene
@@ -148,11 +144,11 @@ impl Target {
         self.input = Some(Input::Picture);
     }
 
-    pub(crate) fn drawing(&mut self, id: Option<ObjectId>) {
+    pub(crate) fn drawing(&mut self, id: Option<ObjectId>, lang: Language) {
         if let Some(id) = id {
             self.row((id, None, None));
         } else {
-            self.problem = Some(self.tool.hint().into());
+            self.problem = Some(self.tool.hint(lang).into());
         }
     }
 
@@ -178,14 +174,14 @@ impl Target {
                         | Snap | Joint | Grid | NewSketch,
                         _,
                     )
-                    | (_, Pick::None | Pick::Other) => return Err(self.tool.hint_in(lang).into()),
+                    | (_, Pick::None | Pick::Other) => return Err(self.tool.hint(lang).into()),
                     _ => {}
                 }
                 context.pick = scene.pick;
             }
         }
         match context.resolve_input(self.tool)? {
-            Start::Choose(..) => Err(self.tool.hint_in(lang).into()),
+            Start::Choose(..) => Err(self.tool.hint(lang).into()),
             start => Ok(start),
         }
     }
@@ -218,7 +214,7 @@ impl Target {
             }
         }
         ui.heading(target.tool.command().name.get(lang).trim_end_matches('…'));
-        ui.label(target.tool.hint_in(lang));
+        ui.label(target.tool.hint(lang));
         if target.plane() {
             let mut selected = None;
             ui.horizontal_wrapped(|ui| {
@@ -233,7 +229,7 @@ impl Target {
             });
             if let (Some(base), Some(path), Some(source)) =
                 (selected, scene.document, scene.edit_source)
-                && editor.viewport.begin_base_in(path, source, base, lang)
+                && editor.viewport.begin_base(path, source, base, lang)
             {
                 ui.ctx().request_repaint();
                 return;
@@ -254,10 +250,7 @@ impl Target {
         }
         ui.small(tr!(lang, "You can also choose a row in Model."));
         if let Some(reason) = &target.problem {
-            ui.colored_label(
-                ui.visuals().error_fg_color,
-                phrases::translate_refusal(lang, reason).as_ref(),
-            );
+            ui.colored_label(ui.visuals().error_fg_color, reason);
         }
         if ui
             .add_enabled(!running, egui::Button::new(tr!(lang, "Cancel")))
@@ -346,7 +339,7 @@ impl Editor {
             }
         }
         if let Some(picker) = self.picker()
-            && (picker.mismatch(hit).is_some() || !picker.owns(hit, scene))
+            && (picker.mismatch(hit, Language::English).is_some() || !picker.owns(hit, scene))
         {
             return Hovered::Nothing;
         }
@@ -395,13 +388,13 @@ impl Editor {
                     .filter(|_| matches!(resolved, Some(Ok(_))))
                     .map(|(id, curve)| (id, curve.filter(|_| matches!(t.tool, Extrude | Revolve))));
                 drawings.highlight(camera, &painter, origin, scale, hot);
-                resolved.map_or_else(|| Some(t.tool.hint_in(lang).to_owned()), Result::err)
+                resolved.map_or_else(|| Some(t.tool.hint(lang).to_owned()), Result::err)
             } else {
-                (!t.accepts(hit)).then(|| t.tool.hint_in(lang).to_owned())
+                (!t.accepts(hit)).then(|| t.tool.hint(lang).to_owned())
             }
         } else {
             self.picker()
-                .and_then(|p| p.mismatch(hit))
+                .and_then(|p| p.mismatch(hit, lang))
                 .map(str::to_owned)
         };
         if let (Some(cursor), Some(reason)) = (cursor, reason) {

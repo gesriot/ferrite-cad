@@ -54,11 +54,12 @@ impl Form {
         wall: &EdgeTarget,
         id: ObjectId,
         faces: Vec<EntityReference>,
+        lang: ferritecad_ui::Language,
     ) -> Result<Vec<EditChange>> {
-        let (lid, pick) =
-            self.selection.lid.as_ref().ok_or_else(|| {
-                CadError::input("Choose a face on a second body for the sockets.")
-            })?;
+        use crate::language::{phrases::object_prefix, tr};
+        let (lid, pick) = self.selection.lid.as_ref().ok_or_else(|| {
+            CadError::input(tr!(lang, "Choose a face on a second body for the sockets."))
+        })?;
         let dimensions = Box::new(JointDimensions {
             count: self.count.expression()?,
             width: self.width.expression()?,
@@ -68,7 +69,7 @@ impl Form {
         let mut changes = wall.addition_for(
             id,
             FeatureAddition::Fingers { faces, dimensions },
-            "Fingers",
+            object_prefix(lang, "Fingers"),
         )?;
         changes.extend(lid.addition_for(
             self.sockets,
@@ -76,7 +77,7 @@ impl Form {
                 faces: vec![pick.reference],
                 fingers: id,
             },
-            "Sockets",
+            object_prefix(lang, "Sockets"),
         )?);
         Ok(changes)
     }
@@ -101,10 +102,12 @@ impl Form {
             })
     }
     pub fn draw(&mut self, ui: &mut egui::Ui) -> bool {
+        use crate::language::tr;
+        let lang = ferritecad_ui::Language::from_ui(ui);
         let old = self.by_width;
         ui.horizontal(|ui| {
-            ui.radio_value(&mut self.by_width, false, "By count");
-            ui.radio_value(&mut self.by_width, true, "By width");
+            ui.radio_value(&mut self.by_width, false, tr!(lang, "By count"));
+            ui.radio_value(&mut self.by_width, true, tr!(lang, "By width"));
         });
         if old != self.by_width {
             // Only one input can drive the joint. Keep the other text, including
@@ -123,10 +126,10 @@ impl Form {
             self.other = previous;
         }
         let changed = if self.by_width {
-            self.width.draw(ui, "Width")
+            self.width.draw(ui, tr!(lang, "Width"))
         } else {
             ui.horizontal(|ui| {
-                ui.label("Count");
+                ui.label(tr!(lang, "Count"));
                 ui.add(ferritecad_ui::number(
                     egui::TextEdit::singleline(&mut self.count.text).desired_width(82.),
                 ))
@@ -136,7 +139,7 @@ impl Form {
         };
         (old != self.by_width)
             | changed
-            | self.clearance.draw(ui, "Clearance")
-            | self.radius.draw(ui, "Cutter radius")
+            | self.clearance.draw(ui, tr!(lang, "Clearance"))
+            | self.radius.draw(ui, tr!(lang, "Cutter radius"))
     }
 }

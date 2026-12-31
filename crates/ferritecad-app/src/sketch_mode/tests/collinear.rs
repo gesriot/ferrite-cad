@@ -231,7 +231,12 @@ fn native_collinear_viewport_and_cli_publish_the_same_geometry() {
     let added = draft.state.constraints.last().expect("new Collinear");
     assert_eq!(draft.state.selected, [Selection::Constraint(added.id)]);
     assert_eq!(
-        rules::Button::Equal.rule(&draft.state.curves, &draft.state.selected, true),
+        rules::Button::Equal.rule(
+            &draft.state.curves,
+            &draft.state.selected,
+            true,
+            ferritecad_ui::Language::English
+        ),
         Err("Select two lines.".into())
     );
     let history = (draft.undo.clone(), draft.redo.clone());
@@ -244,7 +249,12 @@ fn native_collinear_viewport_and_cli_publish_the_same_geometry() {
     );
     assert_eq!((&draft.undo, &draft.redo), (&history.0, &history.1));
     assert_eq!(
-        rules::Button::Equal.rule(&draft.state.curves, &draft.state.selected, true),
+        rules::Button::Equal.rule(
+            &draft.state.curves,
+            &draft.state.selected,
+            true,
+            ferritecad_ui::Language::English
+        ),
         Ok(SketchConstraintRule::EqualLength {
             a: segment(a),
             b: segment(b)
@@ -630,7 +640,12 @@ fn native_picked_pair_after_collinear_in_two_plate_tabs() {
     // The opposite sides now overlap; this plate checks ownership, and the U checks reselection.
     assert_eq!(added.0.selected, [Selection::Constraint(rule.id)]);
     assert_eq!(
-        rules::Button::Equal.rule(&added.0.curves, &added.0.selected, true),
+        rules::Button::Equal.rule(
+            &added.0.curves,
+            &added.0.selected,
+            true,
+            ferritecad_ui::Language::English
+        ),
         Err("Select two lines.".into())
     );
 }

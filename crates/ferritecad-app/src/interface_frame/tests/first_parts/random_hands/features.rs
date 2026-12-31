@@ -62,7 +62,10 @@ impl Driver {
                 .expect("construction");
             doc.close().expect("close");
         }
+        let lang = ferritecad_ui::Language::of(&self.lesson.frame.ctx);
+        let pref = ferritecad_ui::Language::preference(&self.lesson.frame.ctx);
         self.lesson.frame = WindowFrame::open(&path);
+        ferritecad_ui::Language::configure(&self.lesson.frame.ctx, pref, lang);
         self.lesson.frame.ctx.enable_accesskit();
         self.lesson.frame.ctx.set_theme(egui::Theme::Light);
         let w = &mut self.lesson.frame.window;
@@ -84,7 +87,38 @@ impl Driver {
                     .begin(w.scene.edit_source.as_ref().expect("part"))
             );
         } else {
-            sketch_mode::tests::window::enter(w, id(2), ferritecad_ui::ModelEdit::Pattern);
+            let source = w.scene.edit_source.as_ref().expect("part");
+            let nav = w.tabs.model_navigation(w.sessions.tab());
+            let row = source
+                .model_tree
+                .rows
+                .iter()
+                .find(|r| r.id.0 == id(2))
+                .expect("row")
+                .id;
+            commands::select_row(source, nav, row);
+            let action = ferritecad_ui::ModelAction {
+                tab: w.sessions.tab().key(),
+                epoch: nav.epoch,
+                row,
+                edit: commands::Command::Edit(ferritecad_ui::ModelEdit::Pattern),
+            };
+            assert!(matches!(
+                commands::launch(
+                    action,
+                    source,
+                    &w.scene.sketches,
+                    &mut w.creates,
+                    &w.sessions,
+                    &w.tabs,
+                    &Loads::default(),
+                    &self.lesson.exports,
+                    &w.input,
+                    false,
+                    lang,
+                ),
+                Ok(commands::Launch::Opened(true))
+            ));
             commands::select_row(
                 w.scene.edit_source.as_ref().expect("part"),
                 w.tabs.model_navigation(w.sessions.tab()),
@@ -205,13 +239,15 @@ impl Driver {
     }
 }
 
-// Run the same routes without slips. Missing controls or a refused change
-// must fail here, even if a later action would leave a valid document.
-#[test]
-fn applied_edits() {
+fn run_applied_edits(lang: ferritecad_ui::Language) {
+    let pref = match lang {
+        ferritecad_ui::Language::English => ferritecad_ui::LanguagePreference::English,
+        ferritecad_ui::Language::Russian => ferritecad_ui::LanguagePreference::Russian,
+    };
     for &(name, init, steps) in routes::FEATURES {
-        eprintln!("Route {name}");
+        eprintln!("Route {name} ({lang:?})");
         let Some(lesson) = Lesson::new() else { return };
+        ferritecad_ui::Language::configure(&lesson.frame.ctx, pref, lang);
         let mut d = Driver::new(lesson);
         d.prepare(name);
         d.checks.check(&mut d.lesson, d.size);
@@ -249,6 +285,18 @@ fn applied_edits() {
             d.lesson.capture(&format!("{name}-result"));
         }
     }
+}
+
+// Run the same routes without slips. Missing controls or a refused change
+// must fail here, even if a later action would leave a valid document.
+#[test]
+fn applied_edits() {
+    run_applied_edits(ferritecad_ui::Language::English);
+}
+
+#[test]
+fn applied_edits_russian() {
+    run_applied_edits(ferritecad_ui::Language::Russian);
 }
 
 fn leader(d: &Driver) -> &ferritecad_document::DrawingNote {

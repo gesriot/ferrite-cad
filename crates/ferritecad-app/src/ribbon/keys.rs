@@ -117,13 +117,14 @@ pub(crate) fn search<T: Copy>(
         let needle = query.trim().to_lowercase();
         let mut rows: Vec<_> = entries
             .filter(|(_, c, _)| {
-                c.name.get(lang).to_lowercase().contains(&needle)
-                    || c.name.en.to_lowercase().contains(&needle)
+                c.name.en.to_lowercase().contains(&needle)
+                    || c.name.ru.to_lowercase().contains(&needle)
             })
             .collect();
         rows.sort_by_key(|(_, c, _)| {
             !(c.name.get(lang).to_lowercase().starts_with(&needle)
-                || c.name.en.to_lowercase().starts_with(&needle))
+                || c.name.en.to_lowercase().starts_with(&needle)
+                || c.name.ru.to_lowercase().starts_with(&needle))
         });
         if rows.is_empty() {
             ui.label(tr!(lang, "No matching commands."));

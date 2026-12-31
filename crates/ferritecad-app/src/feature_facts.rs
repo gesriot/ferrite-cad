@@ -52,6 +52,7 @@ impl CircularCut {
             ObjectId::new(),
             StableEntityId::new(),
             ObjectId::new(),
+            ferritecad_ui::Language::English,
         )
     }
     pub fn additions_for(
@@ -61,6 +62,7 @@ impl CircularCut {
         sketch: ObjectId,
         circle: StableEntityId,
         feature_id: ObjectId,
+        lang: ferritecad_ui::Language,
     ) -> Result<Vec<EditChange>> {
         let payload = Sketch {
             plane: target.plane,
@@ -86,13 +88,13 @@ impl CircularCut {
         Ok(vec![
             EditChange::AddSketch {
                 object: sketch,
-                name: Some("Cut tool".into()),
+                name: Some(crate::language::phrases::object_prefix(lang, "Cut tool").into()),
                 sketch: payload,
             },
             EditChange::AddFeature {
                 object: feature_id,
                 body: target.body,
-                name: Some("Cut".into()),
+                name: Some(crate::language::phrases::object_prefix(lang, "Cut").into()),
                 feature,
             },
         ])
@@ -168,7 +170,7 @@ pub(crate) struct CutParameterChoice {
     pub feature: ObjectId,
     pub name: Option<String>,
     pub saved: Option<SavedCut>,
-    pub refusal: Option<String>,
+    pub refusal: Option<crate::language::Localized>,
 }
 pub(crate) use PickedEntity as PickedEdge;
 
@@ -350,15 +352,19 @@ pub(crate) fn read(
                         EndCondition::UpToNext
                         | EndCondition::UpToFace { .. }
                         | EndCondition::UpToVertex { .. } => {
-                            "this feature's end condition is edited through `edit`"
+                            crate::language::Localized::Static(crate::language::text!(
+                                "this feature's end condition is edited through `edit`"
+                            ))
                         }
-                        _ => "this end condition cannot be edited in the Cut form",
+                        _ => crate::language::Localized::Static(crate::language::text!(
+                            "this end condition cannot be edited in the Cut form"
+                        )),
                     };
                     cuts.push(CutParameterChoice {
                         feature: o.id,
                         name: o.name.clone(),
                         saved: None,
-                        refusal: Some(reason.into()),
+                        refusal: Some(reason),
                     });
                     continue;
                 }

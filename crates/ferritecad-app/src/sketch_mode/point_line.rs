@@ -7,9 +7,19 @@ use ferritecad_document::{
 };
 use ferritecad_types::{StableEntityId, Tolerance};
 
-pub(super) const ZERO: &str =
-    "Distance must be positive. For zero use Point on curve or Collinear.";
-const PICK: &str = "Select a point and a separate line or two parallel lines.";
+pub(super) fn zero_refusal(lang: ferritecad_ui::Language) -> &'static str {
+    crate::language::tr!(
+        lang,
+        "Distance must be positive. For zero use Point on curve or Collinear."
+    )
+}
+
+fn pick_refusal(lang: ferritecad_ui::Language) -> &'static str {
+    crate::language::tr!(
+        lang,
+        "Select a point and a separate line or two parallel lines."
+    )
+}
 
 struct Line {
     start: Point2,
@@ -19,16 +29,24 @@ struct Line {
 }
 
 impl Line {
-    fn get(curves: &[SketchCurve], id: StableEntityId) -> Result<Self, &'static str> {
+    fn get(
+        curves: &[SketchCurve],
+        id: StableEntityId,
+        lang: ferritecad_ui::Language,
+    ) -> Result<Self, &'static str> {
+        let pick = pick_refusal(lang);
         let SketchGeometry::Line { start, end } =
-            curves.iter().find(|c| c.id == id).ok_or(PICK)?.geometry
+            curves.iter().find(|c| c.id == id).ok_or(pick)?.geometry
         else {
-            return Err(PICK);
+            return Err(pick);
         };
         let (x, y) = (end.x - start.x, end.y - start.y);
         let length = x.hypot(y);
         if length == 0. {
-            return Err("Select a line of nonzero length.");
+            return Err(crate::language::tr!(
+                lang,
+                "Select a line of nonzero length."
+            ));
         }
         Ok(Self {
             start,
@@ -43,23 +61,28 @@ impl Line {
     }
 }
 
-pub(super) fn measure(curves: &[SketchCurve], selection: &[Selection]) -> Result<Rule, String> {
+pub(super) fn measure(
+    curves: &[SketchCurve],
+    selection: &[Selection],
+    lang: ferritecad_ui::Language,
+) -> Result<Rule, String> {
     use Selection::{Curve, Point};
+    let pick = pick_refusal(lang);
     let (point, line) = match *selection {
         [Point(p), Curve(id)] | [Curve(id), Point(p)] if p.curve != id => (p, id),
         [Curve(a), Curve(b)] if a != b => {
-            let [x, y] = Line::get(curves, a)?.unit;
-            let [u, v] = Line::get(curves, b)?.unit;
+            let [x, y] = Line::get(curves, a, lang)?.unit;
+            let [u, v] = Line::get(curves, b, lang)?.unit;
             if (x * v - y * u).abs() > Tolerance::default().angular() {
-                return Err(PICK.into());
+                return Err(pick.into());
             }
             (SketchPointRef::new(b, SketchPointSelector::Start), a)
         }
-        _ => return Err(PICK.into()),
+        _ => return Err(pick.into()),
     };
-    let d = Line::get(curves, line)?.distance(position(curves, point).ok_or(PICK)?);
+    let d = Line::get(curves, line, lang)?.distance(position(curves, point).ok_or(pick)?);
     if d.abs() <= Tolerance::default().linear() {
-        return Err(ZERO.into());
+        return Err(zero_refusal(lang).into());
     }
     Ok(Rule::PointLineDistance {
         point,
@@ -86,7 +109,7 @@ pub(super) fn span(curves: &[SketchCurve], rule: &Rule) -> Option<Span> {
         return None;
     };
     let p = position(curves, point)?;
-    let line = Line::get(curves, line).ok()?;
+    let line = Line::get(curves, line, ferritecad_ui::Language::English).ok()?;
     let [x, y] = line.unit;
     let t = (p.x - line.start.x) * x + (p.y - line.start.y) * y;
     let foot = Point2 {

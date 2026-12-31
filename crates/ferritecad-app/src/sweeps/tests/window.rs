@@ -373,7 +373,8 @@ fn open_polyline_keeps_sweep_commands_disabled_with_the_accepted_complete_reason
             source,
             &w.scene.sketches,
             f.sketch,
-            kind
+            kind,
+            ferritecad_ui::Language::English
         ));
     }
     assert!(!w.creates.sketch.active());
@@ -442,7 +443,10 @@ fn native_axis_crossing_refusal_preserves_the_form_version_and_file_until_cancel
     let details = format!("{feature}: {reason}\n{body}: depends on {feature}");
     assert!(!apply(&mut w, asked));
     assert!(w.creates.sketch.sweeps.active());
-    assert_eq!(w.sessions.outcome().details, Some(details.as_str()));
+    assert_eq!(
+        w.sessions.outcome(ferritecad_ui::Language::English).details,
+        Some(details.as_str())
+    );
     assert_eq!(w.sessions.status, expected);
     let words = text(&ui.settle(&mut w));
     assert!(words.contains(&expected));
@@ -560,6 +564,7 @@ fn sweep_lifecycle(editing: bool) {
         &crate::exports::Exports::default(),
         &w.input,
         false,
+        ferritecad_ui::Language::English,
     );
     let source = w.scene.edit_source.as_ref().expect("fixture operation");
     let row = source
@@ -669,13 +674,35 @@ fn sweep_entry_requires_the_accepted_drawing_and_an_available_source() {
         &source,
         &Accepted::default(),
         f.sketch,
-        Kind::Extrude
+        Kind::Extrude,
+        ferritecad_ui::Language::English
     ));
     source.refusal = Some("The source is unavailable.".into());
-    assert!(!editor.begin_with(&f.path, &source, &w.scene.sketches, f.sketch, Kind::Extrude));
+    assert!(!editor.begin_with(
+        &f.path,
+        &source,
+        &w.scene.sketches,
+        f.sketch,
+        Kind::Extrude,
+        ferritecad_ui::Language::English
+    ));
     source.refusal = None;
-    assert!(editor.begin_with(&f.path, &source, &w.scene.sketches, f.sketch, Kind::Extrude));
-    assert!(!editor.begin_with(&f.path, &source, &w.scene.sketches, f.sketch, Kind::Revolve));
+    assert!(editor.begin_with(
+        &f.path,
+        &source,
+        &w.scene.sketches,
+        f.sketch,
+        Kind::Extrude,
+        ferritecad_ui::Language::English
+    ));
+    assert!(!editor.begin_with(
+        &f.path,
+        &source,
+        &w.scene.sketches,
+        f.sketch,
+        Kind::Revolve,
+        ferritecad_ui::Language::English
+    ));
     assert_eq!(
         editor.form.as_ref().expect("unchanged draft").draft.kind,
         Kind::Extrude
@@ -738,8 +765,12 @@ fn native_line_axis_labels_use_the_solved_drawing_without_rewriting_stored_coord
     let SketchGeometry::Line { start, end } = p.curves()[1].geometry() else {
         panic!("line")
     };
+    let choice = &w.creates.sketch.sweeps.form.as_ref().expect("form").axes[2];
     assert_eq!(
-        w.creates.sketch.sweeps.form.as_ref().expect("form").axes[2],
+        (
+            choice.axis(),
+            choice.display(ferritecad_ui::Language::English)
+        ),
         (
             RevolveAxis::Line(id),
             format!(
@@ -868,7 +899,8 @@ fn native_failed_sketch_offers_drawing_repair_but_no_sweep_commands() {
             source,
             &w.scene.sketches,
             f.sketch,
-            kind
+            kind,
+            ferritecad_ui::Language::English
         ));
     }
 }
@@ -903,7 +935,7 @@ fn refused_as(w: &mut Window, ui: &mut Ui, change: EditRequest, expected: Option
     assert!(!apply(w, change));
     assert_eq!(w.sessions.status, shown);
     assert_eq!(
-        w.sessions.outcome().details,
+        w.sessions.outcome(ferritecad_ui::Language::English).details,
         peer["error"]["details"].as_str()
     );
     assert!(text(&ui.settle(w)).contains(&shown));
@@ -919,7 +951,7 @@ fn untouched(w: &mut Window, ui: &mut Ui) {
     let form = w.creates.sketch.sweeps.form.as_ref().expect("edit");
     assert!(
         form.draft
-            .changes(&form.objects)
+            .changes(&form.objects, ferritecad_ui::Language::English)
             .expect("same fields")
             .is_empty()
     );

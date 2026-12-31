@@ -25,6 +25,7 @@ pub(crate) fn start(
         &mut w.creates.sketch,
         &mut w.sessions,
         scene,
+        ferritecad_ui::Language::English,
         move |id, reply| {
             tx.send((id, reply)).expect("receiver");
         },
@@ -52,10 +53,14 @@ pub(crate) fn ready(renderer: &mut Renderer, w: &mut Window, scene: &Scene) -> I
     let (id, reply) = start(&mut input, w, scene)
         .recv_timeout(Duration::from_secs(60))
         .expect("answer");
-    input.finish(id, reply, renderer, scene);
-    input.sync(&mut w.creates.sketch, &mut w.sessions, scene, |_, _| {
-        panic!("second job")
-    });
+    input.finish(id, reply, renderer, scene, ferritecad_ui::Language::English);
+    input.sync(
+        &mut w.creates.sketch,
+        &mut w.sessions,
+        scene,
+        ferritecad_ui::Language::English,
+        |_, _| panic!("second job"),
+    );
     assert_eq!(blocked(w), None);
     let model = input.scene(scene);
     assert_eq!(
@@ -124,9 +129,13 @@ fn middle_fillet_cancellation_drops_the_input_and_rejects_a_late_upload() {
     assert_eq!(input.scene(&scene).prepared.snapshot().face_count(), 6);
     assert!(scene.prepared.snapshot().face_count() > 6);
     w.creates.sketch.dismiss();
-    input.sync(&mut w.creates.sketch, &mut w.sessions, &scene, |_, _| {
-        panic!("closed")
-    });
+    input.sync(
+        &mut w.creates.sketch,
+        &mut w.sessions,
+        &scene,
+        ferritecad_ui::Language::English,
+        |_, _| panic!("closed"),
+    );
     assert!(
         std::ptr::eq(input.scene(&scene), &scene),
         "cancel left the input visible"
@@ -140,13 +149,23 @@ fn middle_fillet_cancellation_drops_the_input_and_rejects_a_late_upload() {
     );
     let pending = start(&mut input, &mut w, &scene);
     w.creates.sketch.dismiss();
-    input.sync(&mut w.creates.sketch, &mut w.sessions, &scene, |_, _| {
-        panic!("closed")
-    });
+    input.sync(
+        &mut w.creates.sketch,
+        &mut w.sessions,
+        &scene,
+        ferritecad_ui::Language::English,
+        |_, _| panic!("closed"),
+    );
     let (id, late) = pending
         .recv_timeout(Duration::from_secs(60))
         .expect("late answer");
-    input.finish(id, late, &mut renderer, &scene);
+    input.finish(
+        id,
+        late,
+        &mut renderer,
+        &scene,
+        ferritecad_ui::Language::English,
+    );
     assert!(!input.active());
     assert!(!w.sessions.dirty() && !w.sessions.can_undo());
     assert_eq!(old, std::fs::read(&path).expect("unchanged"));
@@ -191,16 +210,32 @@ fn another_tab_and_a_different_version_cannot_receive_the_input() {
     );
     let next = start(&mut input, &mut w, &scene);
     let (id, reply) = old.recv_timeout(Duration::from_secs(60)).expect("first");
-    input.finish(id, reply, &mut renderer, &scene);
+    input.finish(
+        id,
+        reply,
+        &mut renderer,
+        &scene,
+        ferritecad_ui::Language::English,
+    );
     assert!(std::ptr::eq(input.scene(&scene), &scene));
     let (id, reply) = next.recv_timeout(Duration::from_secs(60)).expect("second");
-    input.finish(id, reply, &mut renderer, &scene);
+    input.finish(
+        id,
+        reply,
+        &mut renderer,
+        &scene,
+        ferritecad_ui::Language::English,
+    );
     assert!(!std::ptr::eq(input.scene(&scene), &scene));
     scene.edit_source.as_mut().expect("source").version.content =
         ferritecad_types::ContentHash::of_bytes(b"new version");
-    input.sync(&mut w.creates.sketch, &mut w.sessions, &scene, |_, _| {
-        panic!("stale input")
-    });
+    input.sync(
+        &mut w.creates.sketch,
+        &mut w.sessions,
+        &scene,
+        ferritecad_ui::Language::English,
+        |_, _| panic!("stale input"),
+    );
     assert!(std::ptr::eq(input.scene(&scene), &scene));
     assert!(
         w.creates

@@ -30,12 +30,20 @@ impl Mode {
         (Self::Orthogonal, "Orthogonal"),
         (Self::Polar, "Polar 45°"),
     ];
+    #[cfg(test)]
     pub(crate) fn label(self) -> &'static str {
         Self::CHOICES
             .iter()
             .find(|(value, _)| *value == self)
             .map(|(_, label)| *label)
             .expect("every Mode value has a label")
+    }
+    pub(crate) fn display(self, lang: ferritecad_ui::Language) -> &'static str {
+        match self {
+            Self::Off => crate::language::tr!(lang, "Off"),
+            Self::Orthogonal => crate::language::tr!(lang, "Orthogonal"),
+            Self::Polar => crate::language::tr!(lang, "Polar 45°"),
+        }
     }
     fn headings(self) -> &'static [Heading] {
         match self {

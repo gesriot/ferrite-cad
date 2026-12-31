@@ -8,14 +8,42 @@ use ferritecad_jobs::EditRequest;
 use ferritecad_types::ObjectId;
 use std::path::{Path, PathBuf};
 
+#[derive(Debug, Clone, Copy)]
+enum PickError {
+    NoDocument,
+    NoVersion,
+    StaleScene,
+    NoFace,
+    AmbiguousFace,
+}
+
+impl PickError {
+    fn text(self, lang: ferritecad_ui::Language) -> &'static str {
+        use crate::language::tr;
+        match self {
+            Self::NoDocument => tr!(lang, "no open document"),
+            Self::NoVersion => tr!(lang, "the scene has no document version"),
+            Self::StaleScene => tr!(
+                lang,
+                "the scene is older than the document; wait for the current scene"
+            ),
+            Self::NoFace => tr!(lang, "select a named face in the viewport first"),
+            Self::AmbiguousFace => tr!(
+                lang,
+                "this face has no single stored meaning; the piece cannot be selected individually through this witness. Choose another face or All"
+            ),
+        }
+    }
+}
+
 #[derive(Debug, Default)]
 pub(crate) struct Commands {
     choosing: bool,
     editing: Option<ObjectId>,
-    selected: Option<Result<EntityReference, String>>,
+    selected: Option<Result<EntityReference, PickError>>,
     ready: bool,
     pending: Option<EditRequest>,
-    refusal: Option<String>,
+    refusal: Option<PickError>,
 }
 
 impl Commands {
@@ -42,52 +70,50 @@ impl Commands {
         ready: bool,
     ) {
         self.ready = ready;
-        self.selected = Some(
-            (|| {
-                let current = sessions.export_source().ok_or("no open document")?;
-                let shown = scene
-                    .edit_source
-                    .as_ref()
-                    .ok_or("the scene has no document version")?;
-                if shown.version != current.version() {
-                    return Err("the scene is older than the document; wait for the current scene");
-                }
-                let ferritecad_scene::Selection::Face(face) = &scene.selection else {
-                    return Err("select a named face in the viewport first");
-                };
-                let [meaning] = face.meanings() else {
-                    return Err(
-                        "this face has no single stored meaning; the piece cannot be selected \
-                            individually through this witness. Choose another face or All",
-                    );
-                };
-                Ok(EntityReference::new(ReferenceMeaning {
-                    producer: meaning.producer,
-                    kind: EntityKind::Face,
-                    digest: meaning.digest,
-                    selection: Selection::One,
-                }))
-            })()
-            .map_err(str::to_owned),
-        );
+        self.selected = Some((|| {
+            let current = sessions.export_source().ok_or(PickError::NoDocument)?;
+            let shown = scene.edit_source.as_ref().ok_or(PickError::NoVersion)?;
+            if shown.version != current.version() {
+                return Err(PickError::StaleScene);
+            }
+            let ferritecad_scene::Selection::Face(face) = &scene.selection else {
+                return Err(PickError::NoFace);
+            };
+            let [meaning] = face.meanings() else {
+                return Err(PickError::AmbiguousFace);
+            };
+            Ok(EntityReference::new(ReferenceMeaning {
+                producer: meaning.producer,
+                kind: EntityKind::Face,
+                digest: meaning.digest,
+                selection: Selection::One,
+            }))
+        })());
     }
 
     pub(crate) fn take_request(&mut self) -> Option<EditRequest> {
         self.pending.take()
     }
 
-    fn request(&mut self, path: &Path, source: &Source, target: Target, all: bool) {
+    fn request(
+        &mut self,
+        path: &Path,
+        source: &Source,
+        target: Target,
+        all: bool,
+        lang: ferritecad_ui::Language,
+    ) {
         let selection = if all {
             KeepSelection::All
         } else {
-            match self.selected.as_ref() {
-                Some(Ok(face)) => KeepSelection::ContainingFaces(vec![*face]),
+            match self.selected {
+                Some(Ok(face)) => KeepSelection::ContainingFaces(vec![face]),
                 Some(Err(reason)) => {
-                    self.refusal = Some(reason.clone());
+                    self.refusal = Some(reason);
                     return;
                 }
                 None => {
-                    self.refusal = Some("select a named face in the viewport first".into());
+                    self.refusal = Some(PickError::NoFace);
                     return;
                 }
             }
@@ -99,7 +125,7 @@ impl Commands {
                 Target::Body(body) => EditChange::AddFeature {
                     object: ObjectId::new(),
                     body,
-                    name: Some("Keep solids".into()),
+                    name: Some(crate::language::phrases::object_prefix(lang, "Keep solids").into()),
                     feature: FeatureAddition::KeepSolids { selection },
                 },
                 Target::Feature(object) => EditChange::SetKeepSelection { object, selection },
@@ -110,13 +136,15 @@ impl Commands {
     }
 
     fn buttons(&mut self, ui: &mut egui::Ui, path: &Path, source: &Source, target: Target) {
+        use crate::language::tr;
+        let lang = ferritecad_ui::Language::from_ui(ui);
         ui.add_enabled_ui(self.ready && source.refusal.is_none(), |ui| {
             ui.horizontal(|ui| {
-                if ui.button("Keep selected piece").clicked() {
-                    self.request(path, source, target, false);
+                if ui.button(tr!(lang, "Keep selected piece")).clicked() {
+                    self.request(path, source, target, false, lang);
                 }
-                if ui.button("All").clicked() {
-                    self.request(path, source, target, true);
+                if ui.button(tr!(lang, "All")).clicked() {
+                    self.request(path, source, target, true, lang);
                 }
             });
         });
@@ -126,16 +154,18 @@ impl Commands {
         let (Some(path), Some(source)) = (path, source) else {
             return;
         };
+        use crate::language::tr;
+        let lang = ferritecad_ui::Language::from_ui(ui);
         if let Some(id) = self.editing {
-            ui.heading("Edit kept solids");
+            ui.heading(tr!(lang, "Edit kept solids"));
             crate::references::inputs(ui, source, id);
             ui.label(source.object_name(id));
             self.buttons(ui, path, source, Target::Feature(id));
-            if let Some(reason) = &self.refusal {
-                ui.colored_label(ui.visuals().error_fg_color, reason);
+            if let Some(reason) = self.refusal {
+                ui.colored_label(ui.visuals().error_fg_color, reason.text(lang));
             }
             if ui
-                .add_enabled(self.ready, egui::Button::new("Cancel"))
+                .add_enabled(self.ready, egui::Button::new(tr!(lang, "Cancel")))
                 .clicked()
             {
                 self.editing = None;
@@ -146,9 +176,9 @@ impl Commands {
         if !self.choosing {
             return;
         }
-        ui.heading("Keep solid pieces");
+        ui.heading(tr!(lang, "Keep solid pieces"));
         if ui
-            .add_enabled(self.ready, egui::Button::new("Cancel"))
+            .add_enabled(self.ready, egui::Button::new(tr!(lang, "Cancel")))
             .clicked()
         {
             self.choosing = false;
@@ -156,10 +186,14 @@ impl Commands {
             return;
         }
         egui::ScrollArea::vertical().show(ui, |ui| {
-            ui.label("Select a face, then keep its containing solid. All restores the full set.");
-            ui.small(
-                "A piece without an unambiguous face witness cannot be selected individually.",
-            );
+            ui.label(tr!(
+                lang,
+                "Select a face, then keep its containing solid. All restores the full set."
+            ));
+            ui.small(tr!(
+                lang,
+                "A piece without an unambiguous face witness cannot be selected individually."
+            ));
             let kept: std::collections::HashSet<_> = source
                 .objects
                 .iter()
@@ -172,8 +206,8 @@ impl Commands {
                 notes.entry(row.id.0).or_insert(row.note.as_str());
             }
             let rows = ferritecad_ui::ScrollRows::clipped(ui);
-            let keep = rows.button_size(ui, "Keep selected piece");
-            let all = rows.button_size(ui, "All");
+            let keep = rows.button_size(ui, tr!(lang, "Keep selected piece"));
+            let all = rows.button_size(ui, tr!(lang, "All"));
             let gap = ui.spacing().item_spacing;
             let buttons = egui::vec2(keep.x + gap.x + all.x, keep.y.max(all.y));
             for object in &source.objects {
@@ -185,18 +219,24 @@ impl Commands {
                         if kept.contains(&shown) {
                             continue;
                         }
-                        (Target::Body(object.id), "Body")
+                        (Target::Body(object.id), tr!(lang, "Body"))
                     }
-                    ObjectPayload::KeepSolids(_) => (Target::Feature(object.id), "KeepSolids"),
+                    ObjectPayload::KeepSolids(_) => (
+                        Target::Feature(object.id),
+                        crate::language::phrases::object_prefix(lang, "Keep solids"),
+                    ),
                     _ => continue,
                 };
                 let title = format!("{label} {}", source.object_name(object.id));
                 let mut size = ferritecad_ui::ScrollRows::label_size(ui, title.as_str());
-                let note = notes.get(&object.id).copied();
-                if let Some(note) = note {
+                let note = notes
+                    .get(&object.id)
+                    .copied()
+                    .map(|note| crate::language::phrases::model_tree_note(lang, note));
+                if let Some(note) = &note {
                     let small = ferritecad_ui::ScrollRows::label_size(
                         ui,
-                        egui::RichText::new(note).small(),
+                        egui::RichText::new(note.as_ref()).small(),
                     );
                     size = egui::vec2(size.x.max(small.x), size.y + gap.y + small.y);
                 }
@@ -206,18 +246,19 @@ impl Commands {
                 }
                 ui.push_id(object.id, |ui| {
                     ui.label(title);
-                    if let Some(note) = note {
-                        ui.small(note);
+                    if let Some(note) = &note {
+                        ui.small(note.as_ref());
                     }
                     self.buttons(ui, path, source, target);
                 });
             }
-            if let Some(reason) = &self.refusal {
-                ui.colored_label(ui.visuals().error_fg_color, reason);
+            if let Some(reason) = self.refusal {
+                ui.colored_label(ui.visuals().error_fg_color, reason.text(lang));
             }
-            ui.small(
-                "Changes remain unsaved until Save or Save As. Undo/Redo restores the selection.",
-            );
+            ui.small(tr!(
+                lang,
+                "Changes remain unsaved until Save or Save As. Undo/Redo restores the selection."
+            ));
         });
     }
 }

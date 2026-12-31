@@ -159,7 +159,7 @@ fn refuse<'a>(s: &'a mut Sessions, r: &EditRequest) -> Outcome<&'a str> {
     let before = state(s);
     assert_eq!(apply(s, r), Edited::Failed);
     assert_eq!(state(s), before);
-    s.outcome()
+    s.outcome(ferritecad_ui::Language::English)
 }
 pub(super) fn history(path: &Path) -> Vec<EdgeObservation> {
     crate::feature_tests::edge_history(path, false)
@@ -709,7 +709,7 @@ fn native_constraints_then_radius_use_solved_rectangle_and_keep_refused_draft_re
             "{error}"
         );
         assert_eq!(s.finish_apply(g, Err(error)), Edited::Failed);
-        visible_outcome(&mut form, s.outcome());
+        visible_outcome(&mut form, s.outcome(ferritecad_ui::Language::English));
         assert_eq!(draft_state(&form), draft);
         assert_eq!(
             (
@@ -786,7 +786,7 @@ fn native_constraints_then_radius_use_solved_rectangle_and_keep_refused_draft_re
             reason.contains(&fourth.feature.to_string()) && reason.contains("kernel"),
             "{reason}"
         );
-        visible_outcome(&mut form, s.outcome());
+        visible_outcome(&mut form, s.outcome(ferritecad_ui::Language::English));
         assert_eq!(draft_state(&form), draft);
         assert!(s.can_redo());
         assert_eq!(std::fs::read(&source).expect("source"), disk);
@@ -914,7 +914,7 @@ fn native_vertex_form_moves_a_filleted_side_and_keeps_refusals_atomic() {
         assert_eq!(apply(&mut session, &request), Edited::Failed);
         assert!(
             session
-                .outcome()
+                .outcome(ferritecad_ui::Language::English)
                 .details
                 .expect("rebuild details")
                 .contains(&fillet.feature.to_string()),

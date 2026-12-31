@@ -25,21 +25,6 @@ pub(crate) fn availability(
     form_open: bool,
     current: Option<&Snapshot>,
     name: &str,
-) -> Availability {
-    availability_in(
-        settled,
-        form_open,
-        current,
-        name,
-        ferritecad_ui::Language::English,
-    )
-}
-
-pub(crate) fn availability_in(
-    settled: bool,
-    form_open: bool,
-    current: Option<&Snapshot>,
-    name: &str,
     lang: ferritecad_ui::Language,
 ) -> Availability {
     let shared = if current.is_none() {
@@ -58,7 +43,7 @@ pub(crate) fn availability_in(
     let listed = current.map(|snapshot| {
         snapshot
             .checkpoints()
-            .map_err(|error| format!("The checkpoint list cannot be read: {error}"))
+            .map_err(|error| crate::language::phrases::checkpoint_list_error(lang, error))
     });
     let act = match (&shared, &listed) {
         (Err(reason), _) => Err(reason.clone()),
@@ -81,7 +66,7 @@ pub(crate) fn availability_in(
 
 /// One row's words: its name, when it was made, and whether it holds the model
 /// on screen.
-pub(crate) fn rows_in(
+pub(crate) fn rows(
     snapshot: &Snapshot,
     lang: ferritecad_ui::Language,
 ) -> Vec<(String, crate::dates::Date, bool)> {
@@ -93,7 +78,7 @@ pub(crate) fn rows_in(
         .map(|entry| {
             (
                 entry.name.clone(),
-                shown_time_in(entry, lang),
+                shown_time(entry, lang),
                 entry.model == drawn,
             )
         })
@@ -101,7 +86,7 @@ pub(crate) fn rows_in(
 }
 
 /// How much of the limits this version uses, in one line.
-pub(crate) fn usage_in(snapshot: &Snapshot, lang: ferritecad_ui::Language) -> String {
+pub(crate) fn usage(snapshot: &Snapshot, lang: ferritecad_ui::Language) -> String {
     let entries = snapshot.checkpoints().unwrap_or_default();
     let bytes: u64 = entries.iter().map(|entry| entry.bytes).sum();
     let mib = |bytes: u64| bytes as f64 / (1024.0 * 1024.0);
@@ -114,13 +99,9 @@ pub(crate) fn usage_in(snapshot: &Snapshot, lang: ferritecad_ui::Language) -> St
     )
 }
 
-pub(crate) fn shown_time(entry: &CheckpointEntry) -> crate::dates::Date {
-    shown_time_in(entry, ferritecad_ui::Language::English)
-}
-
-pub(crate) fn shown_time_in(
+pub(crate) fn shown_time(
     entry: &CheckpointEntry,
     lang: ferritecad_ui::Language,
 ) -> crate::dates::Date {
-    crate::dates::Date::checkpoint_in(&entry.created_at, crate::dates::now(), lang)
+    crate::dates::Date::checkpoint(&entry.created_at, crate::dates::now(), lang)
 }

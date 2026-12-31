@@ -181,11 +181,7 @@ impl ModelEdit {
         }
     }
 
-    pub fn label(self) -> &'static str {
-        self.text().en
-    }
-
-    pub fn label_in(self, lang: Language) -> &'static str {
+    pub fn label(self, lang: Language) -> &'static str {
         self.text().get(lang)
     }
 }
@@ -210,11 +206,7 @@ pub struct ModelRow<'a> {
 }
 
 impl ModelRow<'_> {
-    pub fn label(&self) -> String {
-        self.label_in(Language::English)
-    }
-
-    pub fn label_in(&self, lang: Language) -> String {
+    pub fn label(&self, lang: Language) -> String {
         let name = self.name.trim_start_matches("⚠ ");
         let shown_kind = i18n::model_kind(self.kind, lang);
         if name == self.kind
@@ -244,7 +236,7 @@ impl ModelRow<'_> {
         has_children: bool,
         lang: Language,
     ) -> egui::Vec2 {
-        let mut size = layout.button_size(ui, &self.label_in(lang));
+        let mut size = layout.button_size(ui, &self.label(lang));
         size.x += self.depth as f32 * INDENT;
         if has_children {
             size.x += DISCLOSURE_WIDTH + ui.spacing().item_spacing.x;
@@ -464,7 +456,7 @@ pub fn model_panel<C: Copy>(
                                 }
                             }
                         }
-                        let label = row.label_in(lang);
+                        let label = row.label(lang);
                         let response = ui
                             .selectable_label(navigation.selected == Some(row.key), &label)
                             .on_hover_ui(|ui| {

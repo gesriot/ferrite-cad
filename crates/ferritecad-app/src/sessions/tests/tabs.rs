@@ -688,7 +688,10 @@ fn closing_asks_only_about_unsaved_tabs_and_cancel_or_a_failed_save_keeps_the_ta
     assert!(!c_private.exists());
     assert!(!w.sessions.has_session());
     assert_eq!(w.scene.document, None, "nothing of C is drawn or exported");
-    assert_eq!(w.sessions.title(), PRODUCT_NAME);
+    assert_eq!(
+        w.sessions.title(ferritecad_ui::Language::English),
+        PRODUCT_NAME
+    );
     // A is hidden and unsaved: shown first, then asked.
     w.switch(a);
     assert_eq!(
@@ -2134,10 +2137,12 @@ fn clear_documents_15_numbered_tabs_keep_names_and_descriptions_after_a_crash() 
     );
     assert!(
         w.tabs
-            .description(&w.sessions, rows[0].0)
+            .description(&w.sessions, rows[0].0, ferritecad_ui::Language::English)
             .contains("0 bodies, 0 sketches")
     );
-    let description = w.tabs.description(&w.sessions, rows[2].0);
+    let description = w
+        .tabs
+        .description(&w.sessions, rows[2].0, ferritecad_ui::Language::English);
     assert!(description.contains("1 body, 1 sketch"), "{description}");
     assert!(!description.contains("No operations"));
     drop(w);
@@ -2151,7 +2156,7 @@ fn clear_documents_15_numbered_tabs_keep_names_and_descriptions_after_a_crash() 
         .record;
     let mut recoveries = crate::recoveries::Recoveries::default();
     recoveries.listed(Ok(list));
-    let offers = recoveries.offers();
+    let offers = recoveries.offers(ferritecad_ui::Language::English);
     assert_eq!(offers.len(), 3);
     assert!(offers.iter().all(|o| o.written.contains("just now")));
     assert!(

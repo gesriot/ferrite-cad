@@ -4,43 +4,60 @@ use Kind::{Edge, Face, Vertex};
 use Method::*;
 
 impl Method {
-    pub(super) fn fields(self) -> &'static [(&'static str, Kind)] {
+    pub(super) fn fields(self) -> &'static [(ferritecad_ui::Text, Kind)] {
+        use crate::language::text;
         match self {
-            AxisPoints => &[("First", Vertex), ("Second", Vertex)],
-            AxisPlanes => &[("First", Face), ("Second", Face)],
-            Cylinder => &[("Cylinder", Face)],
-            ThroughNormal => &[("Point", Vertex), ("Plane", Face)],
+            AxisPoints => const { &[(text!("First"), Vertex), (text!("Second"), Vertex)] },
+            AxisPlanes => const { &[(text!("First"), Face), (text!("Second"), Face)] },
+            Cylinder => const { &[(text!("Cylinder"), Face)] },
+            ThroughNormal => const { &[(text!("Point"), Vertex), (text!("Plane"), Face)] },
             Coordinates => &[],
-            VertexPoint => &[("Vertex", Vertex)],
-            Center => &[("Circle", Edge)],
-            Intersection => &[("Axis", Edge), ("Plane", Face)],
-            Tangent => &[("Surface", Face), ("Base", Face)],
-            Angle => &[("Base", Face), ("Line", Edge)],
-            Points => &[("Origin", Vertex), ("X point", Vertex), ("Y side", Vertex)],
-            Midplane => &[("First", Face), ("Second", Face)],
-            Normal => &[("Curve", Edge)],
-            Offset => &[("Base", Face)],
+            VertexPoint => const { &[(text!("Vertex"), Vertex)] },
+            Center => const { &[(text!("Circle"), Edge)] },
+            Intersection => const { &[(text!("Axis"), Edge), (text!("Plane"), Face)] },
+            Tangent => const { &[(text!("Surface"), Face), (text!("Base"), Face)] },
+            Angle => const { &[(text!("Base"), Face), (text!("Line"), Edge)] },
+            Points => {
+                const {
+                    &[
+                        (text!("Origin"), Vertex),
+                        (text!("X point"), Vertex),
+                        (text!("Y side"), Vertex),
+                    ]
+                }
+            }
+            Midplane => const { &[(text!("First"), Face), (text!("Second"), Face)] },
+            Normal => const { &[(text!("Curve"), Edge)] },
+            Offset => const { &[(text!("Base"), Face)] },
         }
     }
 
-    pub(super) fn hint(self) -> &'static str {
+    pub(super) fn hint(self, lang: ferritecad_ui::Language) -> &'static str {
+        use crate::language::tr;
         match self {
-            AxisPoints => "Pick two distinct points or vertices.",
-            AxisPlanes => "Pick two intersecting planes or flat faces.",
-            Cylinder => "Pick a cylindrical face.",
-            ThroughNormal => "Pick a point and a planar face or plane.",
-            Coordinates => "Enter coordinates in document units.",
-            VertexPoint => "Pick a vertex or sketch point.",
-            Center => "Pick a circular edge or sketch circle.",
-            Intersection => "Pick an axis or line and a plane.",
-            Tangent => {
+            AxisPoints => tr!(lang, "Pick two distinct points or vertices."),
+            AxisPlanes => tr!(lang, "Pick two intersecting planes or flat faces."),
+            Cylinder => tr!(lang, "Pick a cylindrical face."),
+            ThroughNormal => tr!(lang, "Pick a point and a planar face or plane."),
+            Coordinates => tr!(lang, "Enter coordinates in document units."),
+            VertexPoint => tr!(lang, "Pick a vertex or sketch point."),
+            Center => tr!(lang, "Pick a circular edge or sketch circle."),
+            Intersection => tr!(lang, "Pick an axis or line and a plane."),
+            Tangent => tr!(
+                lang,
                 "Pick a cylinder or cone, then a plane or planar face. Zero follows the base normal."
-            }
-            Angle => "Pick a plane or planar face, then a straight edge or line in it.",
-            Points => "Pick three vertices or sketch points in order.",
-            Midplane => "Pick two planes or planar faces.",
-            Normal => "Pick an open curve or edge and choose its end.",
-            Offset => "Pick a plane or planar face. Positive follows its normal.",
+            ),
+            Angle => tr!(
+                lang,
+                "Pick a plane or planar face, then a straight edge or line in it."
+            ),
+            Points => tr!(lang, "Pick three vertices or sketch points in order."),
+            Midplane => tr!(lang, "Pick two planes or planar faces."),
+            Normal => tr!(lang, "Pick an open curve or edge and choose its end."),
+            Offset => tr!(
+                lang,
+                "Pick a plane or planar face. Positive follows its normal."
+            ),
         }
     }
 }
@@ -98,7 +115,7 @@ impl Form {
     }
 
     pub(super) fn label(&self, r: Ref) -> String {
-        reference_label(&self.names, &self.sketches, r)
+        reference_label(&self.names, &self.sketches, r, self.lang)
     }
 
     fn text(&self, expr: &Expression, method: Method) -> String {
@@ -128,9 +145,14 @@ impl Form {
         let expr = self.values.value(text, unit, saved)?;
         if matches!(self.method, Angle | Tangent) && expr.value().abs() > std::f64::consts::PI {
             let limit = crate::quantity::shown(std::f64::consts::PI, unit);
-            return Err(CadError::input(format!(
-                "Use an angle from −{limit} to {limit} {unit}."
-            )));
+            return Err(CadError::input(match self.lang {
+                ferritecad_ui::Language::English => {
+                    format!("Use an angle from −{limit} to {limit} {unit}.")
+                }
+                ferritecad_ui::Language::Russian => {
+                    format!("Задайте угол от −{limit} до {limit} {unit}.")
+                }
+            }));
         }
         Ok(expr)
     }
@@ -142,10 +164,16 @@ impl Form {
     }
 
     pub(super) fn definition(&self) -> Result<Plane> {
-        let input = |i: usize| self.inputs[i].ok_or_else(|| CadError::input(self.method.hint()));
+        let input =
+            |i: usize| self.inputs[i].ok_or_else(|| CadError::input(self.method.hint(self.lang)));
         Ok(match self.method {
             AxisPoints | AxisPlanes | Cylinder | ThroughNormal | Coordinates | VertexPoint
-            | Center | Intersection => return Err(CadError::input("This reference has no plane.")),
+            | Center | Intersection => {
+                return Err(CadError::input(crate::language::tr!(
+                    self.lang,
+                    "This reference has no plane."
+                )));
+            }
             Tangent => Plane::Tangent {
                 surface: input(0)?,
                 base: input(1)?,
@@ -177,7 +205,7 @@ impl Form {
                     face: entity,
                     offset_mm: self.value()?,
                 },
-                _ => return Err(CadError::input(Offset.hint())),
+                _ => return Err(CadError::input(Offset.hint(self.lang))),
             },
         })
     }
@@ -195,38 +223,44 @@ impl Form {
     }
 
     pub(super) fn fields(&mut self, ui: &mut egui::Ui) {
+        use crate::language::{text, tr};
+        let lang = ferritecad_ui::Language::from_ui(ui);
+        self.lang = lang;
         self.kinds(ui);
         ui.horizontal_wrapped(|ui| {
-            let choices: &[(Method, &str)] = match self.method.construction_title() {
+            let choices: &[(Method, ferritecad_ui::Text)] = match self.method.construction_title() {
                 Some("Axis") => &[
-                    (AxisPoints, "Two points"),
-                    (AxisPlanes, "Two planes"),
-                    (Cylinder, "Cylinder"),
-                    (ThroughNormal, "Normal"),
+                    (AxisPoints, text!("Two points")),
+                    (AxisPlanes, text!("Two planes")),
+                    (Cylinder, text!("Cylinder")),
+                    (ThroughNormal, text!("Normal")),
                 ],
                 Some(_) => &[
-                    (Coordinates, "Coordinates"),
-                    (VertexPoint, "Vertex"),
-                    (Center, "Circle centre"),
-                    (Intersection, "Intersection"),
+                    (Coordinates, text!("Coordinates")),
+                    (VertexPoint, text!("Vertex")),
+                    (Center, text!("Circle centre")),
+                    (Intersection, text!("Intersection")),
                 ],
                 None => &[
-                    (Angle, "Angle"),
-                    (Points, "Three points"),
-                    (Midplane, "Midplane"),
-                    (Tangent, "Tangent"),
-                    (Normal, "Normal"),
-                    (Offset, "Offset"),
+                    (Angle, text!("Angle")),
+                    (Points, text!("Three points")),
+                    (Midplane, text!("Midplane")),
+                    (Tangent, text!("Tangent")),
+                    (Normal, text!("Normal")),
+                    (Offset, text!("Offset")),
                 ],
             };
             for &(kind, label) in choices {
-                if ui.selectable_label(self.method == kind, label).clicked() && self.method != kind
+                if ui
+                    .selectable_label(self.method == kind, label.get(lang))
+                    .clicked()
+                    && self.method != kind
                 {
                     self.switch(kind);
                 }
             }
         });
-        ui.label(self.method.hint());
+        ui.label(self.method.hint(lang));
         if self.method == Coordinates {
             for (label, text) in ["X", "Y", "Z"].into_iter().zip(&mut self.xyz) {
                 ui.horizontal(|ui| {
@@ -239,36 +273,40 @@ impl Form {
         for (index, &(field, _)) in self.method.fields().iter().enumerate() {
             ui.horizontal(|ui| {
                 if ui
-                    .selectable_value(&mut self.active, index, field)
+                    .selectable_value(&mut self.active, index, field.get(lang))
                     .clicked()
                 {
                     self.problem = None;
                 }
                 if let Some(input) = self.inputs[index] {
-                    if ui.small_button("Clear").clicked() {
+                    if ui.small_button(tr!(lang, "Clear")).clicked() {
                         self.active = index;
                         self.inputs[index] = None;
                         self.problem = None;
                     }
                     crate::references::link(ui, &self.label(input), input, false);
                 } else {
-                    ui.weak("Pick…");
+                    ui.weak(tr!(lang, "Pick…"));
                 }
             });
         }
         match self.method {
             Normal => {
                 ui.horizontal(|ui| {
-                    ui.radio_value(&mut self.end, DatumEnd::Start, "Start");
-                    ui.radio_value(&mut self.end, DatumEnd::End, "End");
+                    ui.radio_value(&mut self.end, DatumEnd::Start, tr!(lang, "Start"));
+                    ui.radio_value(&mut self.end, DatumEnd::End, tr!(lang, "End"));
                 });
             }
             Angle | Tangent | Offset => {
                 ui.horizontal(|ui| {
                     ui.label(if matches!(self.method, Angle | Tangent) {
-                        format!("Angle ({})", self.values.angle())
+                        format!("{} ({})", tr!(lang, "Angle"), self.values.angle())
                     } else {
-                        format!("Offset ({})", self.units.length_unit().symbol())
+                        format!(
+                            "{} ({})",
+                            tr!(lang, "Offset"),
+                            self.units.length_unit().symbol()
+                        )
                     });
                     if ui
                         .add(ferritecad_ui::number(egui::TextEdit::singleline(
@@ -284,7 +322,7 @@ impl Form {
                         .value()
                         .map(|e| self.units.angle(e.value()))
                         .unwrap_or_default();
-                    ui.small(format!("Number or formula   {value}"));
+                    ui.small(format!("{}   {value}", tr!(lang, "Number or formula")));
                 }
             }
             _ => {}

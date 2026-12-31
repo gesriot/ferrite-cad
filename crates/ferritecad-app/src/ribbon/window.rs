@@ -243,8 +243,8 @@ fn documents(
     let lang = Language::from_ui(ui);
     let mut choice = TabChoice::Waiting;
     let enabled = strip.available.is_ok();
-    let reason = match strip.available {
-        Err(TabBlock::Operation(reason)) => phrases::translate_status(lang, reason),
+    let reason: std::borrow::Cow<'_, str> = match strip.available {
+        Err(TabBlock::Operation(reason)) => reason.into(),
         Err(TabBlock::Gesture) => tr!(lang, "Finish the current gesture first.").into(),
         Ok(()) => "".into(),
     };
@@ -638,9 +638,11 @@ fn inspect(
                         if let Some((source, body)) = body {
                             let unit = source.sketch_units.length_unit();
                             if let Some(material) = &body.material {
-                                ui.label(material.description(unit));
+                                ui.label(phrases::material_description(lang, material, unit));
                                 if let Some(properties) = body.properties {
-                                    ui.label(properties.description(unit));
+                                    ui.label(phrases::mass_properties_description(
+                                        lang, properties, unit,
+                                    ));
                                 } else {
                                     ui.label(tr!(lang, "Mass unavailable for this result."));
                                 }
@@ -773,7 +775,7 @@ pub(crate) fn top<'a>(
                 ),
                 (
                     tr!(lang, "Sketch"),
-                    crate::sketch_mode::shortcuts_in(lang).collect(),
+                    crate::sketch_mode::shortcuts(lang).collect(),
                 ),
                 (
                     tr!(lang, "Operations"),

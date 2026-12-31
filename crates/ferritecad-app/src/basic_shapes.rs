@@ -18,6 +18,7 @@ use std::path::{Path, PathBuf};
 #[derive(Debug)]
 struct Form {
     plan: Plan,
+    lang: ferritecad_ui::Language,
     frame: SketchPlane,
     label: String,
     operation: SolidOperation,
@@ -43,11 +44,15 @@ impl Form {
             self.inputs
                 .value(&self.position[i], self.inputs.length(), None)
         };
-        self.plan.placed(
+        let mut edits = self.plan.placed(
             [coordinate(0)?, coordinate(1)?],
             &dimensions,
             self.operation,
-        )
+        )?;
+        if self.lang == ferritecad_ui::Language::Russian {
+            localize_basic_shape_edits(&mut edits, self.plan.shape);
+        }
+        Ok(edits)
     }
 
     fn place(&mut self, at: Point2) {
@@ -72,22 +77,35 @@ impl Form {
     }
 
     fn fields(&mut self, ui: &mut egui::Ui) {
+        let lang = ferritecad_ui::Language::from_ui(ui);
         ui.label(&self.label);
         if matches!(self.plan.support, Support::Face { .. }) {
             ui.horizontal_wrapped(|ui| {
-                ui.radio_value(&mut self.operation, SolidOperation::NewBody, "New body");
-                ui.radio_value(&mut self.operation, SolidOperation::Add, "Add");
-                ui.radio_value(&mut self.operation, SolidOperation::Cut, "Cut");
+                ui.radio_value(
+                    &mut self.operation,
+                    SolidOperation::NewBody,
+                    crate::language::tr!(lang, "New body"),
+                );
+                ui.radio_value(
+                    &mut self.operation,
+                    SolidOperation::Add,
+                    crate::language::tr!(lang, "Add"),
+                );
+                ui.radio_value(
+                    &mut self.operation,
+                    SolidOperation::Cut,
+                    crate::language::tr!(lang, "Cut"),
+                );
             });
         }
         let unit = self.inputs.length();
-        let field = |ui: &mut egui::Ui, label: &str, value: &mut String| {
+        let field = |ui: &mut egui::Ui, id: &str, label: &str, value: &mut String| {
             ui.horizontal(|ui| {
-                ui.add_sized([108., 18.], egui::Label::new(format!("{label} ({unit})")));
+                ui.add_sized([136., 18.], egui::Label::new(format!("{label} ({unit})")));
                 ui.add(ferritecad_ui::number(
                     egui::TextEdit::singleline(value)
-                        .desired_width(86.)
-                        .id_salt(label),
+                        .desired_width(76.)
+                        .id_salt(id),
                 ))
                 .changed()
             })
@@ -95,39 +113,56 @@ impl Form {
         };
         let mut resized = false;
         for ((label, _), value) in self.plan.shape.dimensions().iter().zip(&mut self.fields) {
-            resized |= field(ui, label, value);
+            let shown_label = match *label {
+                "Length" => crate::language::tr!(lang, "Length"),
+                "Width" => crate::language::tr!(lang, "Width"),
+                "Height" => crate::language::tr!(lang, "Height"),
+                "Radius" => crate::language::tr!(lang, "Radius"),
+                "Major radius" => crate::language::tr!(lang, "Major radius"),
+                "Tube radius" => crate::language::tr!(lang, "Tube radius"),
+                other => other,
+            };
+            resized |= field(ui, label, shown_label, value);
         }
         if resized {
             self.centre_on_face();
         }
         let anchor = if self.plan.shape == Shape::Box {
-            "Corner"
+            crate::language::tr!(lang, "Corner")
         } else {
-            "Centre"
+            crate::language::tr!(lang, "Centre")
         };
-        ui.label(format!("{anchor} · Type or click on the plane"));
+        let hint = ferritecad_ui::Text::new(
+            "Type or click on the plane",
+            "Введите или щёлкните на плоскости",
+        )
+        .get(lang);
+        ui.label(format!("{anchor} · {hint}"));
         for (label, value) in ["X", "Y"].into_iter().zip(&mut self.position) {
-            if field(ui, label, value) {
+            if field(ui, label, label, value) {
                 self.centre = None;
                 self.edge_on = false;
             }
         }
         ui.horizontal(|ui| {
-            egui::ComboBox::from_label("Snap")
+            egui::ComboBox::from_label(crate::language::tr!(lang, "Snap"))
                 .width(66.)
-                .selected_text(self.grid.name(unit))
+                .selected_text(self.grid.display(unit, lang))
                 .show_ui(ui, |ui| {
                     for (value, _) in Snap::CHOICES {
-                        ui.selectable_value(&mut self.grid, value, value.name(unit));
+                        ui.selectable_value(&mut self.grid, value, value.display(unit, lang));
                     }
                 });
-            if ui.button("Origin").clicked() {
+            if ui.button(crate::language::tr!(lang, "Origin")).clicked() {
                 self.place(Point2::ORIGIN);
                 self.edge_on = false;
             }
         });
         if self.edge_on {
-            ui.label("Turn the view to see the plane before placing the shape.");
+            ui.label(crate::language::tr!(
+                lang,
+                "Turn the view to see the plane before placing the shape."
+            ));
         }
     }
 }
@@ -144,6 +179,7 @@ impl Editor {
         self.form.is_some()
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn begin(
         &mut self,
         path: &Path,
@@ -152,6 +188,7 @@ impl Editor {
         support: Support,
         frame: SketchPlane,
         bounds: Option<([f32; 3], [f32; 3])>,
+        lang: ferritecad_ui::Language,
     ) -> bool {
         if self.active() {
             return false;
@@ -163,9 +200,11 @@ impl Editor {
             .map(|(_, value)| shown(*value, inputs.length()))
             .collect();
         let label = match support {
-            Support::XY => "XY plane".to_owned(),
+            Support::XY => crate::language::tr!(lang, "XY plane").to_owned(),
             Support::Plane(id) => source.object_name(id).to_owned(),
-            Support::Face { body, .. } => format!("Face of {}", source.object_name(body)),
+            Support::Face { body, .. } => {
+                crate::language::phrases::face_of_body(lang, source.object_name(body))
+            }
         };
         let centre = bounds.and_then(|(lo, hi)| {
             let mid = |i: usize| (f64::from(lo[i]) + f64::from(hi[i])) * 0.5;
@@ -179,6 +218,7 @@ impl Editor {
         });
         let mut form = Form {
             plan: Plan::new(shape, support),
+            lang,
             frame,
             label,
             path: path.into(),
@@ -258,7 +298,9 @@ impl Editor {
         let Some(form) = self.form.as_mut() else {
             return;
         };
-        let panel = Panel::fields(ui, form.plan.shape.name(), running, |ui| form.fields(ui));
+        let lang = ferritecad_ui::Language::from_ui(ui);
+        let title = crate::language::phrases::basic_shape_name(lang, form.plan.shape);
+        let panel = Panel::fields(ui, title, running, |ui| form.fields(ui));
         let changes = form.changes();
         match panel.finish(
             ui,
@@ -283,6 +325,39 @@ impl Editor {
             }
             Action::Cancel => *self = Self::default(),
             Action::None => {}
+        }
+    }
+}
+
+fn localize_basic_shape_edits(edits: &mut [EditChange], shape: Shape) {
+    use crate::language::phrases::{basic_shape_name, basic_shape_profile_name, object_prefix};
+    let lang = ferritecad_ui::Language::Russian;
+    let map_name = |name: &mut Option<String>| {
+        if let Some(n) = name {
+            if n == shape.name() {
+                *n = basic_shape_name(lang, shape).to_owned();
+            } else if *n == format!("{} profile", shape.name()) {
+                *n = basic_shape_profile_name(lang, shape);
+            } else {
+                let mapped = object_prefix(lang, n);
+                if mapped != n.as_str() {
+                    *n = mapped.to_owned();
+                }
+            }
+        }
+    };
+    for edit in edits {
+        match edit {
+            EditChange::AddDatumPlane { name, .. }
+            | EditChange::AddSketch { name, .. }
+            | EditChange::AddFeature { name, .. } => map_name(name),
+            EditChange::AddBody {
+                name, feature_name, ..
+            } => {
+                map_name(name);
+                map_name(feature_name);
+            }
+            _ => {}
         }
     }
 }

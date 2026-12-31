@@ -76,7 +76,12 @@ fn pick(
         _ => panic!("expected the top face or an outer vertical edge"),
     };
     let expected = kind
-        .pick(Some(version(w)), Some(version(w)), Some(names))
+        .pick(
+            Some(version(w)),
+            Some(version(w)),
+            Some(names),
+            ferritecad_ui::Language::English,
+        )
         .expect("one meaning");
     let source = w.scene.edit_source.as_ref().expect("facts");
     let row = picked_row(source, &selection, &picture.catalogue, &snapshot)

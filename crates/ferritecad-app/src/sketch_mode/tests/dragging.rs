@@ -372,7 +372,7 @@ fn open_waits_for_the_viewport_sketch_handle() {
         movement(&mut w, point(14., 3.));
         frame(&mut w);
         assert_eq!(choose_file(&mut w, &other), None);
-        assert!(w.creates.asking().is_none());
+        assert!(w.creates.asking(ferritecad_ui::Language::English).is_none());
         if escape {
             ui.key(&mut w, egui::Key::Escape);
         } else {

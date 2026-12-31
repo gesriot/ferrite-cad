@@ -67,7 +67,7 @@ fn refuse<'a>(s: &'a mut Sessions, r: &EditRequest) -> Outcome<&'a str> {
         ),
         state
     );
-    s.outcome()
+    s.outcome(ferritecad_ui::Language::English)
 }
 /// `edit` on `source`, naming the Body by its UUID there.
 fn peer_add(source: &Path, body: ObjectId, value: &CircularCut, out: &Path) {

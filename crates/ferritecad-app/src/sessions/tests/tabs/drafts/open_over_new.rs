@@ -58,7 +58,7 @@ impl Window {
         match self.tabs.opening(&self.sessions, path) {
             Opening::Load => Some(Self::begin_load(loads, path)),
             Opening::Shown => {
-                self.sessions.status = "That document is already open here.".to_owned();
+                self.sessions.status = "That document is already open here.".into();
                 None
             }
             Opening::Show(tab) => {
@@ -67,7 +67,7 @@ impl Window {
                 None
             }
             Opening::Refused(reason) => {
-                self.sessions.status = reason;
+                self.sessions.status = reason.into();
                 None
             }
         }
@@ -172,7 +172,15 @@ fn open_over_an_unfinished_new_asks_first_and_discards_only_when_told() {
     assert!(w.tabs.has_aside() && w.distance_draft().is_none());
     // Open is offered; every other way out of New stays held.
     assert!(can_open_here(&w, &restores) && !w.can_leave());
-    assert!(!crate::may_leave_tab(&w.creates, &w.sessions, &w.input).is_ok());
+    assert!(
+        !crate::may_leave_tab(
+            &w.creates,
+            &w.sessions,
+            &w.input,
+            ferritecad_ui::Language::English
+        )
+        .is_ok()
+    );
 
     // The dialog's Cancel and Failed leave no choice: New and the model are as they were.
     let mut dialogs = Dialogs::default();
@@ -182,23 +190,35 @@ fn open_over_an_unfinished_new_asks_first_and_discards_only_when_told() {
             None
         );
     }
-    assert!(w.creates.asking().is_none() && loads.current.is_none());
+    assert!(
+        w.creates.asking(ferritecad_ui::Language::English).is_none() && loads.current.is_none()
+    );
     assert_eq!(w.typed_new(), typed);
 
     // A choice asks. Nothing is read, nothing is thrown away, Quit still waits.
     assert_eq!(w.choose_file(&restores, &broken), None);
-    assert_eq!(w.creates.asking().map(|(file, _)| file), Some(&*broken));
+    assert_eq!(
+        w.creates
+            .asking(ferritecad_ui::Language::English)
+            .map(|(file, _)| file),
+        Some(&*broken)
+    );
     assert!(loads.current.is_none() && w.tabs.count() == 1);
     assert_eq!(w.typed_new(), typed);
     assert!(!quit_allowed(&mut w, &loads), "New's form holds Quit");
     // A second choice replaces the first (the same New: one question).
     assert_eq!(w.choose_file(&restores, &b_file), None);
-    let (asked, losing) = w.creates.asking().expect("the question");
+    let (asked, losing) = w
+        .creates
+        .asking(ferritecad_ui::Language::English)
+        .expect("the question");
     assert_eq!(asked, b_file);
     assert!(losing.contains("typed in the New form"), "{losing}");
     // Back to New: the question goes, every string is as typed, A's form still aside.
     w.creates.keep_new(&mut w.input);
-    assert!(w.creates.asking().is_none() && loads.current.is_none());
+    assert!(
+        w.creates.asking(ferritecad_ui::Language::English).is_none() && loads.current.is_none()
+    );
     assert_eq!(w.typed_new(), typed, "values are kept literally");
     assert!(w.tabs.has_aside() && w.distance_draft().is_none());
     // And a stale Discard (no question) throws nothing away.
@@ -208,7 +228,9 @@ fn open_over_an_unfinished_new_asks_first_and_discards_only_when_told() {
     // Round 1: Discard, then a file that cannot be read.
     assert_eq!(w.choose_file(&restores, &broken), None);
     assert_eq!(w.discard_new(&restores).as_deref(), Some(&*broken));
-    assert!(w.creates.asking().is_none() && !w.creates.making_new());
+    assert!(
+        w.creates.asking(ferritecad_ui::Language::English).is_none() && !w.creates.making_new()
+    );
     assert_eq!(w.creates.status(), &CreateStatus::Stopped);
     assert!(
         w.typed_new().is_none(),
@@ -233,7 +255,10 @@ fn open_over_an_unfinished_new_asks_first_and_discards_only_when_told() {
     w.fill_new(" 33.0 ", "invalid", "8");
     let typed = w.typed_new().expect("New form");
     assert_eq!(w.choose_file(&restores, &b_file), None);
-    let (chosen, losing) = w.creates.asking().expect("the question");
+    let (chosen, losing) = w
+        .creates
+        .asking(ferritecad_ui::Language::English)
+        .expect("the question");
     assert_eq!(chosen, b_file);
     assert!(losing.contains("typed in the New form"), "{losing}");
     w.creates.keep_new(&mut w.input);
@@ -399,7 +424,10 @@ fn a_creation_under_way_is_abandoned_and_its_late_answer_changes_nothing() {
         };
 
         assert_eq!(w.choose_file(&restores, &b_file), None);
-        let (_, losing) = w.creates.asking().expect("the question");
+        let (_, losing) = w
+            .creates
+            .asking(ferritecad_ui::Language::English)
+            .expect("the question");
         assert!(losing.contains("being made"), "{losing}");
         assert_eq!(w.typed_new(), typed, "values stay while the question is up");
         let made_scratch = scratch_entries(scratch.path());
@@ -496,7 +524,7 @@ fn a_creation_that_becomes_a_tab_first_is_never_discarded() {
     let held = hold_creation(&mut w.creates, &mut w.input, scratch.path(), content, true);
     held.at_barrier();
     assert_eq!(w.choose_file(&restores, &b_file), None);
-    assert!(w.creates.asking().is_some());
+    assert!(w.creates.asking(ferritecad_ui::Language::English).is_some());
     let (generation, result) = held.finish();
 
     // A picture the device refuses: not shown, New and its question stay.
@@ -509,7 +537,7 @@ fn a_creation_that_becomes_a_tab_first_is_never_discarded() {
     );
     assert!(!added && open.is_none());
     assert_eq!(w.tabs.count(), tabs);
-    assert!(w.creates.making_new() && w.creates.asking().is_some());
+    assert!(w.creates.making_new() && w.creates.asking(ferritecad_ui::Language::English).is_some());
     assert_eq!(
         w.typed_new().map(|form| form.width),
         Some("50".to_owned()),
@@ -520,7 +548,10 @@ fn a_creation_that_becomes_a_tab_first_is_never_discarded() {
     let content = w.answer_new(NewChoice::Create).expect("a plate");
     let held = hold_creation(&mut w.creates, &mut w.input, scratch.path(), content, true);
     held.at_barrier();
-    assert!(w.creates.asking().is_some(), "still the same New");
+    assert!(
+        w.creates.asking(ferritecad_ui::Language::English).is_some(),
+        "still the same New"
+    );
     let (generation, result) = held.finish();
     let (added, open) = w.created_answer(&restores, generation, result, Ok(()));
     assert!(added, "the creation became a tab");
@@ -528,7 +559,7 @@ fn a_creation_that_becomes_a_tab_first_is_never_discarded() {
     assert_ne!(n, a);
     assert!(w.sessions.untitled() && !w.creates.making_new());
     assert_eq!(open.as_deref(), Some(&*b_file), "the chosen file opens");
-    assert!(w.creates.asking().is_none());
+    assert!(w.creates.asking(ferritecad_ui::Language::English).is_none());
     assert_eq!(
         w.discard_new(&restores),
         None,
@@ -571,7 +602,7 @@ fn a_creation_that_becomes_a_tab_first_is_never_discarded() {
         Some(&*copy),
         "no New is in the way: the ordinary Open"
     );
-    assert!(w.creates.asking().is_none());
+    assert!(w.creates.asking(ferritecad_ui::Language::English).is_none());
     loads.stop_all();
     w.creates.stop_all();
 }
@@ -609,7 +640,7 @@ fn a_full_window_is_checked_before_anything_is_asked_or_discarded() {
     plate(&ninth, 9.0);
     // Full: said, nothing asked, New as typed.
     assert_eq!(w.choose_file(&restores, &ninth), None);
-    assert!(w.creates.asking().is_none());
+    assert!(w.creates.asking(ferritecad_ui::Language::English).is_none());
     assert!(
         w.sessions.status.contains("documents are open"),
         "{}",
@@ -618,7 +649,7 @@ fn a_full_window_is_checked_before_anything_is_asked_or_discarded() {
     assert_eq!(w.typed_new(), typed);
     // The shown tab's own file: said, nothing asked.
     assert_eq!(w.choose_file(&restores, &last_file), None);
-    assert!(w.creates.asking().is_none());
+    assert!(w.creates.asking(ferritecad_ui::Language::English).is_none());
     assert!(
         w.sessions.status.contains("already open"),
         "{}",
@@ -629,7 +660,7 @@ fn a_full_window_is_checked_before_anything_is_asked_or_discarded() {
 
     // A hidden tab's file: asked about like any other.
     assert_eq!(w.choose_file(&restores, &first), None);
-    assert!(w.creates.asking().is_some());
+    assert!(w.creates.asking(ferritecad_ui::Language::English).is_some());
     assert_eq!(w.discard_new(&restores).as_deref(), Some(&*first));
     assert!(w.typed_new().is_none() && w.distance_draft() == Some((feature, " 33.0 ")));
     assert_eq!(w.read_file(&mut loads, &first), None, "it shows a tab");
@@ -662,7 +693,15 @@ fn open_alone_leaves_an_unfinished_new_and_every_other_hold_stays() {
     assert!(w.begin_new());
     w.fill_new("50", "30", "7");
 
-    let leave_tab = |w: &Window| crate::may_leave_tab(&w.creates, &w.sessions, &w.input).is_ok();
+    let leave_tab = |w: &Window| {
+        crate::may_leave_tab(
+            &w.creates,
+            &w.sessions,
+            &w.input,
+            ferritecad_ui::Language::English,
+        )
+        .is_ok()
+    };
     let others = |w: &Window, restores: &Restores| {
         (
             w.can_leave(),
@@ -699,7 +738,10 @@ fn open_alone_leaves_an_unfinished_new_and_every_other_hold_stays() {
         .expect("an Apply");
     assert!(!can_open_here(&w, &restores), "an Apply holds Open");
     assert_eq!(w.choose_file(&restores, &a_file), None);
-    assert!(w.creates.asking().is_none(), "nothing is asked while held");
+    assert!(
+        w.creates.asking(ferritecad_ui::Language::English).is_none(),
+        "nothing is asked while held"
+    );
     assert_eq!(
         w.sessions.finish_apply(running, Err(CadError::Cancelled)),
         Edited::Failed
@@ -920,12 +962,12 @@ fn open_over_new_recipe_on_owners(root: &Path) {
         dialogs.receive(Action::Open, Outcome::Cancelled, &mut w.input, None),
         None
     );
-    assert!(w.creates.asking().is_none() && w.creates.running());
+    assert!(w.creates.asking(ferritecad_ui::Language::English).is_none() && w.creates.running());
     // 5: b.fcad: the question; Back to New keeps the creation.
     let b_file = root.join("b.fcad");
     assert_eq!(w.choose_file(&restores, &b_file), None);
     w.creates.keep_new(&mut w.input);
-    assert!(w.creates.running() && w.creates.asking().is_none());
+    assert!(w.creates.running() && w.creates.asking(ferritecad_ui::Language::English).is_none());
     // 6: the question again; Discard New and open.
     assert_eq!(w.choose_file(&restores, &b_file), None);
     assert_eq!(w.discard_new(&restores).as_deref(), Some(&*b_file));

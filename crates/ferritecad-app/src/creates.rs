@@ -42,18 +42,6 @@ use ferritecad_scene::LoadedScene;
 use ferritecad_types::{ErrorKind, Result};
 use ferritecad_ui::{NewChoice, NewContent, NewDocumentForm, ViewportInput};
 
-/// What the window says while a document is being made.
-const CREATING: &str = "Creating a new document…";
-/// The result of the last creation. This stays visible after Save or Open, so it
-/// must not claim the current document is still untitled or unsaved.
-const CREATED: &str = "Created a new document.";
-/// New was given up for an Open (§30T). Nothing was made.
-const CREATE_STOPPED: &str = "New was stopped to open another file; nothing was made.";
-/// A document that was not made, or not shown. Nothing on screen changed.
-const CREATE_FAILED: &str = "Could not create the new document";
-/// A creation the window gave up on. Nothing on screen changed.
-const CREATE_CANCELLED: &str = "New document cancelled; nothing changed";
-
 /// A new document the worker made and whose picture it read: what the window
 /// accepts together, or drops together (its private directory with it).
 pub(crate) struct Candidate {
@@ -67,16 +55,6 @@ impl std::fmt::Debug for Candidate {
             .field("session", &self.session)
             .finish_non_exhaustive()
     }
-}
-
-/// What the form says about a size that is not a number.
-///
-/// Names the field, because a person looking at three boxes needs to know
-/// which one to fix. What counts as an acceptable size once it *is* a number —
-/// how big, whether it may be zero — is the document's to say and is not
-/// second-guessed here.
-fn not_a_number(field: &str, typed: &str) -> String {
-    format!("{field} is not a number: {typed:?}")
 }
 
 /// Which create request an answer belongs to.
@@ -141,14 +119,25 @@ pub(crate) enum CreateStatus {
 impl CreateStatus {
     /// The line to put in front of the user. Names no private path: a candidate
     /// is shown as what it is, an untitled document.
-    fn line(&self) -> String {
+    pub(crate) fn line(&self, lang: ferritecad_ui::Language) -> String {
         match self {
             Self::Idle => String::new(),
-            Self::Running { .. } | Self::Made => CREATING.to_owned(),
-            Self::Shown => CREATED.to_owned(),
-            Self::Cancelled => CREATE_CANCELLED.to_owned(),
-            Self::Stopped => CREATE_STOPPED.to_owned(),
-            Self::Failed { message } => format!("{CREATE_FAILED}: {message}"),
+            Self::Running { .. } | Self::Made => {
+                crate::language::tr!(lang, "Creating a new document…").to_owned()
+            }
+            Self::Shown => crate::language::tr!(lang, "Created a new document.").to_owned(),
+            Self::Cancelled => {
+                crate::language::tr!(lang, "New document cancelled; nothing changed").to_owned()
+            }
+            Self::Stopped => crate::language::tr!(
+                lang,
+                "New was stopped to open another file; nothing was made."
+            )
+            .to_owned(),
+            Self::Failed { message } => format!(
+                "{}: {message}",
+                crate::language::tr!(lang, "Could not create the new document")
+            ),
         }
     }
 }
@@ -242,8 +231,12 @@ impl Creates {
             .then_some(NewGeneration(self.opened))
     }
 
-    pub(crate) fn quit_new_loss(&self, id: crate::tabs::QuitNewId) -> Option<&'static str> {
-        (self.idle_new() == Some(id.over)).then(|| self.losing())
+    pub(crate) fn quit_new_loss(
+        &self,
+        id: crate::tabs::QuitNewId,
+        lang: ferritecad_ui::Language,
+    ) -> Option<&'static str> {
+        (self.idle_new() == Some(id.over)).then(|| self.losing(lang))
     }
 
     /// Validate before taking New's form. Handles remain accounted here.
@@ -347,11 +340,19 @@ impl Creates {
     }
 
     /// What giving New up throws away, as a clause for the question.
-    fn losing(&self) -> &'static str {
+    fn losing(&self, lang: ferritecad_ui::Language) -> &'static str {
         if self.running() {
-            "the new document being made will be thrown away, and nothing of it is kept"
+            ferritecad_ui::Text::new(
+                "the new document being made will be thrown away, and nothing of it is kept",
+                "создаваемый документ будет отброшен без сохранения",
+            )
+            .get(lang)
         } else {
-            "the choices and sizes typed in the New form will be discarded"
+            ferritecad_ui::Text::new(
+                "the choices and sizes typed in the New form will be discarded",
+                "выбор и размеры, введённые в форме «Новый», будут потеряны",
+            )
+            .get(lang)
         }
     }
 
@@ -372,10 +373,10 @@ impl Creates {
 
     /// The question to put to the person: the file, and what discarding costs. Only
     /// for the New in progress; a question about a New that has ended is not shown.
-    pub(crate) fn asking(&self) -> Option<(&Path, &'static str)> {
+    pub(crate) fn asking(&self, lang: ferritecad_ui::Language) -> Option<(&Path, &'static str)> {
         let asked = self.asked.as_ref()?;
         self.in_progress(asked.over)
-            .then(|| (asked.path.as_path(), self.losing()))
+            .then(|| (asked.path.as_path(), self.losing(lang)))
     }
 
     /// *Back to New*: the question is withdrawn and nothing else changes.
@@ -588,6 +589,7 @@ pub(crate) fn answer_form(
     creates: &mut Creates,
     input: &mut ViewportInput,
     choice: NewChoice,
+    lang: ferritecad_ui::Language,
 ) -> Option<NewDocument> {
     match choice {
         // The usual answer on any given frame.
@@ -600,7 +602,7 @@ pub(crate) fn answer_form(
         }
         NewChoice::Create => {
             let form = creates.form.as_mut()?;
-            match content_of(form) {
+            match content_of(form, lang) {
                 Ok(content) => {
                     form.refusal = None;
                     Some(content)
@@ -622,20 +624,27 @@ pub(crate) fn answer_form(
 /// or negative — belongs to the document, which refuses what it will not store
 /// and says why; a second set of rules here would be free to disagree with the
 /// one that actually applies.
-fn content_of(form: &NewDocumentForm) -> std::result::Result<NewDocument, String> {
+fn content_of(
+    form: &NewDocumentForm,
+    lang: ferritecad_ui::Language,
+) -> std::result::Result<NewDocument, String> {
     match form.content {
         NewContent::Empty => Ok(NewDocument::Empty),
         NewContent::SamplePlate => Ok(NewDocument::SamplePlate(PlateSize {
-            width: number("Width", &form.width)?,
-            depth: number("Depth", &form.depth)?,
-            height: number("Height", &form.height)?,
+            width: number(crate::language::tr!(lang, "Width"), &form.width, lang)?,
+            depth: number(crate::language::tr!(lang, "Depth"), &form.depth, lang)?,
+            height: number(crate::language::tr!(lang, "Height"), &form.height, lang)?,
         })),
     }
 }
 
-fn number(field: &str, typed: &str) -> std::result::Result<f64, String> {
+fn number(
+    field: &str,
+    typed: &str,
+    lang: ferritecad_ui::Language,
+) -> std::result::Result<f64, String> {
     crate::quantity::number(typed, ferritecad_types::Unit::Millimeter)
-        .map_err(|_| not_a_number(field, typed))
+        .map_err(|_| crate::language::phrases::not_a_number(lang, field, typed))
 }
 
 /// Starts making a new document, and makes the visible change once.
@@ -686,8 +695,8 @@ pub(crate) fn finish_shown(
 }
 
 /// The line this frame borrows from, and nothing when there is nothing to say.
-pub(crate) fn words(status: &CreateStatus) -> String {
-    status.line()
+pub(crate) fn words(status: &CreateStatus, lang: ferritecad_ui::Language) -> String {
+    status.line(lang)
 }
 
 /// What the section shows this frame, or nothing.
@@ -928,8 +937,13 @@ pub(crate) mod tests {
         form.depth = sizes[1].to_owned();
         form.height = sizes[2].to_owned();
 
-        let asked =
-            answer_form(&mut creates, &mut input, NewChoice::Create).expect("the form is complete");
+        let asked = answer_form(
+            &mut creates,
+            &mut input,
+            NewChoice::Create,
+            ferritecad_ui::Language::English,
+        )
+        .expect("the form is complete");
         let (_, candidate) = run_to_completion(&mut creates, &mut input, sessions.path(), asked);
         let Some(mut candidate) = candidate else {
             return (creates, None);
@@ -949,8 +963,24 @@ pub(crate) mod tests {
 
         assert!(creates.form().is_none());
         assert_eq!(creates.status(), &CreateStatus::Idle);
-        assert!(answer_form(&mut creates, &mut input, NewChoice::Create).is_none());
-        assert!(answer_form(&mut creates, &mut input, NewChoice::Waiting).is_none());
+        assert!(
+            answer_form(
+                &mut creates,
+                &mut input,
+                NewChoice::Create,
+                ferritecad_ui::Language::English
+            )
+            .is_none()
+        );
+        assert!(
+            answer_form(
+                &mut creates,
+                &mut input,
+                NewChoice::Waiting,
+                ferritecad_ui::Language::English
+            )
+            .is_none()
+        );
         assert!(!input.take_redraw());
     }
 
@@ -981,7 +1011,15 @@ pub(crate) mod tests {
 
         open_form(&mut creates, &mut input);
         let _ = input.take_redraw();
-        assert!(answer_form(&mut creates, &mut input, NewChoice::Cancel).is_none());
+        assert!(
+            answer_form(
+                &mut creates,
+                &mut input,
+                NewChoice::Cancel,
+                ferritecad_ui::Language::English
+            )
+            .is_none()
+        );
 
         assert!(creates.form().is_none());
         assert_eq!(creates.status(), &CreateStatus::Idle);
@@ -1001,7 +1039,15 @@ pub(crate) mod tests {
         form.depth = "forty".to_owned();
         let _ = input.take_redraw();
 
-        assert!(answer_form(&mut creates, &mut input, NewChoice::Create).is_none());
+        assert!(
+            answer_form(
+                &mut creates,
+                &mut input,
+                NewChoice::Create,
+                ferritecad_ui::Language::English
+            )
+            .is_none()
+        );
 
         let form = creates.form().expect("the form is still on screen");
         let refusal = form.refusal.clone().expect("the form says what is wrong");
@@ -1024,8 +1070,13 @@ pub(crate) mod tests {
         let form = creates.form().expect("the form is on screen");
         form.content = NewContent::SamplePlate;
         form.width = "125".to_owned();
-        let content =
-            answer_form(&mut creates, &mut input, NewChoice::Create).expect("the form is complete");
+        let content = answer_form(
+            &mut creates,
+            &mut input,
+            NewChoice::Create,
+            ferritecad_ui::Language::English,
+        )
+        .expect("the form is complete");
 
         let (generation, candidate) =
             run_to_completion(&mut creates, &mut input, sessions.path(), content.clone());
@@ -1050,7 +1101,7 @@ pub(crate) mod tests {
         finish_shown(&mut creates, &mut input, Ok(()));
         assert_eq!(creates.status(), &CreateStatus::Shown);
         assert!(creates.form().is_none(), "accepted: the form is done with");
-        let line = words(creates.status());
+        let line = words(creates.status(), ferritecad_ui::Language::English);
         assert_eq!(line, "Created a new document.");
         assert!(
             !line.contains(&candidate.session.private_directory().display().to_string()),
@@ -1793,7 +1844,10 @@ pub(crate) mod tests {
             !creates.ask_open(b.clone(), &mut input),
             "no New, no question"
         );
-        assert!(creates.asking().is_none() && creates.new_ended().is_none());
+        assert!(
+            creates.asking(ferritecad_ui::Language::English).is_none()
+                && creates.new_ended().is_none()
+        );
         assert!(creates.stop_new(&mut input).is_none());
 
         assert!(open_form(&mut creates, &mut input));
@@ -1807,21 +1861,31 @@ pub(crate) mod tests {
             creates.ask_open(c.clone(), &mut input),
             "a newer choice replaces it"
         );
-        let (asked, losing) = creates.asking().expect("the question is put");
+        let (asked, losing) = creates
+            .asking(ferritecad_ui::Language::English)
+            .expect("the question is put");
         assert_eq!(asked, c);
         assert!(losing.contains("typed in the New form"), "{losing}");
         assert!(creates.new_ended().is_none(), "New is still in progress");
         // Back to New: withdrawn, nothing else.
         creates.keep_new(&mut input);
-        assert!(creates.asking().is_none());
+        assert!(creates.asking(ferritecad_ui::Language::English).is_none());
         assert_eq!(creates.form().expect("kept").width, "1e999x");
 
         // New's own Cancel ends this New: the question is no longer put, and the
         // file it named is handed back for the ordinary Open.
         assert!(creates.ask_open(c.clone(), &mut input));
-        assert!(answer_form(&mut creates, &mut input, NewChoice::Cancel).is_none());
         assert!(
-            creates.asking().is_none(),
+            answer_form(
+                &mut creates,
+                &mut input,
+                NewChoice::Cancel,
+                ferritecad_ui::Language::English
+            )
+            .is_none()
+        );
+        assert!(
+            creates.asking(ferritecad_ui::Language::English).is_none(),
             "a question about a New that ended"
         );
         assert_eq!(creates.new_ended(), Some(c.clone()));
@@ -1832,7 +1896,15 @@ pub(crate) mod tests {
         // ordinary Open to decide again.
         assert!(open_form(&mut creates, &mut input));
         assert!(creates.ask_open(c.clone(), &mut input));
-        assert!(answer_form(&mut creates, &mut input, NewChoice::Cancel).is_none());
+        assert!(
+            answer_form(
+                &mut creates,
+                &mut input,
+                NewChoice::Cancel,
+                ferritecad_ui::Language::English
+            )
+            .is_none()
+        );
         assert!(open_form(&mut creates, &mut input));
         {
             let form = creates.form().expect("New #2's form");
@@ -1879,7 +1951,9 @@ pub(crate) mod tests {
             };
             assert!(creates.running() && creates.making_new());
             assert!(creates.ask_open(PathBuf::from("b.fcad"), &mut input));
-            let (_, losing) = creates.asking().expect("question");
+            let (_, losing) = creates
+                .asking(ferritecad_ui::Language::English)
+                .expect("question");
             assert!(losing.contains("being made"), "{losing}");
 
             assert_eq!(
@@ -1891,7 +1965,7 @@ pub(crate) mod tests {
             assert!(creates.form().is_none(), "the draft ended");
             assert!(!creates.making_new() && !creates.running() && !creates.busy());
             assert!(!creates.can_cancel(), "nothing left to cancel");
-            assert!(creates.asking().is_none());
+            assert!(creates.asking(ferritecad_ui::Language::English).is_none());
             // Still accounted until it ends: stop does not join, and removes nothing.
             if timing != "queued" {
                 assert_eq!(creates.running.len(), 1, "{timing}");

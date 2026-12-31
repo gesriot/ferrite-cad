@@ -103,7 +103,10 @@ pub(in crate::sessions::tests::tabs) fn frame(
     let outcome = if content.loud {
         sentence(1500)
     } else {
-        w.sessions.status.clone()
+        w.sessions
+            .status
+            .as_str(ferritecad_ui::Language::English)
+            .to_owned()
     };
     // A path or an identifier is one word: it cannot wrap, so it must scroll.
     let token = "x".repeat(400);
@@ -123,6 +126,7 @@ pub(in crate::sessions::tests::tabs) fn frame(
         &Exports::default(),
         &w.sessions,
         &w.input,
+        ferritecad_ui::Language::English,
     );
     let tab_rows = w.tabs.labels(&w.sessions);
     let labels: Vec<TabLabel<'_>> = tab_rows
@@ -143,6 +147,7 @@ pub(in crate::sessions::tests::tabs) fn frame(
         &Exports::default(),
         &w.input,
         false,
+        ferritecad_ui::Language::English,
     );
     let model = w.sessions.has_session().then(|| {
         (

@@ -135,11 +135,23 @@ impl Recent {
         }
     }
 
-    pub(crate) fn choose(&mut self, path: PathBuf) -> Result<PathBuf, String> {
+    pub(crate) fn choose(
+        &mut self,
+        path: PathBuf,
+        lang: ferritecad_ui::Language,
+    ) -> Result<PathBuf, crate::language::Localized> {
         // Permission and transient I/O errors belong to the normal Open path.
         if matches!(path.try_exists(), Ok(false)) {
-            let name = path.file_name().unwrap_or_default().to_string_lossy();
-            let message = format!("{name} was moved or deleted. Removed from recent files.");
+            let name = path
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned();
+            let message = crate::language::Localized::pair(
+                format!("{name} was moved or deleted. Removed from recent files."),
+                format!("Файл «{name}» перемещён или удалён и убран из недавних."),
+            );
+            let _ = lang;
             self.change(Change::Missing(path));
             Err(message)
         } else {
@@ -200,11 +212,16 @@ mod tests {
         fs::rename(&paths[1], root.path().join("moved.fcad")).expect("rename");
         fs::remove_file(&paths[2]).expect("delete");
         for (index, path) in paths[1..].iter().enumerate() {
-            let reason = recent.choose(path.clone()).expect_err("missing");
+            let reason = recent
+                .choose(path.clone(), ferritecad_ui::Language::English)
+                .expect_err("missing");
             assert!(reason.contains(path.file_name().expect("name").to_str().expect("text")));
             assert_eq!(recent.entries.len(), 2 - index);
         }
-        assert_eq!(recent.choose(paths[0].clone()), Ok(paths[0].clone()));
+        assert_eq!(
+            recent.choose(paths[0].clone(), ferritecad_ui::Language::English),
+            Ok(paths[0].clone())
+        );
         drop(recent);
         let entries = load(&folder).expect("reload");
         assert_eq!(entries.len(), 1);

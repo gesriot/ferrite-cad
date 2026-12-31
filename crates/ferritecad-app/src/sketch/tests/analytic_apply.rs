@@ -227,6 +227,7 @@ fn the_forms_open_on_a_document_with_unsaved_changes_only_when_the_window_says_s
                 &exports::Exports::default(),
                 &w.input,
                 false,
+                ferritecad_ui::Language::English,
             );
             assert_eq!(answer.is_ok(), idle);
             assert_eq!(w.creates.sketch.viewport.active(), idle);

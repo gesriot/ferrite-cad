@@ -640,11 +640,10 @@ fn new_frame(
             ..Default::default()
         },
         |ui| {
-            if let Some(loss) = w
-                .tabs
-                .quit_new_question()
-                .and_then(|id| w.creates.quit_new_loss(id))
-            {
+            if let Some(loss) = w.tabs.quit_new_question().and_then(|id| {
+                w.creates
+                    .quit_new_loss(id, ferritecad_ui::Language::English)
+            }) {
                 choice = ferritecad_ui::quit_new_panel(ui, loss);
             }
         },

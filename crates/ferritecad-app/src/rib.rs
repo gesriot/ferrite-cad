@@ -26,12 +26,20 @@ fn line_count(object: &ObjectRecord) -> usize {
         })
         .count()
 }
-pub(crate) fn available(source: &Source, object: &ObjectRecord) -> std::result::Result<(), String> {
+pub(crate) fn available(
+    source: &Source,
+    object: &ObjectRecord,
+    lang: ferritecad_ui::Language,
+) -> std::result::Result<(), String> {
     if line_count(object) == 0 {
-        return Err("Select a sketch with one line or an open polyline.".into());
+        return Err(crate::language::tr!(
+            lang,
+            "Select a sketch with one line or an open polyline."
+        )
+        .into());
     }
     if targets(source).next().is_none() {
-        return Err("Rib needs a body with supporting walls.".into());
+        return Err(crate::language::tr!(lang, "Rib needs a body with supporting walls.").into());
     }
     Ok(())
 }
@@ -56,12 +64,14 @@ struct Form {
 }
 impl Form {
     fn controls(&mut self, ui: &mut egui::Ui) -> bool {
+        use crate::language::tr;
+        let lang = ferritecad_ui::Language::from_ui(ui);
         let previous = (self.body, self.side);
         let selected = self
             .bodies
             .iter()
             .find(|b| Some(b.0) == self.body)
-            .map_or("Choose body…", |b| b.1.as_str());
+            .map_or(tr!(lang, "Choose body…"), |b| b.1.as_str());
         if self.bodies.len() > 1 {
             egui::ComboBox::from_id_salt("rib body")
                 .selected_text(selected)
@@ -71,25 +81,27 @@ impl Form {
                     }
                 });
         } else {
-            ui.label(format!("Body {selected}"));
+            ui.label(crate::language::phrases::body_target(lang, selected));
         }
         let mut changed = false;
-        changed |= self.thickness.draw(ui, "Thickness");
-        changed |= self.draft.draw(ui, "Draft");
+        changed |= self.thickness.draw(ui, tr!(lang, "Thickness"));
+        changed |= self.draft.draw(ui, tr!(lang, "Draft"));
         ui.horizontal_wrapped(|ui| {
-            ui.radio_value(&mut self.side, RibSide::Both, "Both sides");
-            ui.radio_value(&mut self.side, RibSide::Positive, "Positive");
-            ui.radio_value(&mut self.side, RibSide::Negative, "Negative");
+            ui.radio_value(&mut self.side, RibSide::Both, tr!(lang, "Both sides"));
+            ui.radio_value(&mut self.side, RibSide::Positive, tr!(lang, "Positive"));
+            ui.radio_value(&mut self.side, RibSide::Negative, tr!(lang, "Negative"));
         });
-        ui.small("The ends extend to the nearest enclosing walls.");
+        ui.small(tr!(lang, "The ends extend to the nearest enclosing walls."));
         changed || previous != (self.body, self.side)
     }
-    fn changes(&self) -> Result<Vec<EditChange>> {
+    fn changes(&self, lang: ferritecad_ui::Language) -> Result<Vec<EditChange>> {
         let p = self.side;
         let Some((object, original)) = self.saved else {
             return Ok(vec![EditChange::AddFeature {
                 object: self.new_feature,
-                body: self.body.ok_or_else(|| CadError::input("Choose a body."))?,
+                body: self
+                    .body
+                    .ok_or_else(|| CadError::input(crate::language::tr!(lang, "Choose a body.")))?,
                 name: Some(self.name.clone()),
                 feature: FeatureAddition::Rib {
                     sketch: self.sketch,
@@ -131,7 +143,7 @@ impl Editor {
             RibSide::Negative => -1.,
         };
         Some(Field::length(
-            "Thickness",
+            crate::language::text!("Thickness"),
             &mut f.thickness,
             Anchor::Rib(f.sketch, sign),
             &mut f.refusal,
@@ -148,8 +160,14 @@ impl Editor {
         self.pending.take()
     }
 
-    pub(crate) fn begin(&mut self, path: &Path, source: &Source, sketch: ObjectId) -> bool {
-        self.open(path, source, sketch, None)
+    pub(crate) fn begin(
+        &mut self,
+        path: &Path,
+        source: &Source,
+        sketch: ObjectId,
+        lang: ferritecad_ui::Language,
+    ) -> bool {
+        self.open(path, source, sketch, None, lang)
     }
 
     pub(crate) fn edit(&mut self, path: &Path, source: &Source, row: ModelKey) -> bool {
@@ -159,7 +177,13 @@ impl Editor {
         let ObjectPayload::Rib(feature) = &record.payload else {
             return false;
         };
-        self.open(path, source, feature.sketch, Some((row, feature.side)))
+        self.open(
+            path,
+            source,
+            feature.sketch,
+            Some((row, feature.side)),
+            ferritecad_ui::Language::English,
+        )
     }
 
     fn open(
@@ -168,6 +192,7 @@ impl Editor {
         source: &Source,
         sketch: ObjectId,
         edit: Option<(ModelKey, RibSide)>,
+        lang: ferritecad_ui::Language,
     ) -> bool {
         if self.active() || source.refusal.is_some() {
             return false;
@@ -189,7 +214,7 @@ impl Editor {
                 .collect();
             let body = (bodies.len() == 1).then(|| bodies[0].0);
             (
-                crate::object_names::next(&source.objects, "Rib"),
+                crate::object_names::next(&source.objects, "Rib", lang),
                 bodies,
                 body,
                 RibSide::Both,
@@ -230,19 +255,37 @@ impl Editor {
         let Some(form) = self.form.as_mut() else {
             return;
         };
+        use crate::language::tr;
+        let lang = ferritecad_ui::Language::from_ui(ui);
         let adding = form.saved.is_none();
         let title = if adding {
-            "Rib".to_owned()
+            tr!(lang, "Rib").to_owned()
         } else {
-            format!("Edit Rib · {}", form.name)
+            match lang {
+                ferritecad_ui::Language::English => format!("Edit Rib · {}", form.name),
+                ferritecad_ui::Language::Russian => format!("Правка ребра · {}", form.name),
+            }
         };
         let panel = Panel::fields(ui, &title, running, |ui| {
-            ui.label(format!("Path in {}", form.drawing));
-            ui.label(format!(
-                "{} {}",
-                form.count,
-                if form.count == 1 { "line" } else { "lines" }
-            ));
+            ui.label(match lang {
+                ferritecad_ui::Language::English => format!("Path in {}", form.drawing),
+                ferritecad_ui::Language::Russian => format!("Траектория в «{}»", form.drawing),
+            });
+            ui.label(match lang {
+                ferritecad_ui::Language::English => format!(
+                    "{} {}",
+                    form.count,
+                    if form.count == 1 { "line" } else { "lines" }
+                ),
+                ferritecad_ui::Language::Russian => {
+                    let word = match ferritecad_ui::plural_ru(form.count as u64) {
+                        ferritecad_ui::PluralRu::One => "отрезок",
+                        ferritecad_ui::PluralRu::Few => "отрезка",
+                        ferritecad_ui::PluralRu::Many => "отрезков",
+                    };
+                    format!("{} {word}", form.count)
+                }
+            });
             if form.dismissed.as_deref() != Some(outcome.text) {
                 form.dismissed = None;
             }
@@ -251,7 +294,7 @@ impl Editor {
                 form.dismissed = Some(outcome.text.into());
             }
         });
-        let changes = form.changes();
+        let changes = form.changes(lang);
         let changed = if adding {
             form.body.is_some()
         } else {
@@ -269,7 +312,8 @@ impl Editor {
                     && let Err(error) = &changes
                 {
                     ui.label(format!(
-                        "Preview unavailable: {}",
+                        "{}: {}",
+                        tr!(lang, "Preview unavailable"),
                         form.thickness.inputs.units.error(error)
                     ));
                 }
@@ -290,7 +334,8 @@ impl Editor {
                 }
                 Err(error) => {
                     form.refusal = Some(format!(
-                        "Could not apply the change: {}",
+                        "{}: {}",
+                        tr!(lang, "Could not apply the change"),
                         form.thickness.inputs.units.error(&error)
                     ))
                 }

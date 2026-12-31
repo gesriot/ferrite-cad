@@ -211,9 +211,15 @@ fn open_uses_the_file_dialog_even_over_idle_new_but_not_during_a_drag() {
                 )
                 .is_none()
             );
-            assert_eq!(w.creates.asking().expect("discard New?").0, path);
+            assert_eq!(
+                w.creates
+                    .asking(ferritecad_ui::Language::English)
+                    .expect("discard New?")
+                    .0,
+                path
+            );
         } else {
-            assert!(w.creates.asking().is_none());
+            assert!(w.creates.asking(ferritecad_ui::Language::English).is_none());
         }
         assert!(w.creates.making_new());
         assert_eq!(w.tabs.count(), 1);

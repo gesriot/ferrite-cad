@@ -33,6 +33,7 @@ impl Ui {
         w: &mut Window,
         events: Vec<egui::Event>,
     ) -> (egui::FullOutput, commands::Chosen) {
+        let lang = ferritecad_ui::Language::of(&self.ctx);
         let available = commands::availability(
             &w.creates,
             &w.sessions,
@@ -41,6 +42,7 @@ impl Ui {
             &crate::exports::Exports::default(),
             &w.input,
             self.confirmation.is_some(),
+            lang,
         );
         let apply = crate::numeric::can_apply(
             &w.creates,
@@ -69,7 +71,7 @@ impl Ui {
                 creating,
                 stl_form: None,
                 can_edit: false,
-                document_outcome: w.sessions.outcome(),
+                document_outcome: w.sessions.outcome(lang),
                 export: None,
                 replacing: None,
                 form,

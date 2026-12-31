@@ -40,6 +40,8 @@ fn parameter(draft: &Draft, r: &ferritecad_document::Expression) -> String {
 
 impl Corners {
     pub fn panel(&mut self, ui: &mut egui::Ui, draft: &mut Draft) -> bool {
+        use crate::language::{phrases, tr};
+        let lang = ferritecad_ui::Language::from_ui(ui);
         let unit = draft.units.length_unit();
         let tool = draft.tool;
         let mut field = |ui: &mut egui::Ui, label: &str, value: &mut String| {
@@ -54,29 +56,32 @@ impl Corners {
             }
         };
         if tool == Tool::Fillet {
-            ui.horizontal(|ui| field(ui, "Radius", &mut self.radius));
+            ui.horizontal(|ui| field(ui, tr!(lang, "Radius"), &mut self.radius));
             if !ferritecad_eval::solver_available() {
-                ui.small("Numbers only");
+                ui.small(tr!(lang, "Numbers only"));
             }
             if ferritecad_eval::solver_available()
                 && let Ok(r) = draft.inputs.value(&self.radius, unit, None)
             {
-                ui.label(format!("{} · Edit in Parameters", parameter(draft, &r)));
+                ui.label(phrases::edit_in_parameters_param(
+                    lang,
+                    &parameter(draft, &r),
+                ));
             }
         } else {
             ui.horizontal_wrapped(|ui| {
-                field(ui, "Distance", &mut self.distances[0]);
-                ui.checkbox(&mut self.unequal, "Two distances");
+                field(ui, tr!(lang, "Distance"), &mut self.distances[0]);
+                ui.checkbox(&mut self.unequal, tr!(lang, "Two distances"));
             });
-            ui.small("Numbers only");
+            ui.small(tr!(lang, "Numbers only"));
             if self.unequal {
-                ui.horizontal(|ui| field(ui, "Second", &mut self.distances[1]));
+                ui.horizontal(|ui| field(ui, tr!(lang, "Second"), &mut self.distances[1]));
             }
         }
         ui.label(if self.first.is_some() {
-            "Pick the second side. Esc clears the first."
+            tr!(lang, "Pick the second side. Esc clears the first.")
         } else {
-            "Pick a corner or two sides in order."
+            tr!(lang, "Pick a corner or two sides in order.")
         });
         self.first.is_some()
     }
@@ -114,10 +119,11 @@ impl Corners {
             })
             .unwrap_or_default();
         let pick = geometry::pick(&draft.state, camera, plane, at);
+        let lang = draft.lang;
         if let Some(first) = self.first {
             let other = pick
                 .filter(|&id| id != first)
-                .ok_or("Pick the second side.")?;
+                .ok_or_else(|| crate::language::tr!(lang, "Pick the second side."))?;
             let (a, b) = ends
                 .iter()
                 .filter(|(a, _)| a.curve == first)
@@ -128,18 +134,22 @@ impl Corners {
                     Some(((*a, *b), near(*p)))
                 })
                 .min_by(|a, b| a.1.total_cmp(&b.1))
-                .ok_or("Pick two sides meeting at an end.")?
+                .ok_or_else(|| crate::language::tr!(lang, "Pick two sides meeting at an end."))?
                 .0;
             hit = vec![a, b];
         }
         let &[a, b] = hit.as_slice() else {
             if hit.len() > 2 {
-                return Err("Several ends meet here. Pick two sides away from the vertex.".into());
+                return Err(crate::language::tr!(
+                    lang,
+                    "Several ends meet here. Pick two sides away from the vertex."
+                )
+                .into());
             }
             if click {
                 let id = pick
                     .filter(|id| ends.iter().any(|(p, _)| p.curve == *id))
-                    .ok_or("Pick a corner or a line or arc.")?;
+                    .ok_or_else(|| crate::language::tr!(lang, "Pick a corner or a line or arc."))?;
                 self.first = Some(id);
                 draft.clear_message();
             }

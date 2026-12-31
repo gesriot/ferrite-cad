@@ -53,20 +53,31 @@ pub(crate) fn availability(
     exports: &Exports,
     input: &ferritecad_ui::ViewportInput,
     confirming: bool,
+    lang: ferritecad_ui::Language,
 ) -> Availability {
+    use crate::language::tr;
     if confirming {
-        return Err("Delete or Cancel the pending deletion before another command.");
+        return Err(tr!(
+            lang,
+            "Delete or Cancel the pending deletion before another command."
+        ));
     }
     let parameters = creates.sketch.parameters.active();
     if creates.sketch.saved_object_open() && !parameters {
-        return Err("Apply or Cancel the open form before opening another editor.");
+        return Err(tr!(
+            lang,
+            "Apply or Cancel the open form before opening another editor."
+        ));
     }
     let operation = if !crate::can_leave_tab(creates, loads, exports, sessions, input)
         || tabs.quitting()
         || tabs.closing_form()
         || !sessions.takes_form_apply()
     {
-        Err("Finish the current operation, New, dialog or gesture before editing.")
+        Err(tr!(
+            lang,
+            "Finish the current operation, New, dialog or gesture before editing."
+        ))
     } else {
         Ok(())
     };
@@ -198,22 +209,23 @@ fn open_editor(
     let id = asked.row.0;
     let opened = match asked.edit {
         ModelEdit::EditMove | ModelEdit::EditScale | ModelEdit::EditCopy => {
-            creates.sketch.placement.edit(path, source, id)
+            creates.sketch.placement.edit(path, source, id, lang)
         }
-        ModelEdit::EditSplit => creates.sketch.split.edit(path, source, id),
-        ModelEdit::EditCombine => creates.sketch.combine.edit(path, source, id),
-        ModelEdit::EditPipe => creates.sketch.pipe.begin(path, source, Some(id)),
-        ModelEdit::EditPlane => creates.sketch.planes.begin(path, source, Some(id)),
+        ModelEdit::EditSplit => creates.sketch.split.edit(path, source, id, lang),
+        ModelEdit::EditCombine => creates.sketch.combine.edit(path, source, id, lang),
+        ModelEdit::EditPipe => creates.sketch.pipe.begin(path, source, Some(id), lang),
+        ModelEdit::EditPlane => creates.sketch.planes.begin(path, source, Some(id), lang),
         ModelEdit::Sketch => creates
             .sketch
             .viewport
-            .begin_with(path, source, accepted, id),
+            .begin_with(path, source, accepted, id, lang),
         ModelEdit::Extrude => creates.sketch.sweeps.begin_with(
             path,
             source,
             accepted,
             id,
             crate::sweeps::Kind::Extrude,
+            lang,
         ),
         ModelEdit::Revolve => creates.sketch.sweeps.begin_with(
             path,
@@ -221,25 +233,32 @@ fn open_editor(
             accepted,
             id,
             crate::sweeps::Kind::Revolve,
+            lang,
         ),
-        ModelEdit::Sweep => {
-            creates
-                .sketch
-                .sweeps
-                .begin_with(path, source, accepted, id, crate::sweeps::Kind::Sweep)
-        }
-        ModelEdit::Loft => {
-            creates
-                .sketch
-                .sweeps
-                .begin_with(path, source, accepted, id, crate::sweeps::Kind::Loft)
-        }
-        ModelEdit::Helix => {
-            creates
-                .sketch
-                .sweeps
-                .begin_with(path, source, accepted, id, crate::sweeps::Kind::Helix)
-        }
+        ModelEdit::Sweep => creates.sketch.sweeps.begin_with(
+            path,
+            source,
+            accepted,
+            id,
+            crate::sweeps::Kind::Sweep,
+            lang,
+        ),
+        ModelEdit::Loft => creates.sketch.sweeps.begin_with(
+            path,
+            source,
+            accepted,
+            id,
+            crate::sweeps::Kind::Loft,
+            lang,
+        ),
+        ModelEdit::Helix => creates.sketch.sweeps.begin_with(
+            path,
+            source,
+            accepted,
+            id,
+            crate::sweeps::Kind::Helix,
+            lang,
+        ),
         ModelEdit::EditExtrude
         | ModelEdit::EditRevolve
         | ModelEdit::EditLoft
@@ -247,7 +266,7 @@ fn open_editor(
         | ModelEdit::EditHelix => creates
             .sketch
             .sweeps
-            .begin_edit(path, source, accepted, asked.row),
+            .begin_edit(path, source, accepted, asked.row, lang),
         ModelEdit::EditKeepSolids => creates.sketch.keep_solids.begin(id),
         ModelEdit::EditRib => creates.sketch.rib.edit(path, source, asked.row),
         ModelEdit::EditBoss => creates.sketch.boss.edit(path, source, asked.row),
@@ -282,7 +301,7 @@ fn open_editor(
         ModelEdit::NewSketch => creates
             .sketch
             .viewport
-            .begin_new_in(path, source, Some(id), lang),
+            .begin_new(path, source, Some(id), lang),
         ModelEdit::Parameters => creates.sketch.parameters.begin(source),
         ModelEdit::Cut => creates.sketch.cuts.begin_edit(path, source, id),
         ModelEdit::Fillet => creates.sketch.fillets.begin_radius(path, source, id),
@@ -367,7 +386,7 @@ impl Menu {
                     tools(ui);
                     if let Some(row) = self.row
                         && let Some(edit) =
-                            ferritecad_ui::model_commands(ui, &offers_in(source, row, idle, lang))
+                            ferritecad_ui::model_commands(ui, &offers(source, row, idle, lang))
                     {
                         asked = Some(ModelAction {
                             tab: self.tab,
@@ -393,7 +412,8 @@ pub(crate) fn picked_row(
     selection: &ferritecad_scene::Selection,
     catalogue: &[ferritecad_scene::CatalogueEntry],
     snapshot: &ferritecad_viewport::RenderSnapshot,
-) -> std::result::Result<Option<ModelKey>, String> {
+) -> std::result::Result<Option<ModelKey>, ferritecad_ui::Text> {
+    use crate::language::text;
     use ferritecad_scene::{SceneItem, Selection};
     let meanings = match selection {
         Selection::Nothing => return Ok(None),
@@ -405,7 +425,7 @@ pub(crate) fn picked_row(
     let entry = selection
         .owning_definition(snapshot)
         .and_then(|i| catalogue.get(i))
-        .ok_or("The selection belongs to an older picture.")?;
+        .ok_or_else(|| text!("The selection belongs to an older picture."))?;
     let (object, body) = match &entry.item {
         SceneItem::Body(body) => (producer(meanings)?, Some(*body)),
         SceneItem::Imported(reference) => {
@@ -417,12 +437,11 @@ pub(crate) fn picked_row(
             });
             let object = imports
                 .next()
-                .ok_or("The selected import is no longer in the document.")?;
+                .ok_or_else(|| text!("The selected import is no longer in the document."))?;
             if imports.next().is_some() {
-                return Err(
+                return Err(text!(
                     "Several import objects own this source; the tree selection is unchanged."
-                        .into(),
-                );
+                ));
             }
             (object.id, None)
         }
@@ -433,18 +452,21 @@ pub(crate) fn picked_row(
         .iter()
         .find(|r| r.id == (object, body, None))
         .map(|r| Some(r.id))
-        .ok_or_else(|| "The producer is not in the displayed model tree.".into())
+        .ok_or_else(|| text!("The producer is not in the displayed model tree."))
 }
 
-fn producer(meanings: &[ferritecad_scene::EntityMeaning]) -> std::result::Result<ObjectId, String> {
+fn producer(
+    meanings: &[ferritecad_scene::EntityMeaning],
+) -> std::result::Result<ObjectId, ferritecad_ui::Text> {
+    use crate::language::text;
     match meanings {
         [meaning] => Ok(meaning.producer),
-        [] => Err(
-            "The selected entity has no stored meaning; the tree selection is unchanged.".into(),
-        ),
-        _ => {
-            Err("The selected entity has several meanings; the tree selection is unchanged.".into())
-        }
+        [] => Err(text!(
+            "The selected entity has no stored meaning; the tree selection is unchanged."
+        )),
+        _ => Err(text!(
+            "The selected entity has several meanings; the tree selection is unchanged."
+        )),
     }
 }
 
@@ -501,14 +523,9 @@ impl std::ops::DerefMut for Chosen {
 }
 
 impl Command {
-    #[cfg(test)]
-    fn label(self) -> &'static str {
-        self.label_in(ferritecad_ui::Language::English)
-    }
-
-    fn label_in(self, lang: ferritecad_ui::Language) -> &'static str {
+    fn label(self, lang: ferritecad_ui::Language) -> &'static str {
         match self {
-            Self::Edit(edit) => edit.label_in(lang),
+            Self::Edit(edit) => edit.label(lang),
             Self::Rename => crate::language::tr!(lang, "Rename…"),
             Self::Delete => crate::language::tr!(lang, "Delete"),
             Self::DeleteWithDependents => crate::language::tr!(lang, "Delete with dependents…"),
@@ -548,6 +565,7 @@ impl Command {
         source: &ExtrudeEditSource,
         key: Option<ModelKey>,
         idle: Availability,
+        lang: ferritecad_ui::Language,
     ) -> std::result::Result<(), String> {
         if let Access::Parameters { operation } = idle.map_err(str::to_owned)? {
             if !matches!(self, Self::Delete | Self::DeleteWithDependents)
@@ -556,7 +574,11 @@ impl Command {
                         && o.payload.kind() == Some(ObjectKind::Parameter)
                 })
             {
-                return Err("Close the Parameters form before another command.".into());
+                return Err(crate::language::tr!(
+                    lang,
+                    "Close the Parameters form before another command."
+                )
+                .into());
             }
             operation.map_err(str::to_owned)?;
         }
@@ -570,19 +592,21 @@ impl Command {
         source: &ExtrudeEditSource,
         key: ModelKey,
         idle: Availability,
+        lang: ferritecad_ui::Language,
     ) -> std::result::Result<(), String> {
-        self.access(source, Some(key), idle)?;
+        use crate::language::tr;
+        self.access(source, Some(key), idle, lang)?;
         let row = source
             .model_tree
             .rows
             .iter()
             .find(|r| r.id == key)
-            .ok_or("This object is no longer in the displayed model.")?;
+            .ok_or_else(|| tr!(lang, "This object is no longer in the displayed model."))?;
         let object = source
             .objects
             .iter()
             .find(|o| o.id == row.id.0)
-            .ok_or("This object is no longer in the document.")?;
+            .ok_or_else(|| tr!(lang, "This object is no longer in the document."))?;
         match self {
             Self::Edit(edit) => {
                 if matches!(
@@ -593,50 +617,66 @@ impl Command {
                         | ModelEdit::Sweep
                         | ModelEdit::Helix
                 ) {
-                    crate::sweeps::available(source, object)?;
+                    crate::sweeps::available(source, object, lang)?;
                 }
                 if matches!(
                     edit,
                     ModelEdit::EditExtrude | ModelEdit::EditRevolve | ModelEdit::EditHelix
                 ) {
-                    crate::sweeps::edit_available(source, object)?;
+                    crate::sweeps::edit_available(source, object, lang)?;
                 }
                 if !actions(source, key).contains(&edit) {
-                    return Err("This editor is unavailable for the selected object.".into());
+                    return Err(
+                        tr!(lang, "This editor is unavailable for the selected object.").into(),
+                    );
                 }
             }
             Self::Rename | Self::Delete | Self::DeleteWithDependents => {}
             Self::Suppress | Self::Unsuppress => {
                 if !object.payload.kind().is_some_and(|k| k.is_feature()) || key.1.is_none() {
-                    return Err("Only a feature in a Body history can be suppressed.".into());
+                    return Err(
+                        tr!(lang, "Only a feature in a Body history can be suppressed.").into(),
+                    );
                 }
                 if (self == Self::Unsuppress) != object.suppressed {
                     return Err(if object.suppressed {
-                        "This feature is already suppressed."
+                        tr!(lang, "This feature is already suppressed.")
                     } else {
-                        "This feature is not suppressed."
+                        tr!(lang, "This feature is not suppressed.")
                     }
                     .into());
                 }
             }
             Self::Rollback => {
                 if !object.payload.kind().is_some_and(ObjectKind::is_feature) || key.1.is_none() {
-                    return Err("Only a feature in a Body history can be rolled back to.".into());
+                    return Err(tr!(
+                        lang,
+                        "Only a feature in a Body history can be rolled back to."
+                    )
+                    .into());
                 }
-                let (_, body) = history_body(source, key)
-                    .ok_or("Only a feature in a Body history can be rolled back to.")?;
+                let (_, body) = history_body(source, key).ok_or_else(|| {
+                    tr!(
+                        lang,
+                        "Only a feature in a Body history can be rolled back to."
+                    )
+                })?;
                 if body.shown_feature() == Some(object.id) {
-                    return Err("The Body already shows this feature.".into());
+                    return Err(tr!(lang, "The Body already shows this feature.").into());
                 }
                 if body.tip_feature == Some(object.id) {
-                    return Err("This feature ends the history; use Roll to end.".into());
+                    return Err(tr!(lang, "This feature ends the history; use Roll to end.").into());
                 }
             }
             Self::RollToEnd => {
-                let (_, body) = history_body(source, key)
-                    .ok_or("Only a Body or a feature in its history can roll to the end.")?;
+                let (_, body) = history_body(source, key).ok_or_else(|| {
+                    tr!(
+                        lang,
+                        "Only a Body or a feature in its history can roll to the end."
+                    )
+                })?;
                 if body.rollback.is_none() {
-                    return Err("This Body is not rolled back.".into());
+                    return Err(tr!(lang, "This Body is not rolled back.").into());
                 }
             }
         }
@@ -647,8 +687,9 @@ impl Command {
 pub(crate) fn editing_available(
     source: &ExtrudeEditSource,
     idle: Availability,
+    lang: ferritecad_ui::Language,
 ) -> std::result::Result<(), String> {
-    Command::Edit(ModelEdit::NewSketch).access(source, None, idle)
+    Command::Edit(ModelEdit::NewSketch).access(source, None, idle, lang)
 }
 
 fn history_body(
@@ -669,16 +710,7 @@ fn history_body(
         })
 }
 
-#[cfg(test)]
 pub(crate) fn offers(
-    source: &ExtrudeEditSource,
-    row: ModelKey,
-    idle: Availability,
-) -> Vec<ModelCommand<Command>> {
-    offers_in(source, row, idle, ferritecad_ui::Language::English)
-}
-
-pub(crate) fn offers_in(
     source: &ExtrudeEditSource,
     row: ModelKey,
     idle: Availability,
@@ -741,11 +773,9 @@ pub(crate) fn offers_in(
         ])
         .map(|command| ModelCommand {
             command,
-            label: command.label_in(lang),
+            label: command.label(lang),
             shortcuts: command.shortcuts(),
-            available: command
-                .available(source, row, idle)
-                .map_err(|e| crate::language::phrases::translate_refusal(lang, &e).into_owned()),
+            available: command.available(source, row, idle, lang),
         })
         .collect()
 }
@@ -764,11 +794,14 @@ impl Confirmation {
         asked: Action,
         launch: Launch,
         sessions: &Sessions,
+        lang: ferritecad_ui::Language,
     ) -> std::result::Result<Launch, String> {
         if asked.edit == Command::Delete
             && let Launch::Apply(version, _) = &launch
         {
-            let snapshot = sessions.export_source().ok_or("The document has closed.")?;
+            let snapshot = sessions
+                .export_source()
+                .ok_or_else(|| crate::language::tr!(lang, "The document has closed."))?;
             let confirmation =
                 Self::read(asked, snapshot.path(), *version).map_err(|e| e.to_string())?;
             if confirmation.objects.len() > 1 {
@@ -819,7 +852,7 @@ impl Confirmation {
                 ui.label(label);
             }
             if ui
-                .button(Command::DeleteWithDependents.label_in(lang))
+                .button(Command::DeleteWithDependents.label(lang))
                 .clicked()
             {
                 return Some(true);
@@ -856,16 +889,23 @@ impl Confirmation {
         sessions: &Sessions,
         tabs: &Tabs,
         idle: Availability,
+        lang: ferritecad_ui::Language,
     ) -> std::result::Result<Option<(DocumentVersion, Vec<EditChange>)>, String> {
         if !delete {
             return Ok(None);
         }
         if self.action.edit != Command::DeleteWithDependents {
-            return Err("Confirm deletion with dependents first.".into());
+            return Err(
+                crate::language::tr!(lang, "Confirm deletion with dependents first.").into(),
+            );
         }
-        let source = source.ok_or("The deletion belongs to an older document view.")?;
-        self.action.edit.available(source, self.action.row, idle)?;
-        current_action(self.action, self.version, sessions, tabs)?;
+        let source = source.ok_or_else(|| {
+            crate::language::tr!(lang, "The deletion belongs to an older document view.")
+        })?;
+        self.action
+            .edit
+            .available(source, self.action.row, idle, lang)?;
+        current_action(self.action, self.version, sessions, tabs, lang)?;
         Ok(Some((
             self.version,
             self.objects
@@ -881,6 +921,7 @@ fn current_action(
     version: DocumentVersion,
     sessions: &Sessions,
     tabs: &Tabs,
+    lang: ferritecad_ui::Language,
 ) -> std::result::Result<(), String> {
     if asked.tab != sessions.tab().key()
         || !tabs.model_addressed(sessions.tab(), asked)
@@ -888,7 +929,9 @@ fn current_action(
             .export_source()
             .is_none_or(|s| s.version() != version)
     {
-        return Err("The command belongs to an older document view.".into());
+        return Err(
+            crate::language::tr!(lang, "The command belongs to an older document view.").into(),
+        );
     }
     Ok(())
 }
@@ -899,7 +942,6 @@ pub(crate) enum Launch {
     Apply(DocumentVersion, Vec<EditChange>),
 }
 
-#[cfg(test)]
 #[allow(
     clippy::too_many_arguments,
     reason = "route through the existing window owners"
@@ -915,42 +957,13 @@ pub(crate) fn launch(
     exports: &Exports,
     input: &ferritecad_ui::ViewportInput,
     confirming: bool,
-) -> std::result::Result<Launch, String> {
-    launch_in(
-        asked,
-        source,
-        accepted,
-        creates,
-        sessions,
-        tabs,
-        loads,
-        exports,
-        input,
-        confirming,
-        ferritecad_ui::Language::English,
-    )
-}
-
-#[allow(
-    clippy::too_many_arguments,
-    reason = "route through the existing window owners"
-)]
-pub(crate) fn launch_in(
-    asked: Action,
-    source: &ExtrudeEditSource,
-    accepted: &Accepted,
-    creates: &mut Creates,
-    sessions: &Sessions,
-    tabs: &Tabs,
-    loads: &Loads,
-    exports: &Exports,
-    input: &ferritecad_ui::ViewportInput,
-    confirming: bool,
     lang: ferritecad_ui::Language,
 ) -> std::result::Result<Launch, String> {
-    let idle = availability(creates, sessions, tabs, loads, exports, input, confirming);
-    asked.edit.available(source, asked.row, idle)?;
-    current_action(asked, source.version, sessions, tabs)?;
+    let idle = availability(
+        creates, sessions, tabs, loads, exports, input, confirming, lang,
+    );
+    asked.edit.available(source, asked.row, idle, lang)?;
+    current_action(asked, source.version, sessions, tabs, lang)?;
     match asked.edit {
         Command::Edit(edit) => Ok(Launch::Opened(open_editor(
             ModelAction {
@@ -1032,7 +1045,8 @@ impl crate::App {
                     live.egui.pixels_per_point(),
                 );
                 self.creates.sketch.region = id.and_then(|(id, curve)| curve.map(|c| (id, c)));
-                target.drawing(id.map(|(id, _)| id));
+                let lang = ferritecad_ui::Language::of(&live.egui);
+                target.drawing(id.map(|(id, _)| id), lang);
                 self.input.request_redraw();
             }
             return;
@@ -1437,7 +1451,7 @@ impl crate::App {
             }
             Ok(None) => return,
             Err(reason) => {
-                self.sessions.status = reason;
+                self.sessions.status = crate::language::Localized::Static(reason);
                 None
             }
         };
@@ -1464,7 +1478,8 @@ impl crate::App {
         let Some(source) = &live.scene.edit_source else {
             return;
         };
-        match launch_in(
+        let lang = ferritecad_ui::Language::of(&live.egui);
+        match launch(
             asked,
             source,
             &live.scene.sketches,
@@ -1475,20 +1490,22 @@ impl crate::App {
             &self.exports,
             &self.input,
             self.model_confirmation.is_some(),
-            ferritecad_ui::Language::of(&live.egui),
+            lang,
         )
-        .and_then(|launch| Confirmation::check_delete(asked, launch, &self.sessions))
+        .and_then(|launch| Confirmation::check_delete(asked, launch, &self.sessions, lang))
         {
             Ok(Launch::Opened(true)) => self.sessions.status.clear(),
             Ok(Launch::Opened(false)) => {
-                self.sessions.status = "The selected editor could not be opened.".into();
+                self.sessions.status = crate::language::Localized::Static(crate::language::text!(
+                    "The selected editor could not be opened."
+                ));
             }
             Ok(Launch::Confirm(confirmation)) => {
                 self.sessions.status.clear();
                 self.model_confirmation = Some(confirmation);
             }
             Ok(Launch::Apply(expected, changes)) => self.apply_model_changes(expected, changes),
-            Err(reason) => self.sessions.status = reason,
+            Err(reason) => self.sessions.status = reason.into(),
         }
         self.input.request_redraw();
     }
@@ -1516,6 +1533,7 @@ impl crate::App {
             .live
             .as_ref()
             .and_then(|live| live.scene.edit_source.as_ref());
+        let lang = self.language();
         let idle = availability(
             &self.creates,
             &self.sessions,
@@ -1524,11 +1542,12 @@ impl crate::App {
             &self.exports,
             &self.input,
             false,
+            lang,
         );
-        match confirmation.finish(delete, source, &self.sessions, &self.tabs, idle) {
+        match confirmation.finish(delete, source, &self.sessions, &self.tabs, idle, lang) {
             Ok(Some((expected, changes))) => self.apply_model_changes(expected, changes),
             Ok(None) => {}
-            Err(reason) => self.sessions.status = reason,
+            Err(reason) => self.sessions.status = reason.into(),
         }
         self.input.request_redraw();
     }

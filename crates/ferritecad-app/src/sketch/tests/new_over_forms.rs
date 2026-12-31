@@ -131,7 +131,12 @@ fn new_opened_over_a_docked_form_shares_no_focus_or_text_with_it() {
     let (out, _) = window_frame(&ctx, key, &mut creates, vec![]);
     let choice = press_at(&ctx, key, &mut creates, text_at(&out, "Cancel"));
     assert_eq!(choice, NewChoice::Cancel);
-    crate::creates::answer_form(&mut creates, &mut input, choice);
+    crate::creates::answer_form(
+        &mut creates,
+        &mut input,
+        choice,
+        ferritecad_ui::Language::English,
+    );
     crate::end_new(&mut tabs, &mut sessions, &mut creates);
     assert!(creates.form().is_none() && !tabs.has_aside());
     for _ in 0..2 {

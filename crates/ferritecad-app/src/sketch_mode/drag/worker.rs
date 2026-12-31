@@ -183,7 +183,8 @@ impl Worker {
                 Err(TryRecvError::Empty) => return,
                 Err(_) => {
                     self.preview = None;
-                    draft.message = "The sketch solver stopped.".into();
+                    draft.message =
+                        crate::language::tr!(draft.lang, "The sketch solver stopped.").into();
                 }
                 Ok(_) if self.latest.is_some() => {}
                 Ok(Sample::Preview(target, curves)) => {
@@ -197,7 +198,11 @@ impl Worker {
                             .is_some_and(|shown| close_enough(shown, &curves, draft, camera))
                     {
                         draft.exact_drag = true;
-                        draft.message = "The solver moved the drawing on release. Drag again with exact solving.".into();
+                        draft.message = crate::language::tr!(
+                            draft.lang,
+                            "The solver moved the drawing on release. Drag again with exact solving."
+                        )
+                        .into();
                     } else {
                         draft.state.curves = curves;
                         if !self.confirming {
@@ -227,7 +232,7 @@ impl Worker {
         self.running = self.send.send(request).is_ok();
         if !self.running {
             self.preview = None;
-            draft.message = "The sketch solver stopped.".into();
+            draft.message = crate::language::tr!(draft.lang, "The sketch solver stopped.").into();
         }
     }
 }

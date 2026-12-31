@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! One disclosure for every form that shows the result of a document edit.
 use super::Sessions;
+use crate::language::{Language, Localized, text, tr};
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Outcome<T> {
@@ -9,13 +10,13 @@ pub(crate) struct Outcome<T> {
 }
 
 impl Sessions {
-    pub(crate) fn outcome(&self) -> Outcome<&str> {
+    pub(crate) fn outcome(&self, lang: Language) -> Outcome<&str> {
         Outcome {
-            text: &self.status,
+            text: self.status.as_str(lang),
             details: self
                 .refusal
                 .as_ref()
-                .filter(|r| r.text == self.status)
+                .filter(|r| r.text == self.status.as_str(Language::English))
                 .and_then(|r| r.details.as_deref()),
         }
     }
@@ -27,33 +28,48 @@ impl Outcome<String> {
         error: &ferritecad_types::CadError,
         session: Option<&ferritecad_jobs::DocumentSession>,
     ) -> Self {
+        let localized = Self::failure_localized(kind, error, session);
+        Self {
+            text: localized.0.as_str(Language::English).to_owned(),
+            details: localized.1,
+        }
+    }
+
+    pub(super) fn failure_localized(
+        kind: super::Kind,
+        error: &ferritecad_types::CadError,
+        session: Option<&ferritecad_jobs::DocumentSession>,
+    ) -> (Localized, Option<String>) {
         use super::{CheckpointKind, Kind};
         use ferritecad_eval::RebuildRefusal;
         let text = match kind {
             _ if error.kind() == ferritecad_types::ErrorKind::Cancellation => {
-                "Cancelled; nothing was changed.".to_owned()
+                text!("Cancelled; nothing was changed.").into()
             }
-            Kind::Checkpoint(CheckpointKind::Create) => {
-                format!("The checkpoint was not created: {error}")
-            }
-            Kind::Checkpoint(CheckpointKind::Restore) => {
-                format!("The checkpoint was not restored: {error}")
-            }
-            Kind::Checkpoint(CheckpointKind::Delete) => {
-                format!("The checkpoint was not deleted: {error}")
-            }
-            _ => format!(
-                "Could not apply the change: {}",
-                RebuildRefusal::window(
-                    error,
-                    session.map(|s| s.current().units()).unwrap_or_default()
-                )
+            Kind::Checkpoint(CheckpointKind::Create) => Localized::pair(
+                format!("The checkpoint was not created: {error}"),
+                format!("Не удалось создать контрольную точку: {error}"),
             ),
+            Kind::Checkpoint(CheckpointKind::Restore) => Localized::pair(
+                format!("The checkpoint was not restored: {error}"),
+                format!("Не удалось восстановить контрольную точку: {error}"),
+            ),
+            Kind::Checkpoint(CheckpointKind::Delete) => Localized::pair(
+                format!("The checkpoint was not deleted: {error}"),
+                format!("Не удалось удалить контрольную точку: {error}"),
+            ),
+            _ => {
+                let refusal = RebuildRefusal::window(
+                    error,
+                    session.map(|s| s.current().units()).unwrap_or_default(),
+                );
+                Localized::pair(
+                    format!("Could not apply the change: {refusal}"),
+                    format!("Не удалось применить изменение: {refusal}"),
+                )
+            }
         };
-        Self {
-            text,
-            details: RebuildRefusal::details(error),
-        }
+        (text, RebuildRefusal::details(error))
     }
 }
 
@@ -79,7 +95,8 @@ impl<T: AsRef<str>> Outcome<T> {
 
     pub(crate) fn disclosure(&self, ui: &mut egui::Ui) {
         if let Some(details) = &self.details {
-            egui::CollapsingHeader::new("Identifiers")
+            let lang = Language::from_ui(ui);
+            egui::CollapsingHeader::new(tr!(lang, "Identifiers"))
                 .id_salt(("edit refusal", details.as_ref()))
                 .show(ui, |ui| {
                     let details = egui::RichText::new(details.as_ref()).monospace();

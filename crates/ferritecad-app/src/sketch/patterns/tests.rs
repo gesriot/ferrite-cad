@@ -404,8 +404,23 @@ fn along_curve_skips_one_copy_and_reopens_with_cli_parity() -> Result<()> {
     cold(&current(&w), object, 24000. - 450. * PI)?;
     w.open_from_tree(object, ModelEdit::EditPattern);
     let editor = &mut w.creates.sketch.patterns;
-    assert!(editor.form.as_ref().expect("edit").changes()?.is_empty());
+    assert!(
+        editor
+            .form
+            .as_ref()
+            .expect("edit")
+            .changes(ferritecad_ui::Language::English)?
+            .is_empty()
+    );
     editor.toggle(2);
-    assert_eq!(editor.form.as_ref().expect("edit").changes()?.len(), 1);
+    assert_eq!(
+        editor
+            .form
+            .as_ref()
+            .expect("edit")
+            .changes(ferritecad_ui::Language::English)?
+            .len(),
+        1
+    );
     Ok(())
 }

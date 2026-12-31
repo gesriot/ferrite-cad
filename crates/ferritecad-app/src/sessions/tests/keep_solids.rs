@@ -530,7 +530,7 @@ fn native_piece_selection_refuses_newly_failed_dependents_atomically() {
     );
     assert!(
         sessions
-            .outcome()
+            .outcome(ferritecad_ui::Language::English)
             .details
             .expect("rebuild details")
             .contains(&cut.to_string()),

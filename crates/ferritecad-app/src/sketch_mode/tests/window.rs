@@ -46,6 +46,7 @@ pub(crate) fn enter(w: &mut Window, id: ObjectId, edit: ferritecad_ui::ModelEdit
         &crate::exports::Exports::default(),
         &w.input,
         false,
+        ferritecad_ui::Language::English,
     );
     assert!(answer.is_ok(), "{}", answer.err().unwrap_or_default());
     assert!(w.creates.sketch.saved_object_open());
@@ -655,7 +656,7 @@ fn native_refusal_keeps_draft_history_full_message_and_accepted_file() {
                     Also not built: Part."
         .to_owned();
     assert_eq!(
-        w.sessions.outcome().details,
+        w.sessions.outcome(ferritecad_ui::Language::English).details,
         Some(
             format!(
                 "{}: {reason}\n{}: depends on {}",
@@ -790,11 +791,12 @@ fn mode_uses_existing_availability_tab_parking_close_and_quit_questions() {
         &crate::exports::Exports::default(),
         &w.input,
         false,
+        ferritecad_ui::Language::English,
     );
     assert_eq!(available, Err(expected));
     let source = w.scene.edit_source.as_ref().expect("source");
     assert_eq!(
-        commands::editing_available(source, available),
+        commands::editing_available(source, available, ferritecad_ui::Language::English),
         Err(expected.into())
     );
     w.open(&b.path);
@@ -878,7 +880,12 @@ fn saved_polygon_circle_and_annulus_offer_no_retired_editors_in_tree_menu_or_wor
             ]
         );
         // The tree buttons and context menu use this same catalogue.
-        let offers = commands::offers(source, row, Ok(commands::Access::Idle));
+        let offers = commands::offers(
+            source,
+            row,
+            Ok(commands::Access::Idle),
+            ferritecad_ui::Language::English,
+        );
         let retired = [
             "Edit vertices…",
             "Edit circle…",
@@ -944,7 +951,13 @@ fn catalogue_offers_sketch_editing_on_a_built_plane_and_requires_the_accepted_ve
                 .contains(&ferritecad_ui::ModelEdit::Sketch)
         );
         let mut editor = Editor::default();
-        assert!(!editor.begin_with(&f.path, &unbuilt, &Accepted::default(), f.sketch));
+        assert!(!editor.begin_with(
+            &f.path,
+            &unbuilt,
+            &Accepted::default(),
+            f.sketch,
+            ferritecad_ui::Language::English
+        ));
     }
 }
 
@@ -1051,7 +1064,13 @@ fn entry_refuses_absent_objects_planes_and_mismatched_accepted_versions() {
     let foreign = open(&b.path, Drawn::Mock);
     let source = w.scene.edit_source.as_ref().expect("source");
     let mut editor = Editor::default();
-    assert!(!editor.begin_with(&a.path, source, &foreign.scene.sketches, a.sketch));
+    assert!(!editor.begin_with(
+        &a.path,
+        source,
+        &foreign.scene.sketches,
+        a.sketch,
+        ferritecad_ui::Language::English
+    ));
     // Keep the accepted sketch identity while changing only its source version.
     let mut stale = source.clone();
     stale.version = foreign
@@ -1060,16 +1079,51 @@ fn entry_refuses_absent_objects_planes_and_mismatched_accepted_versions() {
         .as_ref()
         .expect("other version")
         .version;
-    assert!(!editor.begin_with(&a.path, &stale, &w.scene.sketches, a.sketch));
-    assert!(!editor.begin_with(&a.path, source, &w.scene.sketches, a.plane));
-    assert!(!editor.begin_new(&a.path, source, Some(ObjectId::new())));
+    assert!(!editor.begin_with(
+        &a.path,
+        &stale,
+        &w.scene.sketches,
+        a.sketch,
+        ferritecad_ui::Language::English
+    ));
+    assert!(!editor.begin_with(
+        &a.path,
+        source,
+        &w.scene.sketches,
+        a.plane,
+        ferritecad_ui::Language::English
+    ));
+    assert!(!editor.begin_new(
+        &a.path,
+        source,
+        Some(ObjectId::new()),
+        ferritecad_ui::Language::English
+    ));
     let mut refused = source.clone();
     refused.refusal = Some("Document facts are unavailable.".into());
-    assert!(!editor.begin_new(&a.path, &refused, None));
-    assert!(!editor.begin_with(&a.path, &refused, &w.scene.sketches, a.sketch));
-    assert!(editor.begin_with(&a.path, source, &w.scene.sketches, a.sketch));
-    assert!(!editor.begin_new(&a.path, source, None));
-    assert!(!editor.begin_with(&a.path, source, &w.scene.sketches, a.sketch));
+    assert!(!editor.begin_new(&a.path, &refused, None, ferritecad_ui::Language::English));
+    assert!(!editor.begin_with(
+        &a.path,
+        &refused,
+        &w.scene.sketches,
+        a.sketch,
+        ferritecad_ui::Language::English
+    ));
+    assert!(editor.begin_with(
+        &a.path,
+        source,
+        &w.scene.sketches,
+        a.sketch,
+        ferritecad_ui::Language::English
+    ));
+    assert!(!editor.begin_new(&a.path, source, None, ferritecad_ui::Language::English));
+    assert!(!editor.begin_with(
+        &a.path,
+        source,
+        &w.scene.sketches,
+        a.sketch,
+        ferritecad_ui::Language::English
+    ));
 }
 
 #[test]

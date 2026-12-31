@@ -117,9 +117,13 @@ pub(crate) fn begin(forms: &mut Forms, path: &Path, source: &Source, id: ObjectI
     let accepted = scene.edit_source.as_ref().expect("source");
     assert_eq!(accepted.version, source.version);
     let apply = forms.viewport.can_apply;
-    let opened = forms
-        .viewport
-        .begin_with(path, accepted, &scene.sketches, id);
+    let opened = forms.viewport.begin_with(
+        path,
+        accepted,
+        &scene.sketches,
+        id,
+        ferritecad_ui::Language::English,
+    );
     // Standalone form witnesses repeat the permission supplied by their owner frame.
     forms.viewport.set_apply(apply);
     opened

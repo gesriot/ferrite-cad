@@ -498,7 +498,10 @@ fn long_preview_keeps_the_picture_and_stops_reporting_on_cancel() {
     let token = cancel.clone();
     w.sessions.cancel_preview();
     assert!(token.is_cancelled());
-    assert_eq!(w.sessions.activity_line(&ctx), accepted);
+    assert_eq!(
+        w.sessions.activity_line(&ctx),
+        accepted.as_str(ferritecad_ui::Language::English)
+    );
     let (id, reply) = rx.recv().expect("worker reply");
     assert!(
         w.sessions

@@ -25,6 +25,10 @@ impl Kind {
             Self::Helix => "Helix",
         }
     }
+
+    pub(crate) fn display(self, lang: ferritecad_ui::Language) -> &'static str {
+        crate::language::phrases::object_prefix(lang, self.label())
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -37,14 +41,15 @@ pub(super) enum End {
     SavedVertex,
 }
 impl End {
-    pub fn label(self) -> &'static str {
+    pub fn display(self, lang: ferritecad_ui::Language) -> &'static str {
+        use crate::language::tr;
         match self {
-            Self::Blind => "Blind",
-            Self::Symmetric => "Symmetric",
-            Self::ThroughAll => "Through all",
-            Self::UpToNext => "Up to next",
-            Self::SavedFace => "Up to face (saved)",
-            Self::SavedVertex => "Up to vertex (saved)",
+            Self::Blind => tr!(lang, "Blind"),
+            Self::Symmetric => tr!(lang, "Symmetric"),
+            Self::ThroughAll => tr!(lang, "Through all"),
+            Self::UpToNext => tr!(lang, "Up to next"),
+            Self::SavedFace => tr!(lang, "Up to face (saved)"),
+            Self::SavedVertex => tr!(lang, "Up to vertex (saved)"),
         }
     }
 }
@@ -331,7 +336,11 @@ impl Draft {
         Ok(RevolveExtent::Partial { angle })
     }
 
-    fn edit_changes(&self, saved: &Saved) -> Result<Vec<EditChange>> {
+    fn edit_changes(
+        &self,
+        saved: &Saved,
+        lang: ferritecad_ui::Language,
+    ) -> Result<Vec<EditChange>> {
         let mut changes = Vec::new();
         let object = saved.id;
         if self.operation != saved.operation {
@@ -352,7 +361,7 @@ impl Draft {
                         profile: self.sketch,
                     });
                 }
-                let selected = self.sweep_path()?;
+                let selected = self.sweep_path(lang)?;
                 if selected != *path {
                     changes.push(EditChange::SetSweepPath {
                         object,
@@ -460,19 +469,23 @@ impl Draft {
         Ok(changes)
     }
 
-    fn sweep_path(&self) -> Result<ObjectId> {
+    fn sweep_path(&self, lang: ferritecad_ui::Language) -> Result<ObjectId> {
         self.path
-            .ok_or_else(|| CadError::input("Choose a path sketch."))
+            .ok_or_else(|| CadError::input(crate::language::tr!(lang, "Choose a path sketch.")))
     }
 
-    pub fn changes(&self, objects: &[ObjectRecord]) -> Result<Vec<EditChange>> {
+    pub fn changes(
+        &self,
+        objects: &[ObjectRecord],
+        lang: ferritecad_ui::Language,
+    ) -> Result<Vec<EditChange>> {
         if let Some(saved) = &self.saved {
-            return self.edit_changes(saved);
+            return self.edit_changes(saved, lang);
         }
         let feature = match self.kind {
             Kind::Sweep => FeatureAddition::Sweep {
                 profile: self.sketch,
-                path: self.sweep_path()?,
+                path: self.sweep_path(lang)?,
                 reversed: self.reversed,
                 operation: self.operation,
             },
@@ -507,11 +520,11 @@ impl Draft {
                 extent: self.extent()?,
             },
         };
-        let name = Some(crate::object_names::next(objects, self.kind.label()));
+        let name = Some(crate::object_names::next(objects, self.kind.label(), lang));
         Ok(vec![match self.operation {
             SolidOperation::NewBody => EditChange::AddBody {
                 object: self.new_body,
-                name: Some(crate::object_names::next(objects, "Body")),
+                name: Some(crate::object_names::next(objects, "Body", lang)),
                 feature_object: self.new_feature,
                 feature_name: name,
                 feature,
@@ -519,19 +532,52 @@ impl Draft {
             SolidOperation::Add | SolidOperation::Cut | SolidOperation::Intersect => {
                 EditChange::AddFeature {
                     object: self.new_feature,
-                    body: self
-                        .body
-                        .ok_or_else(|| CadError::input("The document has no body to change."))?,
+                    body: self.body.ok_or_else(|| {
+                        CadError::input(crate::language::tr!(
+                            lang,
+                            "The document has no body to change."
+                        ))
+                    })?,
                     name,
                     feature,
                 }
             }
             _ => {
-                return Err(CadError::unsupported(
-                    "This sweep operation is not supported.",
-                ));
+                return Err(CadError::unsupported(crate::language::tr!(
+                    lang,
+                    "This sweep operation is not supported."
+                )));
             }
         }])
+    }
+}
+
+#[derive(Debug)]
+pub(super) enum AxisChoice {
+    SketchX,
+    SketchY,
+    Line(RevolveAxis, usize, String),
+    Datum(RevolveAxis, String),
+}
+
+impl AxisChoice {
+    pub(super) fn axis(&self) -> RevolveAxis {
+        match self {
+            Self::SketchX => RevolveAxis::SketchX,
+            Self::SketchY => RevolveAxis::SketchY,
+            Self::Line(axis, _, _) | Self::Datum(axis, _) => *axis,
+        }
+    }
+
+    pub(super) fn display(&self, lang: ferritecad_ui::Language) -> String {
+        match self {
+            Self::SketchX => crate::language::tr!(lang, "Sketch X").into(),
+            Self::SketchY => crate::language::tr!(lang, "Sketch Y").into(),
+            Self::Line(_, k, coords) => {
+                format!("{} {k}: {coords}", crate::language::tr!(lang, "Line"))
+            }
+            Self::Datum(_, name) => name.clone(),
+        }
     }
 }
 
@@ -545,18 +591,16 @@ pub(super) fn has_spline(presentation: &SketchPresentation) -> bool {
 pub(super) fn axes_in(
     presentation: &SketchPresentation,
     unit: ferritecad_types::Unit,
-) -> Vec<(RevolveAxis, String)> {
-    let mut axes = vec![
-        (RevolveAxis::SketchX, "Sketch X".into()),
-        (RevolveAxis::SketchY, "Sketch Y".into()),
-    ];
+) -> Vec<AxisChoice> {
+    let mut axes = vec![AxisChoice::SketchX, AxisChoice::SketchY];
     for curve in presentation.curves() {
         if let SketchGeometry::Line { start, end } = curve.geometry() {
             let k = axes.len() - 1;
-            axes.push((
+            axes.push(AxisChoice::Line(
                 RevolveAxis::Line(curve.id()),
+                k,
                 format!(
-                    "Line {k}: ({}, {}) → ({}, {}) {unit}",
+                    "({}, {}) → ({}, {}) {unit}",
                     crate::quantity::shown(start.x, unit),
                     crate::quantity::shown(start.y, unit),
                     crate::quantity::shown(end.x, unit),

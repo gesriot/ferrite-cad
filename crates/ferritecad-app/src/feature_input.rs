@@ -51,11 +51,11 @@ impl Target {
         })
     }
 
-    pub(crate) fn hint(self) -> &'static str {
+    pub(crate) fn hint(self, lang: ferritecad_ui::Language) -> &'static str {
         if self.later {
-            "Pick faces and edges at This step."
+            crate::language::tr!(lang, "Pick faces and edges at This step.")
         } else {
-            "Pick on the body before this feature."
+            crate::language::tr!(lang, "Pick on the body before this feature.")
         }
     }
 }
@@ -133,12 +133,14 @@ impl crate::Live {
         editor: &mut crate::sketch::Editor,
         sessions: &mut Sessions,
         proxy: crate::EventLoopProxy<crate::AppEvent>,
+        lang: ferritecad_ui::Language,
     ) {
         self.feature_input.prepare(
             editor,
             sessions,
             &self.scene,
             &mut self.renderer,
+            lang,
             move |address, result| {
                 let _ = proxy.send_event(crate::AppEvent::InputReady {
                     address,
@@ -191,11 +193,12 @@ impl Input {
         sessions: &mut Sessions,
         accepted: &Scene,
         renderer: &mut Renderer,
+        lang: ferritecad_ui::Language,
         send: impl FnOnce(Address, Result<LoadedScene>) + Send + 'static,
     ) {
         let Some((version, review)) = editor.step.repair() else {
             self.revised = None;
-            self.sync(editor, sessions, accepted, send);
+            self.sync(editor, sessions, accepted, lang, send);
             return;
         };
         self.job = None;
@@ -246,6 +249,7 @@ impl Input {
         editor: &mut crate::sketch::Editor,
         sessions: &mut Sessions,
         accepted: &Scene,
+        lang: ferritecad_ui::Language,
         send: impl FnOnce(Address, Result<LoadedScene>) + Send + 'static,
     ) {
         let Some(target) = editor.input_target() else {
@@ -263,7 +267,9 @@ impl Input {
             || accepted.edit_source.as_ref().map(|s| s.version) != current
         {
             self.clear();
-            editor.input_status(Some("The document changed. Reopen this form.".into()));
+            editor.input_status(Some(
+                crate::language::tr!(lang, "The document changed. Reopen this form.").into(),
+            ));
             return;
         }
         if self
@@ -274,7 +280,9 @@ impl Input {
             self.clear();
         }
         let Some(previous) = target.previous else {
-            editor.input_status(Some("No preceding feature is available.".into()));
+            editor.input_status(Some(
+                crate::language::tr!(lang, "No preceding feature is available.").into(),
+            ));
             return;
         };
         if self.job.is_none() && !sessions.busy() {
@@ -316,7 +324,9 @@ impl Input {
             match self.job.as_ref().and_then(|job| job.result.as_ref()) {
                 Some(Ok(_)) => None,
                 Some(Err(reason)) => Some(reason.clone()),
-                None => Some("Preparing the model before this feature…".into()),
+                None => Some(
+                    crate::language::tr!(lang, "Preparing the model before this feature…").into(),
+                ),
             },
         );
     }
@@ -327,6 +337,7 @@ impl Input {
         result: Result<LoadedScene>,
         renderer: &mut Renderer,
         accepted: &Scene,
+        lang: ferritecad_ui::Language,
     ) {
         let Some(job) = self
             .job
@@ -343,7 +354,10 @@ impl Input {
                         .as_ref()
                         .filter(|s| s.version == job.target.version)
                     else {
-                        return Err(CadError::input("The document changed. Reopen this form."));
+                        return Err(CadError::input(crate::language::tr!(
+                            lang,
+                            "The document changed. Reopen this form."
+                        )));
                     };
                     // The evaluator may return a picture of an earlier solid when the
                     // requested predecessor failed. Its names cannot be used here.
@@ -377,10 +391,15 @@ impl Input {
                     Ok(Box::new(scene))
                 })
                 .map_err(|e| {
-                    format!(
-                        "Cannot prepare the preceding model. {}",
-                        ferritecad_eval::RebuildRefusal::message(&e)
-                    )
+                    let detail = ferritecad_eval::RebuildRefusal::message(&e);
+                    match lang {
+                        ferritecad_ui::Language::English => {
+                            format!("Cannot prepare the preceding model. {detail}")
+                        }
+                        ferritecad_ui::Language::Russian => {
+                            format!("Не удалось подготовить предыдущее состояние модели. {detail}")
+                        }
+                    }
                 }),
         );
     }

@@ -148,18 +148,25 @@ fn spline_point_can_supply_a_rule_operand_but_the_stroke_cannot_be_the_target() 
     d.state.curves.push(axis);
     let curves = &d.state.curves;
     assert!(
-        matches!(Button::PointOnCurve.rule(curves,&on_line,true), Ok(R::PointOnCurve { point, .. }) if point==first)
+        matches!(Button::PointOnCurve.rule(curves,&on_line,true, ferritecad_ui::Language::English), Ok(R::PointOnCurve { point, .. }) if point==first)
     );
     assert!(
         Button::PointOnCurve
-            .rule(curves, &[Point(other), Curve(first.curve)], true)
+            .rule(
+                curves,
+                &[Point(other), Curve(first.curve)],
+                true,
+                ferritecad_ui::Language::English
+            )
             .expect_err("spline target")
             .contains("target")
     );
     for pair in [[Point(first), Point(other)], [Point(other), Point(first)]] {
-        assert!(matches!(Button::Tangent.rule(curves, &pair, true),
+        assert!(
+            matches!(Button::Tangent.rule(curves, &pair, true, ferritecad_ui::Language::English),
             Ok(R::Tangent(ferritecad_document::SketchTangency::SplineEnd { spline, neighbour }))
-                if spline == first && neighbour == other));
+                if spline == first && neighbour == other)
+        );
     }
     d.select(Some(Point(first)), false);
     let before = d.state.clone();

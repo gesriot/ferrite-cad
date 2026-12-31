@@ -23,8 +23,14 @@ impl Default for Resize {
 }
 
 impl Editor {
-    pub(crate) fn scale(&mut self, path: &Path, source: &Source, body: ObjectId) -> bool {
-        if !self.begin(path, source, body, None) {
+    pub(crate) fn scale(
+        &mut self,
+        path: &Path,
+        source: &Source,
+        body: ObjectId,
+        lang: ferritecad_ui::Language,
+    ) -> bool {
+        if !self.begin(path, source, body, None, lang) {
             return false;
         }
         let f = self.form.as_mut().expect("opened");
@@ -34,7 +40,7 @@ impl Editor {
             _ => None,
         });
         f.xyz = std::array::from_fn(|_| "1".into());
-        f.name = crate::object_names::next(&source.objects, "Scale");
+        f.name = crate::object_names::next(&source.objects, "Scale", lang);
         true
     }
     pub(super) fn read_dimensions(
@@ -93,7 +99,10 @@ impl Form {
                 };
                 let factor = self.inputs.value(s, Unit::Unitless, saved)?;
                 if factor.value() <= 0. {
-                    return Err(CadError::input("Enter a positive scale factor."));
+                    return Err(CadError::input(crate::language::tr!(
+                        self.lang,
+                        "Enter a positive scale factor."
+                    )));
                 }
                 Ok(factor)
             }
@@ -104,12 +113,17 @@ impl Form {
         })
     }
     pub(super) fn scale_fields(&mut self, ui: &mut egui::Ui) {
+        use crate::language::tr;
+        let lang = ferritecad_ui::Language::from_ui(ui);
         ui.horizontal(|ui| {
-            ui.selectable_value(&mut self.resize.uniform, true, "Uniform");
-            ui.selectable_value(&mut self.resize.uniform, false, "Per axis");
+            ui.selectable_value(&mut self.resize.uniform, true, tr!(lang, "Uniform"));
+            ui.selectable_value(&mut self.resize.uniform, false, tr!(lang, "Per axis"));
         });
         if ui
-            .checkbox(&mut self.resize.shrinkage, "Compensate for shrinkage")
+            .checkbox(
+                &mut self.resize.shrinkage,
+                tr!(lang, "Compensate for shrinkage"),
+            )
             .changed()
         {
             self.xyz = std::array::from_fn(|_| {
@@ -121,18 +135,18 @@ impl Form {
             });
         }
         ui.small(if self.resize.shrinkage {
-            "Enter the loss, e.g. 1.5 %."
+            tr!(lang, "Enter the loss, e.g. 1.5 %.")
         } else {
-            "Enter a factor or final size, e.g. 1.1 or 110 %."
+            tr!(lang, "Enter a factor or final size, e.g. 1.1 or 110 %.")
         });
         let n = if self.resize.uniform { 1 } else { 3 };
         for (label, s) in ["X", "Y", "Z"].into_iter().zip(&mut self.xyz).take(n) {
             ui.horizontal(|ui| {
                 ui.label(if n == 1 {
                     if self.resize.shrinkage {
-                        "Loss"
+                        tr!(lang, "Loss")
                     } else {
-                        "Factor"
+                        tr!(lang, "Factor")
                     }
                 } else {
                     label
@@ -140,15 +154,23 @@ impl Form {
                 ui.add(ferritecad_ui::number(egui::TextEdit::singleline(s)));
             });
         }
-        ui.label("Scale about");
+        ui.label(tr!(lang, "Scale about"));
         ui.horizontal_wrapped(|ui| {
-            ui.selectable_value(&mut self.resize.center, ScaleCenter::Body, "Body centre");
-            ui.selectable_value(&mut self.resize.center, ScaleCenter::Origin, "Origin");
+            ui.selectable_value(
+                &mut self.resize.center,
+                ScaleCenter::Body,
+                tr!(lang, "Body centre"),
+            );
+            ui.selectable_value(
+                &mut self.resize.center,
+                ScaleCenter::Origin,
+                tr!(lang, "Origin"),
+            );
         });
         let title = match self.resize.center {
             ScaleCenter::Point { point } => self.label(point),
             ScaleCenter::Coordinates { xyz } => format!("({}, {}, {})", xyz.x, xyz.y, xyz.z),
-            _ => "Pick a point or vertex…".into(),
+            _ => tr!(lang, "Pick a point or vertex…").into(),
         };
         egui::ComboBox::from_id_salt("centre")
             .selected_text(title)
@@ -168,7 +190,7 @@ impl Form {
         if let Ok(Motion::Scale { factors, .. }) = self.scale_motion() {
             let k = factors.map(|e| e.value());
             if k[0] != k[1] || k[1] != k[2] {
-                ui.label("Unequal factors can turn circles into ellipses.");
+                ui.label(tr!(lang, "Unequal factors can turn circles into ellipses."));
             }
             if let Some(d) = self.resize.dimensions.as_ref().and_then(|s| s.get()) {
                 let unit = self.units.length_unit();
@@ -181,9 +203,10 @@ impl Form {
                     })
                     .join(" × ")
                 };
-                ui.label(format!("Before  {} {unit}", show(*d)));
+                ui.label(format!("{}  {} {unit}", tr!(lang, "Before"), show(*d)));
                 ui.label(format!(
-                    "After     {} {unit}",
+                    "{}     {} {unit}",
+                    tr!(lang, "After"),
                     show(std::array::from_fn(|i| d[i] * k[i]))
                 ));
             }
@@ -192,12 +215,18 @@ impl Form {
 }
 impl Editor {
     pub(crate) fn scale_arrow(&mut self, ctx: &egui::Context, clip: egui::Rect) {
+        let lang = ferritecad_ui::Language::of(ctx);
         if let Some(f) = self
             .form
             .as_mut()
             .filter(|f| f.method == Method::Scale && f.resize.uniform)
             && let Ok(n) = f.xyz[0].trim().trim_end_matches('%').trim().parse::<f64>()
-            && let Some(k) = crate::planes::factor_arrow(ctx, clip, "Scale", &f.xyz[0])
+            && let Some(k) = crate::planes::factor_arrow(
+                ctx,
+                clip,
+                crate::language::tr!(lang, "Scale"),
+                &f.xyz[0],
+            )
         {
             let pct = f.xyz[0].trim().ends_with('%');
             let unit = if pct { 100. } else { 1. };

@@ -42,6 +42,16 @@ enum Progress {
 
 fn session(seed: u64, count: usize, replay: Option<Vec<Step>>, progress: &mpsc::Sender<Progress>) {
     let Some(lesson) = Lesson::new() else { return };
+    let lang = if seed.is_multiple_of(2) {
+        ferritecad_ui::Language::English
+    } else {
+        ferritecad_ui::Language::Russian
+    };
+    let pref = match lang {
+        ferritecad_ui::Language::English => ferritecad_ui::LanguagePreference::English,
+        ferritecad_ui::Language::Russian => ferritecad_ui::LanguagePreference::Russian,
+    };
+    ferritecad_ui::Language::configure(&lesson.frame.ctx, pref, lang);
     let mut d = Driver::new(lesson);
     let (name, init, steps) = routes::route(seed);
     d.prepare(name);
@@ -222,7 +232,7 @@ fn exercise(seed: u64, count: usize, replay: Option<Vec<Step>>) {
 
 #[test]
 fn interrupted_edits() {
-    for seed in [0, 1, 2] {
+    for seed in [0, 1, 2, 3] {
         exercise(seed, 14, None)
     }
 }

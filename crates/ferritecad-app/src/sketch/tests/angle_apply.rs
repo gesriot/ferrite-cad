@@ -71,8 +71,13 @@ pub(crate) fn begin(
         .iter()
         .find(|row| row.id.0 == id)
         .expect("row");
-    form.sweeps
-        .begin_edit(path, source, &scene.sketches, row.id)
+    form.sweeps.begin_edit(
+        path,
+        source,
+        &scene.sketches,
+        row.id,
+        ferritecad_ui::Language::English,
+    )
 }
 
 fn feature(reading: &ExtrudeEditSource) -> ferritecad_types::ObjectId {

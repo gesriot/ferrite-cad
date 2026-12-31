@@ -168,7 +168,10 @@ fn refused_analytic(sessions: &mut Sessions, request: &Request) -> String {
     );
     assert_eq!(private_files(sessions), files, "a refused edit left a file");
     assert_eq!(sessions.export_path().expect("accepted"), shown);
-    sessions.status.clone()
+    sessions
+        .status
+        .as_str(ferritecad_ui::Language::English)
+        .to_owned()
 }
 
 // ---- the independent look at the mesh ---------------------------------------

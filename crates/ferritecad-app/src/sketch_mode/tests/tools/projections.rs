@@ -694,7 +694,12 @@ fn fractional_links_support_tangent_ends_concentric_circles_and_point_rules() {
             d.select(Some(Selection::Point(handle)), true);
             let before = d.state.clone();
             let rule = button
-                .rule(&d.state.curves, &d.state.selected, true)
+                .rule(
+                    &d.state.curves,
+                    &d.state.selected,
+                    true,
+                    ferritecad_ui::Language::English,
+                )
                 .expect("offered");
             d.add_rule(rule, button);
             assert_eq!(d.state.constraints.len(), 1, "{i} {}", d.message);

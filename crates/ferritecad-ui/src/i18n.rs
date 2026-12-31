@@ -322,26 +322,56 @@ pub fn model_kind(kind: &str, lang: Language) -> &str {
     }
 }
 
+/// Look up a Russian translation in the `ferritecad-ui` catalog at runtime.
+pub fn try_lookup(en: &str) -> Option<&'static str> {
+    CATALOG
+        .binary_search_by_key(&en, |&(k, _)| k)
+        .ok()
+        .map(|i| CATALOG[i].1)
+}
+
 /// Strictly byte-sorted catalog for `ferritecad-ui`.
 pub(crate) const CATALOG: &[(&str, &str)] = &[
+    ("Angular deflection", "Угловое отклонение"),
+    ("Back to New", "Вернуться к созданию"),
+    ("Back to form", "Вернуться к форме"),
     ("Body", "Тело"),
     ("Bytes", "Байты"),
     ("Cancel", "Отмена"),
+    ("Cancel 3MF", "Отменить 3MF"),
+    ("Cancel STL", "Отменить STL"),
     ("Cancel creation", "Отменить создание"),
     ("Cancel export", "Отменить экспорт"),
     ("Cancel operation", "Отменить операцию"),
     ("Checkpoint name", "Имя контрольной точки"),
     ("Checkpoints", "Контрольные точки"),
+    ("Choose bodies", "Выберите тела"),
+    ("Choose folder…", "Выбрать папку…"),
     ("Collapse", "Свернуть"),
     ("Copy", "Копировать"),
     ("Copy definition", "Копировать описание"),
+    ("Counting triangles…", "Подсчёт треугольников…"),
     ("Create checkpoint", "Создать точку"),
+    ("Create document", "Создать документ"),
+    ("Custom accuracy", "Точность вручную"),
     ("Definition", "Определение"),
     ("Degrees of freedom", "Степени свободы"),
     ("Delete faces…", "Удалить грани…"),
     ("Delete…", "Удалить…"),
+    ("Depth", "Глубина"),
     ("Derivation", "Происхождение"),
     ("Digest", "Хеш"),
+    (
+        "Discard New and continue Quit",
+        "Отбросить создание и выйти",
+    ),
+    ("Discard New and open", "Отбросить создание и открыть"),
+    (
+        "Discard form and continue Close",
+        "Отбросить форму и закрыть",
+    ),
+    ("Discard form and continue Quit", "Отбросить форму и выйти"),
+    ("Draft", "Черновое"),
     ("Draft…", "Уклон…"),
     ("Edge", "Ребро"),
     ("Edit Boss…", "Правка: Стойка…"),
@@ -379,9 +409,16 @@ pub(crate) const CATALOG: &[(&str, &str)] = &[
     ("Edit plane…", "Правка плоскости…"),
     ("Edit sketch…", "Правка эскиза…"),
     ("Edit…", "Правка…"),
+    ("Empty document", "Пустой документ"),
     ("Entity", "Элемент"),
     ("Expand", "Развернуть"),
     ("Export", "Экспорт"),
+    ("Export 3MF", "Экспорт 3MF"),
+    ("Export STL", "Экспорт STL"),
+    (
+        "Exports the current model's selected bodies, including hidden geometry and unsaved changes.",
+        "Экспортируются выбранные тела текущей модели, включая скрытую геометрию и несохранённые изменения.",
+    ),
     ("Extrude…", "Вытянуть…"),
     ("Face", "Грань"),
     ("Feature", "Операция"),
@@ -396,10 +433,12 @@ pub(crate) const CATALOG: &[(&str, &str)] = &[
     ),
     ("Finding", "Замечание"),
     ("Finding entity", "Элемент замечания"),
+    ("Fine", "Точное"),
     ("Fully constrained", "Полностью определён"),
     ("Geometries", "Геометрии"),
     ("Geometry", "Геометрия"),
     ("Grid…", "Решётка…"),
+    ("Height", "Высота"),
     ("Helix…", "Спираль…"),
     ("Hide", "Скрыть"),
     ("Identifiers", "Идентификаторы"),
@@ -411,14 +450,24 @@ pub(crate) const CATALOG: &[(&str, &str)] = &[
     ("Joint…", "Шипы…"),
     ("Kind", "Тип"),
     ("Later", "Позже"),
+    ("Linear deflection", "Линейное отклонение"),
     ("Lip…", "Бортик…"),
     ("Loft…", "По сечениям…"),
+    (
+        "Make a new Untitled document. Nothing is written to disk until you Save; Save asks where.",
+        "Создаёт новый документ «Без имени». На диск ничего не записывается до сохранения; «Сохранить» спросит путь.",
+    ),
     ("Materials", "Материалы"),
     ("Mirror…", "Зеркало…"),
     ("Missing geometry", "Отсутствующая геометрия"),
     ("Move faces…", "Сдвиг граней…"),
     ("Name", "Имя"),
+    (
+        "New can be given up once the current operation has finished.",
+        "Отменить создание можно после завершения текущей операции.",
+    ),
     ("New document", "Новый документ"),
+    ("New is not finished", "Создание документа не завершено"),
     ("New sketch…", "Новый эскиз…"),
     ("No definitions", "Нет объектов"),
     (
@@ -428,9 +477,16 @@ pub(crate) const CATALOG: &[(&str, &str)] = &[
     ("No stored model objects", "Нет объектов модели"),
     ("Nodes", "Узлы"),
     ("None", "Нет"),
+    ("Normal", "Обычное"),
     ("Not now", "Не сейчас"),
     ("Nothing selected", "Ничего не выбрано"),
     ("Object", "Объект"),
+    ("One combined STL", "Один общий STL"),
+    ("Open in slicer", "Открыть в слайсере"),
+    (
+        "Open the saved file with the system's default 3MF application.",
+        "Открыть сохранённый файл в программе для 3MF по умолчанию.",
+    ),
     ("Other objects", "Другие объекты"),
     ("Pattern…", "Массив…"),
     ("Placement", "Размещение"),
@@ -443,8 +499,24 @@ pub(crate) const CATALOG: &[(&str, &str)] = &[
         "Reopening opens each file as it is saved on disk now. Changes that were discarded or never saved are not part of it; work a crash interrupted is offered under Recover unsaved work.",
         "Каждый файл откроется в том виде, в каком он сейчас сохранён на диске. Несохранённые или отклонённые изменения сюда не входят; аварийные копии показаны в разделе «Восстановить несохранённую работу».",
     ),
+    ("Replace", "Заменить"),
+    ("Replace existing file?", "Заменить существующий файл?"),
     ("Restore", "Восстановить"),
     ("Revolve…", "Вращение…"),
+    (
+        "Sample dimensions take numbers only.",
+        "Размеры шаблона принимают только числа.",
+    ),
+    (
+        "Sample plate (a template with a fixed shape)",
+        "Учебная пластина (шаблон с заданной формой)",
+    ),
+    ("Save 3MF…", "Сохранить 3MF…"),
+    ("Save STL…", "Сохранить STL…"),
+    (
+        "Separate files by body name",
+        "Отдельные файлы по именам тел",
+    ),
     ("Shell…", "Оболочка…"),
     ("Show", "Показать"),
     ("Sketch", "Эскиз"),
@@ -455,6 +527,10 @@ pub(crate) const CATALOG: &[(&str, &str)] = &[
     ("Status", "Состояние"),
     ("Sweep…", "По пути…"),
     ("Tessellation", "Триангуляция"),
+    (
+        "This tab has an unfinished form",
+        "В этой вкладке есть незавершённая форма",
+    ),
     ("Thread…", "Резьба…"),
     ("Tree row", "Строка дерева"),
     ("Triangles", "Треугольники"),
@@ -466,6 +542,7 @@ pub(crate) const CATALOG: &[(&str, &str)] = &[
     ),
     ("Validation", "Проверка"),
     ("Vertex", "Вершина"),
+    ("Width", "Ширина"),
 ];
 
 const _: () = verify_sorted(CATALOG);

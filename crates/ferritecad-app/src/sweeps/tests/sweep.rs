@@ -123,7 +123,11 @@ fn sweep_cli_edit_has_no_initial_changes_and_replaces_both_sketches_and_directio
     let mut ui = Ui::new(&mut w);
     let frame = ui.settle(&mut w);
     let draft = &w.creates.sketch.sweeps.form.as_ref().expect("edit").draft;
-    assert!(draft.changes(&[])?.is_empty());
+    assert!(
+        draft
+            .changes(&[], ferritecad_ui::Language::English)?
+            .is_empty()
+    );
     assert!(text(&frame).iter().any(|s| s.contains("nothing to apply")));
     ui.press(&mut w, "Apply", true);
     assert!(w.creates.sketch.sweeps.take_request().is_none());

@@ -6,11 +6,11 @@ use crate::{ConstraintWords, sketch_facts::Source};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Conflict {
-    sketch: ObjectId,
+    pub(crate) sketch: ObjectId,
     identifier: String,
-    name: String,
+    name: Option<String>,
     constraints: Vec<ConstraintWords>,
-    summary: String,
+    pub(crate) summary: String,
 }
 
 pub(crate) fn attach(source: &mut Source, conflicts: &[SketchConflict]) {
@@ -21,9 +21,7 @@ pub(crate) fn attach(source: &mut Source, conflicts: &[SketchConflict]) {
                 .objects
                 .iter()
                 .find(|o| o.id == conflict.sketch())
-                .and_then(|o| o.name.as_deref())
-                .unwrap_or("Unnamed sketch")
-                .to_owned();
+                .and_then(|o| o.name.clone());
             let constraints: Vec<_> = conflict
                 .constraints()
                 .iter()
@@ -63,7 +61,8 @@ fn notes(tree: &mut ferritecad_document::ModelTree, conflicts: &[Conflict]) {
     for conflict in conflicts {
         for row in &mut tree.rows {
             if row.id.0 == conflict.sketch {
-                row.name = format!("⚠ {}", conflict.name);
+                let name = conflict.name.as_deref().unwrap_or("Unnamed sketch");
+                row.name = format!("⚠ {name}");
                 row.note = format!("Constraint conflict: {}", conflict.summary);
             }
         }
@@ -75,6 +74,8 @@ pub(crate) fn panel(
     solved: &[ferritecad_ui::SolvedSketch<'_>],
     source: Option<&Source>,
 ) {
+    let lang = ferritecad_ui::Language::from_ui(ui);
+    let unnamed = crate::language::tr!(lang, "Unnamed sketch");
     let conflicts = source.map_or(&[][..], |s| s.conflicts.as_slice());
     let rules: Vec<Vec<_>> = conflicts
         .iter()
@@ -92,7 +93,7 @@ pub(crate) fn panel(
         .iter()
         .zip(&rules)
         .map(|(conflict, rules)| ferritecad_ui::ConflictedSketch {
-            name: &conflict.name,
+            name: conflict.name.as_deref().unwrap_or(unnamed),
             object: &conflict.identifier,
             constraints: rules,
         })

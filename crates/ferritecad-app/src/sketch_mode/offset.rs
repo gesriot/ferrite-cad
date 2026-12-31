@@ -55,8 +55,14 @@ impl Tool {
     }
 
     pub fn panel(&mut self, ui: &mut egui::Ui, draft: &mut Draft) -> bool {
+        use crate::language::{phrases, tr};
+        let lang = ferritecad_ui::Language::from_ui(ui);
         ui.horizontal(|ui| {
-            ui.label(format!("Distance ({})", draft.units.length_unit()));
+            ui.label(format!(
+                "{} ({})",
+                tr!(lang, "Distance"),
+                draft.units.length_unit()
+            ));
             if ui
                 .add(ferritecad_ui::number(
                     egui::TextEdit::singleline(&mut self.distance).desired_width(80.),
@@ -69,26 +75,26 @@ impl Tool {
         });
         ui.horizontal(|ui| {
             if ui
-                .checkbox(&mut self.keep_distance, "Keep distance")
+                .checkbox(&mut self.keep_distance, tr!(lang, "Keep distance"))
                 .changed()
             {
                 draft.clear_message();
             }
             if !self.keep_distance {
-                ui.small("Numbers only");
+                ui.small(tr!(lang, "Numbers only"));
             }
             if self.keep_distance {
                 if self.chain.is_some() {
-                    ui.label(format!("Creates {}", next_parameter(draft)));
+                    ui.label(phrases::creates_parameter(lang, &next_parameter(draft)));
                 } else {
-                    ui.label("Edit in Parameters");
+                    ui.label(tr!(lang, "Edit in Parameters"));
                 }
             }
         });
         if self.chain.is_some() {
-            ui.label("Pick a side. Esc clears the chain.");
+            ui.label(tr!(lang, "Pick a side. Esc clears the chain."));
         } else {
-            ui.label("Pick a line, arc or circle.");
+            ui.label(tr!(lang, "Pick a line, arc or circle."));
         }
         self.chain.is_some()
     }
@@ -104,9 +110,11 @@ impl Tool {
         point: Point2,
         click: bool,
     ) -> Result<(), String> {
+        let lang = draft.lang;
         let Some(chain) = &self.chain else {
             if click {
-                let anchor = pick.ok_or("Pick a line, arc or circle.")?;
+                let anchor =
+                    pick.ok_or_else(|| crate::language::tr!(lang, "Pick a line, arc or circle."))?;
                 let chain = OffsetChain::connected(
                     &draft.state.curves,
                     anchor,
@@ -121,7 +129,7 @@ impl Tool {
         };
         let Some(side) = chain.side_at(point) else {
             self.clear_preview();
-            return Err("Move to one side of the chain.".into());
+            return Err(crate::language::tr!(lang, "Move to one side of the chain.").into());
         };
         let expression = self
             .keep_distance

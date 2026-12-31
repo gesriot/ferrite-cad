@@ -80,6 +80,7 @@ struct Form {
     rows: Vec<Row>,
     selected: usize,
     read: Option<Read>,
+    lang: ferritecad_ui::Language,
     problem: Option<String>,
     fit: bool,
 }
@@ -92,7 +93,13 @@ impl Editor {
         let f = self.form.as_ref()?;
         (!f.edges).then_some(&f.history)
     }
-    pub(crate) fn begin(&mut self, path: &Path, source: &Source, edit: Option<ObjectId>) -> bool {
+    pub(crate) fn begin(
+        &mut self,
+        path: &Path,
+        source: &Source,
+        edit: Option<ObjectId>,
+        lang: ferritecad_ui::Language,
+    ) -> bool {
         if self.active() {
             return false;
         }
@@ -150,14 +157,15 @@ impl Editor {
             rows: vec![],
             selected: 0,
             read: None,
-            title: crate::object_names::next(&source.objects, "Pipe"),
-            body_name: crate::object_names::next(&source.objects, "Body"),
+            title: crate::object_names::next(&source.objects, "Pipe", lang),
+            body_name: crate::object_names::next(&source.objects, "Body", lang),
             bodies,
             profiles,
             names: source.model_tree.labels.clone(),
             history,
             inputs,
             saved,
+            lang,
             problem: None,
             fit: true,
         };
@@ -265,12 +273,14 @@ impl Editor {
         preview: &mut Preview,
     ) {
         let Some(f) = &mut self.form else { return };
+        let lang = ferritecad_ui::Language::from_ui(ui);
+        f.lang = lang;
         let panel = Panel::fields(
             ui,
             if f.saved.is_some() {
-                "Edit Pipe"
+                crate::language::tr!(lang, "Edit Pipe")
             } else {
-                "Pipe"
+                crate::language::tr!(lang, "Pipe")
             },
             running,
             |ui| f.fields(ui),
@@ -360,17 +370,25 @@ impl Form {
     fn changes(&self) -> Result<Vec<EditChange>> {
         let path = if self.edges {
             SpacePath::Edges {
-                seed: self
-                    .seed
-                    .ok_or_else(|| CadError::input("Click an edge to follow its tangent chain."))?,
+                seed: self.seed.ok_or_else(|| {
+                    CadError::input(crate::language::tr!(
+                        self.lang,
+                        "Click an edge to follow its tangent chain."
+                    ))
+                })?,
                 reversed: self.reversed,
             }
         } else {
             let minimum = if self.closed { 3 } else { 2 };
             if self.rows.len() < minimum {
-                return Err(CadError::input(format!(
-                    "Choose at least {minimum} points."
-                )));
+                return Err(CadError::input(match self.lang {
+                    ferritecad_ui::Language::English => {
+                        format!("Choose at least {minimum} points.")
+                    }
+                    ferritecad_ui::Language::Russian => {
+                        format!("Выберите не менее {minimum} точек.")
+                    }
+                }));
             }
             let old = match self.saved.as_ref().map(|p| &p.path) {
                 Some(SpacePath::Points { radius, .. }) => Some(radius),
@@ -442,13 +460,15 @@ impl Form {
     }
 
     fn fields(&mut self, ui: &mut egui::Ui) {
+        use crate::language::{text, tr};
+        let lang = ferritecad_ui::Language::from_ui(ui);
         let unit = self.inputs.length();
         let existing = self.saved.as_ref().map(|p| p.previous.is_some());
         ui.horizontal_wrapped(|ui| {
             for (op, label) in [
-                (Op::NewBody, "New body"),
-                (Op::Add, "Add"),
-                (Op::Cut, "Cut"),
+                (Op::NewBody, text!("New body")),
+                (Op::Add, text!("Add")),
+                (Op::Cut, text!("Cut")),
             ] {
                 let target = op != Op::NewBody;
                 if existing.is_some_and(|was| was != target) {
@@ -457,7 +477,7 @@ impl Form {
                 if ui
                     .add_enabled(
                         !target || !self.bodies.is_empty(),
-                        egui::Button::selectable(self.operation == op, label),
+                        egui::Button::selectable(self.operation == op, label.get(lang)),
                     )
                     .clicked()
                 {
@@ -486,59 +506,80 @@ impl Form {
             egui::ComboBox::from_id_salt("pipe profile")
                 .selected_text(
                     self.profile
-                        .map_or("Round section", |id| self.names.get(id)),
+                        .map_or(tr!(lang, "Round section"), |id| self.names.get(id)),
                 )
                 .show_ui(ui, |ui| {
-                    ui.selectable_value(&mut self.profile, None, "Round section");
+                    ui.selectable_value(&mut self.profile, None, tr!(lang, "Round section"));
                     for (id, name) in &self.profiles {
                         ui.selectable_value(
                             &mut self.profile,
                             Some(*id),
-                            format!("Sweep · {name}"),
+                            format!("{} · {name}", tr!(lang, "Sweep")),
                         );
                     }
                 });
         }
         if self.profile.is_none() {
-            number(ui, &format!("Diameter ({unit})"), &mut self.diameter);
-            number(ui, &format!("Wall ({unit})"), &mut self.wall);
-            ui.small("Zero wall thickness makes a solid rod.");
+            number(
+                ui,
+                &format!("{} ({unit})", tr!(lang, "Diameter")),
+                &mut self.diameter,
+            );
+            number(
+                ui,
+                &format!("{} ({unit})", tr!(lang, "Wall")),
+                &mut self.wall,
+            );
+            ui.small(tr!(lang, "Zero wall thickness makes a solid rod."));
         } else {
-            ui.small("Place the sketch normal to the path at its start.");
+            ui.small(tr!(
+                lang,
+                "Place the sketch normal to the path at its start."
+            ));
         }
         ui.separator();
         ui.horizontal(|ui| {
-            ui.selectable_value(&mut self.edges, false, "Points");
-            ui.selectable_value(&mut self.edges, true, "Edge chain");
+            ui.selectable_value(&mut self.edges, false, tr!(lang, "Points"));
+            ui.selectable_value(&mut self.edges, true, tr!(lang, "Edge chain"));
         });
         if self.edges {
-            ui.label("Click a straight or circular edge. Tangent neighbours follow automatically.");
+            ui.label(tr!(
+                lang,
+                "Click a straight or circular edge. Tangent neighbours follow automatically."
+            ));
             if let Some(Ref::Model { entity, .. }) = self.seed {
                 ui.label(self.names.reference(entity));
             }
-            ui.checkbox(&mut self.reversed, "Reverse");
+            ui.checkbox(&mut self.reversed, tr!(lang, "Reverse"));
         } else {
-            number(ui, &format!("Bend ({unit})"), &mut self.radius);
-            ui.checkbox(&mut self.closed, "Closed path");
-            ui.small(
-                "Click a vertex, circle centre or sketch point. Enter offsets for linked points.",
+            number(
+                ui,
+                &format!("{} ({unit})", tr!(lang, "Bend")),
+                &mut self.radius,
             );
+            ui.checkbox(&mut self.closed, tr!(lang, "Closed path"));
+            ui.small(tr!(
+                lang,
+                "Click a vertex, circle centre or sketch point. Enter offsets for linked points."
+            ));
             self.table(ui);
         }
         if let Some(runs) = self.runs() {
             let length = runs.iter().map(PathRun::length).sum();
             let label = if self.profile.is_none() {
-                "Developed length"
+                tr!(lang, "Developed length")
             } else {
-                "Axis length"
+                tr!(lang, "Axis length")
             };
             ui.label(format!("{label}  {}", self.inputs.units.length(length)));
         }
     }
     fn table(&mut self, ui: &mut egui::Ui) {
+        use crate::language::tr;
+        let lang = ferritecad_ui::Language::from_ui(ui);
         if !self.points.is_empty() {
             egui::ComboBox::from_id_salt("pipe_datum")
-                .selected_text("Add datum point…")
+                .selected_text(tr!(lang, "Add datum point…"))
                 .show_ui(ui, |ui| {
                     for i in 0..self.points.len() {
                         let object = self.points[i];
@@ -585,12 +626,12 @@ impl Form {
                 }
             });
         ui.horizontal_wrapped(|ui| {
-            if ui.button("Add point").clicked() {
+            if ui.button(tr!(lang, "Add point")).clicked() {
                 self.push([0.; 3], None);
             }
             if ui
-                .add_enabled(self.rows.len() >= 2, egui::Button::new("Insert"))
-                .on_hover_text("Insert midway along the selected segment.")
+                .add_enabled(self.rows.len() >= 2, egui::Button::new(tr!(lang, "Insert")))
+                .on_hover_text(tr!(lang, "Insert midway along the selected segment."))
                 .clicked()
             {
                 let i = self
@@ -599,7 +640,10 @@ impl Form {
                 self.insert(i);
             }
             if ui
-                .add_enabled(!self.rows.is_empty(), egui::Button::new("Delete"))
+                .add_enabled(
+                    !self.rows.is_empty(),
+                    egui::Button::new(tr!(lang, "Delete")),
+                )
                 .clicked()
             {
                 self.rows.remove(self.selected);
@@ -613,12 +657,14 @@ impl Form {
             let name = match anchor {
                 Ref::DatumPoint { object } => self.names.get(object).into(),
                 Ref::Model { entity, .. } => self.names.reference(entity),
-                Ref::Point { sketch, .. } => format!("{} · sketch point", self.names.get(sketch)),
+                Ref::Point { sketch, .. } => {
+                    format!("{} · {}", self.names.get(sketch), tr!(lang, "sketch point"))
+                }
                 _ => String::new(),
             };
             ui.label(name);
         }
-        ui.small("Leave R blank to use the common bend radius.");
+        ui.small(tr!(lang, "Leave R blank to use the common bend radius."));
     }
 }
 fn number(ui: &mut egui::Ui, label: &str, value: &mut String) {

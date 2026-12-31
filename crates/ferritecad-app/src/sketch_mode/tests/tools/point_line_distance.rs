@@ -22,14 +22,26 @@ fn only_zero_suggests_a_geometric_relation() {
             .expect_err("invalid length")
             .to_string();
         assert_eq!(
-            rules::set_in(&mut rule, text, false, &Default::default()),
+            rules::set_in(
+                &mut rule,
+                text,
+                false,
+                &Default::default(),
+                ferritecad_ui::Language::English
+            ),
             Err(error)
         );
     }
     for text in ["0", " -0.0 ", "0e2"] {
         assert_eq!(
-            rules::set_in(&mut rule, text, false, &Default::default()),
-            Err(point_line::ZERO.into())
+            rules::set_in(
+                &mut rule,
+                text,
+                false,
+                &Default::default(),
+                ferritecad_ui::Language::English
+            ),
+            Err(point_line::zero_refusal(ferritecad_ui::Language::English).into())
         );
     }
     assert_eq!(rule, original);
@@ -47,7 +59,7 @@ fn either_pick_order_measures_the_same_infinite_support() {
         [Curve(target.id), Point(pick)],
     ] {
         let rule = Button::Distance
-            .rule(&curves, &pair, true)
+            .rule(&curves, &pair, true, ferritecad_ui::Language::English)
             .expect("point and line");
         assert_eq!(
             rule,
@@ -66,15 +78,20 @@ fn either_pick_order_measures_the_same_infinite_support() {
     let pick = [Point(pick), Curve(other.id)];
     assert!(
         Button::Distance
-            .rule(&[curves[1].clone(), other], &pick, true)
+            .rule(
+                &[curves[1].clone(), other],
+                &pick,
+                true,
+                ferritecad_ui::Language::English
+            )
             .expect_err("collapsed")
             .contains("nonzero")
     );
     let p = curve(G::Point { at: point(7., 10.) });
     let pick = [Point(P::new(p.id, At)), Curve(target.id)];
     assert_eq!(
-        Button::Distance.rule(&[target, p], &pick, true),
-        Err(point_line::ZERO.into())
+        Button::Distance.rule(&[target, p], &pick, true, ferritecad_ui::Language::English),
+        Err(point_line::zero_refusal(ferritecad_ui::Language::English).into())
     );
 }
 
@@ -89,7 +106,14 @@ fn parallel_pair_adds_only_independent_rules_in_a_single_step() {
         let pair = [Selection::Curve(a.id), Selection::Curve(b.id)];
         let mut d = existing(vec![a, b]);
         let mut add = |button: Button, selection: &[Selection]| {
-            let rule = button.rule(&d.state.curves, selection, true).expect("rule");
+            let rule = button
+                .rule(
+                    &d.state.curves,
+                    selection,
+                    true,
+                    ferritecad_ui::Language::English,
+                )
+                .expect("rule");
             d.add_rule(rule, button);
         };
         match held {
@@ -104,7 +128,12 @@ fn parallel_pair_adds_only_independent_rules_in_a_single_step() {
         d.state.selected = pair.to_vec();
         let before = d.state.clone();
         let rule = Button::Distance
-            .rule(&d.state.curves, &pair, true)
+            .rule(
+                &d.state.curves,
+                &pair,
+                true,
+                ferritecad_ui::Language::English,
+            )
             .expect("parallel");
         d.add_rule(rule, Button::Distance);
         assert_eq!(

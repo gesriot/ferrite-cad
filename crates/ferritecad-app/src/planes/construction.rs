@@ -13,8 +13,14 @@ impl Method {
     }
 }
 impl Editor {
-    pub(crate) fn construct(&mut self, path: &Path, source: &Source, axis: bool) -> bool {
-        if !self.begin(path, source, None) {
+    pub(crate) fn construct(
+        &mut self,
+        path: &Path,
+        source: &Source,
+        axis: bool,
+        lang: ferritecad_ui::Language,
+    ) -> bool {
+        if !self.begin(path, source, None, lang) {
             return false;
         }
         let f = self.form.as_mut().expect("opened");
@@ -39,9 +45,21 @@ impl Form {
             Some("Axis") => 1,
             Some(_) => 2,
         };
+        let lang = ferritecad_ui::Language::from_ui(ui);
         ui.horizontal(|ui| {
-            for (kind, label) in ["Plane", "Axis", "Point"].into_iter().enumerate() {
-                if ui.selectable_label(kind == current, label).clicked() && kind != current {
+            for (kind, label) in [
+                crate::language::text!("Plane"),
+                crate::language::text!("Axis"),
+                crate::language::text!("Point"),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                if ui
+                    .selectable_label(kind == current, label.get(lang))
+                    .clicked()
+                    && kind != current
+                {
                     self.start(kind);
                 }
             }
@@ -77,7 +95,8 @@ impl Form {
     pub(super) fn construction_changes(&self) -> Result<Vec<EditChange>> {
         let object = self.object;
         let name = Some(self.name.clone());
-        let input = |i: usize| self.inputs[i].ok_or_else(|| CadError::input(self.method.hint()));
+        let input =
+            |i: usize| self.inputs[i].ok_or_else(|| CadError::input(self.method.hint(self.lang)));
         let payload = match self.method {
             AxisPoints => ObjectPayload::DatumAxis(Axis::Points {
                 first: input(0)?,

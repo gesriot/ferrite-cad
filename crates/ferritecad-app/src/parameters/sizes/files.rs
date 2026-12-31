@@ -228,6 +228,7 @@ impl Files {
         tab: u64,
         message: &mut String,
     ) -> Option<Request> {
+        let lang = ferritecad_ui::Language::from_ui(ui);
         let picker = |action| Picker {
             action,
             version: source.version,
@@ -236,7 +237,10 @@ impl Files {
         let mut remove = None;
         ui.horizontal_wrapped(|ui| {
             if let Some(table) = &source.sizes {
-                if ui.button("Export sizes…").clicked() {
+                if ui
+                    .button(crate::language::tr!(lang, "Export sizes…"))
+                    .clicked()
+                {
                     self.panel = Some(Panel::Setup(Setup {
                         format: Format::Stl,
                         rows: vec![true; table.rows.len()],
@@ -244,29 +248,40 @@ impl Files {
                     }));
                     message.clear();
                 }
-                if ui.button("Save CSV…").clicked() {
+                if ui.button(crate::language::tr!(lang, "Save CSV…")).clicked() {
                     self.picker = Some(picker(Action::SaveCsv));
                 }
-                ui.checkbox(&mut self.semicolon, "Semicolon")
-                    .on_hover_text("Save with semicolons and decimal commas");
+                ui.checkbox(&mut self.semicolon, crate::language::tr!(lang, "Semicolon"))
+                    .on_hover_text(crate::language::tr!(
+                        lang,
+                        "Save with semicolons and decimal commas"
+                    ));
             }
-            if ui.button("Load CSV…").clicked() {
+            if ui.button(crate::language::tr!(lang, "Load CSV…")).clicked() {
                 self.picker = Some(picker(Action::LoadCsv));
             }
-            if let Some(table) = &source.sizes
-                && ui
-                    .button("Remove table")
-                    .on_hover_text(format!(
+            if let Some(table) = &source.sizes {
+                let hover = match lang {
+                    ferritecad_ui::Language::English => format!(
                         "Keep size ‘{}’ and remove the table. Undo restores it.",
                         table.active
-                    ))
+                    ),
+                    ferritecad_ui::Language::Russian => format!(
+                        "Оставить размер «{}» и удалить таблицу. «Отменить» вернёт её.",
+                        table.active
+                    ),
+                };
+                if ui
+                    .button(crate::language::tr!(lang, "Remove table"))
+                    .on_hover_text(hover)
                     .clicked()
-            {
-                remove = Some(Request {
-                    expected: source.version,
-                    field: Field::Sizes,
-                    change: EditChange::RemoveSizes { object: table.id },
-                });
+                {
+                    remove = Some(Request {
+                        expected: source.version,
+                        field: Field::Sizes,
+                        change: EditChange::RemoveSizes { object: table.id },
+                    });
+                }
             }
         });
         remove
@@ -289,21 +304,27 @@ impl Sizes {
         if let Some(done) = worker.progress.try_iter().last() {
             files.completed = done;
         }
+        let lang = ferritecad_ui::Language::of(ctx);
         let answer = match worker.receive.try_recv() {
             Ok(result) => result,
             Err(mpsc::TryRecvError::Empty) => return,
-            Err(mpsc::TryRecvError::Disconnected) => {
-                Err(ferritecad_types::CadError::input("Size operation stopped."))
-            }
+            Err(mpsc::TryRecvError::Disconnected) => Err(ferritecad_types::CadError::input(
+                crate::language::tr!(lang, "Size operation stopped."),
+            )),
         };
         files.worker = None;
         match answer {
             Ok(Answer::Checked(checks)) => self.checks = checks,
             Ok(Answer::Loaded(table)) => {
-                let changes = changes(self.draft.as_ref(), &table);
+                let changes = changes(self.draft.as_ref(), &table, lang);
                 files.panel = Some(Panel::Import(table, changes));
             }
-            Ok(Answer::Saved(path)) => self.message = format!("Saved {}", path.display()),
+            Ok(Answer::Saved(path)) => {
+                self.message = match lang {
+                    ferritecad_ui::Language::English => format!("Saved {}", path.display()),
+                    ferritecad_ui::Language::Russian => format!("Сохранено: {}", path.display()),
+                };
+            }
             Ok(Answer::Reviewed(plan)) => {
                 if let Some(Panel::Setup(setup)) = files.panel.take() {
                     files.panel = Some(Panel::Review(setup, plan));
@@ -320,9 +341,21 @@ impl Sizes {
             }
             Err(e) => {
                 self.message = if e.kind() == ferritecad_types::ErrorKind::Cancellation {
-                    "Cancelled. Completed files remain in the folder.".into()
+                    ferritecad_ui::Text::new(
+                        "Cancelled. Completed files remain in the folder.",
+                        "Отменено. Уже записанные файлы остались в папке.",
+                    )
+                    .get(lang)
+                    .into()
                 } else if let ferritecad_types::CadError::Io { source, .. } = e {
-                    format!("Could not access the selected file or folder: {source}")
+                    match lang {
+                        ferritecad_ui::Language::English => {
+                            format!("Could not access the selected file or folder: {source}")
+                        }
+                        ferritecad_ui::Language::Russian => {
+                            format!("Нет доступа к выбранному файлу или папке: {source}")
+                        }
+                    }
                 } else if let ferritecad_types::CadError::Input { message, .. } = e {
                     message.to_string()
                 } else {
@@ -341,31 +374,40 @@ impl Files {
         tab: u64,
         message: &mut String,
     ) -> Option<Request> {
+        let lang = ferritecad_ui::Language::from_ui(ui);
         if self.busy() {
             ui.horizontal(|ui| {
                 ui.spinner();
                 if let Some(name) = self.exporting.get(self.completed) {
-                    ui.label(format!(
-                        "Exporting {} of {} · {name}",
-                        self.completed + 1,
-                        self.exporting.len()
-                    ));
+                    let text = match lang {
+                        ferritecad_ui::Language::English => format!(
+                            "Exporting {} of {} · {name}",
+                            self.completed + 1,
+                            self.exporting.len()
+                        ),
+                        ferritecad_ui::Language::Russian => format!(
+                            "Экспорт {} из {} · {name}",
+                            self.completed + 1,
+                            self.exporting.len()
+                        ),
+                    };
+                    ui.label(text);
                 } else if self.checking {
-                    ui.label("Checking sizes…");
+                    ui.label(crate::language::tr!(lang, "Checking sizes…"));
                 } else {
-                    ui.label("Working on size files…");
+                    ui.label(crate::language::tr!(lang, "Working on size files…"));
                 }
                 if self
                     .worker
                     .as_ref()
                     .is_some_and(|w| w.cancel.is_cancelled())
                 {
-                    ui.label("Cancelling…");
+                    ui.label(crate::language::tr!(lang, "Cancelling…"));
                 } else if ui
                     .button(if self.checking {
-                        "Cancel check"
+                        ferritecad_ui::Text::new("Cancel check", "Отменить проверку").get(lang)
                     } else {
-                        "Cancel"
+                        crate::language::tr!(lang, "Cancel")
                     })
                     .clicked()
                 {
@@ -374,9 +416,10 @@ impl Files {
                     } else {
                         self.pending = None;
                         *message = if self.checking {
-                            "Check cancelled."
+                            ferritecad_ui::Text::new("Check cancelled.", "Проверка отменена.")
+                                .get(lang)
                         } else {
-                            "Cancelled."
+                            ferritecad_ui::Text::new("Cancelled.", "Отменено.").get(lang)
                         }
                         .into();
                     }
@@ -388,7 +431,7 @@ impl Files {
         let mut request = None;
         self.panel = match panel {
             Panel::Import(mut table, changes) => {
-                ui.heading("Review CSV");
+                ui.heading(crate::language::tr!(lang, "Review CSV"));
                 egui::ScrollArea::vertical()
                     .id_salt("csv changes")
                     .max_height(200.)
@@ -401,9 +444,12 @@ impl Files {
                         }
                     });
                 ui.horizontal_wrapped(|ui| {
+                    let active_after =
+                        ferritecad_ui::Text::new("Active after import", "Активный после импорта")
+                            .get(lang);
                     ui.label(format!(
-                        "{} · Active after import",
-                        super::size_count(table.rows.len())
+                        "{} · {active_after}",
+                        super::size_count(table.rows.len(), lang)
                     ));
                     egui::ComboBox::from_id_salt("CSV active size")
                         .selected_text(&table.active)
@@ -413,7 +459,11 @@ impl Files {
                             }
                         });
                 });
-                let (apply, cancel) = buttons(ui, "Apply CSV", "Cancel");
+                let (apply, cancel) = buttons(
+                    ui,
+                    ferritecad_ui::Text::new("Apply CSV", "Применить CSV").get(lang),
+                    crate::language::tr!(lang, "Cancel"),
+                );
                 if apply {
                     request = Some(Request {
                         expected: source.version,
@@ -428,8 +478,16 @@ impl Files {
                 }
             }
             Panel::ReplaceCsv(path) => {
-                ui.label(format!("Replace {}?", path.display()));
-                let (replace, cancel) = buttons(ui, "Replace CSV", "Cancel");
+                let question = match lang {
+                    ferritecad_ui::Language::English => format!("Replace {}?", path.display()),
+                    ferritecad_ui::Language::Russian => format!("Заменить {}?", path.display()),
+                };
+                ui.label(question);
+                let (replace, cancel) = buttons(
+                    ui,
+                    ferritecad_ui::Text::new("Replace CSV", "Заменить CSV").get(lang),
+                    crate::language::tr!(lang, "Cancel"),
+                );
                 if replace {
                     self.start(Task::Save(path, self.semicolon, Existing::Replace));
                     None
@@ -441,21 +499,24 @@ impl Files {
             }
             Panel::Setup(mut setup) => {
                 let table = source.sizes.as_ref()?;
-                ui.heading("Export sizes");
+                ui.heading(crate::language::tr!(lang, "Export sizes"));
                 ui.horizontal_wrapped(|ui| {
                     for (format, label) in [
                         (Format::Stl, "STL"),
                         (Format::ThreeMf, "3MF"),
                         (Format::Step, "STEP"),
-                        (Format::Pdf, "Drawing PDF"),
+                        (
+                            Format::Pdf,
+                            ferritecad_ui::Text::new("Drawing PDF", "Чертёж PDF").get(lang),
+                        ),
                     ] {
                         ui.selectable_value(&mut setup.format, format, label);
                     }
                     ui.separator();
-                    if ui.button("All").clicked() {
+                    if ui.button(crate::language::tr!(lang, "All")).clicked() {
                         setup.rows.fill(true);
                     }
-                    if ui.button("None").clicked() {
+                    if ui.button(crate::language::tr!(lang, "None")).clicked() {
                         setup.rows.fill(false);
                     }
                 });
@@ -468,7 +529,10 @@ impl Files {
                         }
                     });
                 ui.horizontal_wrapped(|ui| {
-                    if ui.button("Choose folder…").clicked() {
+                    if ui
+                        .button(crate::language::tr!(lang, "Choose folder…"))
+                        .clicked()
+                    {
                         self.picker = Some(Picker {
                             action: Action::SizeFolder,
                             version: source.version,
@@ -485,7 +549,7 @@ impl Files {
                         if ui
                             .add_enabled(
                                 count > 0 && setup.folder.is_some(),
-                                egui::Button::new("Review files"),
+                                egui::Button::new(crate::language::tr!(lang, "Review files")),
                             )
                             .clicked()
                             && let Some(folder) = &setup.folder
@@ -500,15 +564,18 @@ impl Files {
                                 .collect();
                             self.start(Task::Plan(folder.clone(), setup.format, names));
                         }
-                        let cancel = ui.button("Cancel").clicked();
-                        ui.weak(format!("{count} selected"));
+                        let cancel = ui.button(crate::language::tr!(lang, "Cancel")).clicked();
+                        ui.weak(match lang {
+                            ferritecad_ui::Language::English => format!("{count} selected"),
+                            ferritecad_ui::Language::Russian => format!("Выбрано: {count}"),
+                        });
                         cancel
                     })
                     .inner;
                 (!cancel).then_some(Panel::Setup(setup))
             }
             Panel::Review(setup, plan) => {
-                ui.heading("Review files");
+                ui.heading(crate::language::tr!(lang, "Review files"));
                 if let Some(folder) = &setup.folder {
                     ui.label(folder.display().to_string());
                 }
@@ -520,29 +587,48 @@ impl Files {
                         for file in plan.outputs() {
                             let name = file.path.file_name().unwrap_or_default().to_string_lossy();
                             if file.exists {
+                                let prefix =
+                                    ferritecad_ui::Text::new("Replace", "Заменить").get(lang);
                                 ui.colored_label(
                                     ui.visuals().warn_fg_color,
-                                    format!("Replace · {name}"),
+                                    format!("{prefix} · {name}"),
                                 );
                             } else {
-                                ui.label(format!("New · {name}"));
+                                let prefix = crate::language::tr!(lang, "New");
+                                ui.label(format!("{prefix} · {name}"));
                             }
                         }
                     });
                 if existing > 0 {
-                    let noun = if existing == 1 { "file" } else { "files" };
-                    ui.label(format!(
-                        "Replace {existing} existing {noun} and export the selected sizes?"
-                    ));
+                    let text = match lang {
+                        ferritecad_ui::Language::English => {
+                            let noun = if existing == 1 { "file" } else { "files" };
+                            format!(
+                                "Replace {existing} existing {noun} and export the selected sizes?"
+                            )
+                        }
+                        ferritecad_ui::Language::Russian => {
+                            let noun = match ferritecad_ui::plural_ru(existing as u64) {
+                                ferritecad_ui::PluralRu::One => "существующий файл",
+                                ferritecad_ui::PluralRu::Few => "существующих файла",
+                                ferritecad_ui::PluralRu::Many => "существующих файлов",
+                            };
+                            format!(
+                                "Заменить {existing} {noun} и экспортировать выбранные размеры?"
+                            )
+                        }
+                    };
+                    ui.label(text);
                 }
                 let (write, back) = buttons(
                     ui,
                     if existing > 0 {
-                        "Replace and export"
+                        ferritecad_ui::Text::new("Replace and export", "Заменить и экспортировать")
+                            .get(lang)
                     } else {
-                        "Export files"
+                        ferritecad_ui::Text::new("Export files", "Экспортировать файлы").get(lang)
                     },
-                    "Back",
+                    ferritecad_ui::Text::new("Back", "Назад").get(lang),
                 );
                 if write {
                     self.start(Task::Export(plan));
@@ -555,15 +641,23 @@ impl Files {
             }
             Panel::Finished(folder, report) => {
                 let state = if report.cancelled {
-                    "Export cancelled"
+                    crate::language::tr!(lang, "Export cancelled")
                 } else {
-                    "Export finished"
+                    ferritecad_ui::Text::new("Export finished", "Экспорт завершён").get(lang)
                 };
-                ui.heading(format!(
-                    "{state} · {} saved · {} failed",
-                    report.files.len(),
-                    report.failures.len()
-                ));
+                let heading = match lang {
+                    ferritecad_ui::Language::English => format!(
+                        "{state} · {} saved · {} failed",
+                        report.files.len(),
+                        report.failures.len()
+                    ),
+                    ferritecad_ui::Language::Russian => format!(
+                        "{state} · сохранено: {} · ошибок: {}",
+                        report.files.len(),
+                        report.failures.len()
+                    ),
+                };
+                ui.heading(heading);
                 ui.label(folder.display().to_string());
                 egui::ScrollArea::vertical()
                     .id_salt("size failures")
@@ -576,9 +670,20 @@ impl Files {
                             );
                         }
                     });
-                let (show, done) = buttons(ui, "Show folder", "Done");
+                let (show, done) = buttons(
+                    ui,
+                    ferritecad_ui::Text::new("Show folder", "Открыть папку").get(lang),
+                    ferritecad_ui::Text::new("Done", "Готово").get(lang),
+                );
                 if show && let Err(e) = crate::exports::open_in_default_app(&folder) {
-                    *message = format!("Could not show the folder: {e}");
+                    *message = match lang {
+                        ferritecad_ui::Language::English => {
+                            format!("Could not show the folder: {e}")
+                        }
+                        ferritecad_ui::Language::Russian => {
+                            format!("Не удалось открыть папку: {e}")
+                        }
+                    };
                 }
                 (!done).then_some(Panel::Finished(folder, report))
             }
@@ -596,7 +701,11 @@ fn buttons(ui: &mut Ui, primary: &str, secondary: &str) -> (bool, bool) {
 }
 
 // Match by name and stable column identity so sorting a sheet is not an edit to every row.
-fn changes(previous: Option<&SizeTable>, next: &SizeTable) -> [(String, String); 3] {
+fn changes(
+    previous: Option<&SizeTable>,
+    next: &SizeTable,
+    lang: ferritecad_ui::Language,
+) -> [(String, String); 3] {
     use std::collections::BTreeMap;
     let mut removed: BTreeMap<_, _> = previous
         .iter()
@@ -632,8 +741,18 @@ fn changes(previous: Option<&SizeTable>, next: &SizeTable) -> [(String, String);
         }
     }
     let removed = removed.into_keys().map(String::as_str).collect::<Vec<_>>();
-    [("New", added), ("Removed", removed), ("Changed", changed)]
-        .map(|(label, names)| (format!("{label} ({})", names.len()), names.join(", ")))
+    [
+        (ferritecad_ui::Text::new("New", "Новые").get(lang), added),
+        (
+            ferritecad_ui::Text::new("Removed", "Удалённые").get(lang),
+            removed,
+        ),
+        (
+            ferritecad_ui::Text::new("Changed", "Изменённые").get(lang),
+            changed,
+        ),
+    ]
+    .map(|(label, names)| (format!("{label} ({})", names.len()), names.join(", ")))
 }
 
 #[test]
@@ -652,7 +771,7 @@ fn part_sizes_preview_compares_columns_by_identity_after_sorting() {
     }
     incoming.rows[0].name = "Added".into();
     incoming.rows[1].cells[1] = "3".into();
-    let summary = changes(Some(&original), &incoming);
+    let summary = changes(Some(&original), &incoming, ferritecad_ui::Language::English);
     assert_eq!(
         summary.map(|(_, names)| names),
         ["Added", "Removed", "Last"]

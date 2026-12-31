@@ -44,9 +44,10 @@ fn changed(plan: &mut DrawingSheet) -> DrawingSheet {
 
 impl Editor {
     pub(super) fn tools(&mut self, ui: &mut Ui, plan: &mut DrawingSheet) -> Option<DrawingSheet> {
+        let lang = ferritecad_ui::Language::from_ui(ui);
         let mut edit = None;
         ui.horizontal_wrapped(|ui| {
-            if ui.button("Layout…").clicked() {
+            if ui.button(crate::language::tr!(lang, "Layout…")).clicked() {
                 self.message.clear();
                 self.placement = None;
                 let l = plan.layout;
@@ -65,13 +66,16 @@ impl Editor {
                     conditions: plan.conditions.clone(),
                 });
             }
-            ui.menu_button("Add view", |ui| {
+            ui.menu_button(crate::language::tr!(lang, "Add view"), |ui| {
                 let mut all = true;
                 for (view, name) in [
-                    (View::Front, "Front"),
-                    (View::Top, "Top"),
-                    (View::Right, "Right"),
-                    (View::Isometric, "Isometric"),
+                    (View::Front, crate::language::tr!(lang, "Front")),
+                    (View::Top, crate::language::tr!(lang, "Top")),
+                    (View::Right, crate::language::tr!(lang, "Right")),
+                    (
+                        View::Isometric,
+                        ferritecad_ui::Text::new("Isometric", "Изометрия").get(lang),
+                    ),
                 ] {
                     if plan.views.iter().any(|v| v.view == view) {
                         continue;
@@ -87,32 +91,59 @@ impl Editor {
                     }
                 }
                 if all {
-                    ui.label("All four views are on this sheet.");
+                    ui.label(crate::language::tr!(
+                        lang,
+                        "All four views are on this sheet."
+                    ));
                 }
             });
-            ui.menu_button("Section", |ui| {
-                for (vertical, name) in [(true, "Vertical cut"), (false, "Horizontal cut")] {
+            ui.menu_button(crate::language::tr!(lang, "Section"), |ui| {
+                for (vertical, name) in [
+                    (
+                        true,
+                        ferritecad_ui::Text::new("Vertical cut", "Вертикальный разрез").get(lang),
+                    ),
+                    (
+                        false,
+                        ferritecad_ui::Text::new("Horizontal cut", "Горизонтальный разрез")
+                            .get(lang),
+                    ),
+                ] {
                     if ui.button(name).clicked() {
                         self.placement = Some(Placement::Cut(vertical));
-                        self.message =
-                            "Click an orthographic view to locate A–A. Esc cancels.".into();
+                        self.message = ferritecad_ui::Text::new(
+                            "Click an orthographic view to locate A–A. Esc cancels.",
+                            "Щёлкните ортогональный вид для линии A–A. Esc – отмена.",
+                        )
+                        .get(lang)
+                        .into();
                         ui.close();
                     }
                 }
-                if plan.section.is_some() && ui.button("Remove section").clicked() {
+                if plan.section.is_some()
+                    && ui
+                        .button(crate::language::tr!(lang, "Remove section"))
+                        .clicked()
+                {
                     plan.section = None;
                     edit = Some(changed(plan));
                     ui.close();
                 }
-                ui.label("Use a transverse cut for ribs and fasteners.");
+                ui.label(crate::language::tr!(
+                    lang,
+                    "Use a transverse cut for ribs and fasteners."
+                ));
             });
-            if ui.button("Leader note…").clicked() {
+            if ui
+                .button(crate::language::tr!(lang, "Leader note…"))
+                .clicked()
+            {
                 self.message.clear();
                 self.placement = None;
                 self.dialog = Some(Dialog::Note(String::new()));
             }
             if !plan.notes.is_empty() {
-                ui.menu_button("Remove note", |ui| {
+                ui.menu_button(crate::language::tr!(lang, "Remove note"), |ui| {
                     let mut remove = None;
                     for (i, n) in plan.notes.iter().enumerate() {
                         if ui.button(&n.text).clicked() {
@@ -127,7 +158,10 @@ impl Editor {
                 });
             }
             if ui
-                .add_enabled(self.selected.is_some(), egui::Button::new("Tolerance…"))
+                .add_enabled(
+                    self.selected.is_some(),
+                    egui::Button::new(ferritecad_ui::Text::new("Tolerance…", "Допуск…").get(lang)),
+                )
                 .clicked()
                 && let Some(i) = self.selected
             {
@@ -144,7 +178,8 @@ impl Editor {
                 "A"
             };
             ui.label(format!(
-                "{angle}   {w} × {h} mm   {}",
+                "{angle}   {w} × {h} {}   {}",
+                ferritecad_types::Unit::Millimeter,
                 drawing::ratio(plan.views[0].scale)
             ));
         });
@@ -173,6 +208,7 @@ impl Editor {
     }
 
     pub(super) fn modal(&mut self, ui: &mut Ui, plan: &mut DrawingSheet) -> Option<DrawingSheet> {
+        let lang = ferritecad_ui::Language::from_ui(ui);
         let mut draft = self.dialog.take()?;
         let mut edit = None;
         let mut done = false;
@@ -185,24 +221,37 @@ impl Editor {
                     scale,
                     conditions,
                 } => {
-                    ui.heading("Sheet layout");
+                    ui.heading(crate::language::tr!(lang, "Sheet layout"));
                     ui.horizontal(|ui| {
-                        ui.selectable_value(projection, ProjectionAngle::First, "First angle (E)");
-                        ui.selectable_value(projection, ProjectionAngle::Third, "Third angle (A)");
+                        ui.selectable_value(
+                            projection,
+                            ProjectionAngle::First,
+                            crate::language::tr!(lang, "First angle (E)"),
+                        );
+                        ui.selectable_value(
+                            projection,
+                            ProjectionAngle::Third,
+                            crate::language::tr!(lang, "Third angle (A)"),
+                        );
                     });
                     ui.horizontal(|ui| {
-                        ui.label("Paper");
-                        ui.selectable_value(paper, None, "Auto");
+                        ui.label(crate::language::tr!(lang, "Paper"));
+                        ui.selectable_value(paper, None, crate::language::tr!(lang, "Auto"));
                         for p in [Paper::A4, Paper::A3, Paper::A2] {
                             ui.selectable_value(paper, Some(p), format!("{p:?}"));
                         }
                     });
-                    ui.label("Scale");
+                    ui.label(crate::language::tr!(lang, "Scale"));
                     ui.add(
-                        egui::TextEdit::singleline(scale)
-                            .hint_text("Auto – clear to fit, or enter 1:2"),
+                        egui::TextEdit::singleline(scale).hint_text(crate::language::tr!(
+                            lang,
+                            "Auto – clear to fit, or enter 1:2"
+                        )),
                     );
-                    ui.label("General tolerance and surface finish");
+                    ui.label(crate::language::tr!(
+                        lang,
+                        "General tolerance and surface finish"
+                    ));
                     ui.add(
                         egui::TextEdit::singleline(conditions)
                             .char_limit(80)
@@ -212,25 +261,34 @@ impl Editor {
                 Dialog::Dimension {
                     tolerance, text, ..
                 } => {
-                    ui.heading("Dimension");
-                    ui.label("Tolerance in drawing units or fit");
+                    ui.heading(crate::language::tr!(lang, "Dimension"));
+                    ui.label(crate::language::tr!(
+                        lang,
+                        "Tolerance in drawing units or fit"
+                    ));
                     ui.add(
-                        egui::TextEdit::singleline(tolerance).hint_text("±0.1, +0.2/-0.1 or H7"),
+                        egui::TextEdit::singleline(tolerance).hint_text(
+                            ferritecad_ui::Text::new(
+                                "±0.1, +0.2/-0.1 or H7",
+                                "±0.1, +0.2/-0.1 или H7",
+                            )
+                            .get(lang),
+                        ),
                     );
-                    ui.label("Text after the value");
+                    ui.label(crate::language::tr!(lang, "Text after the value"));
                     ui.add(
                         egui::TextEdit::singleline(text)
                             .char_limit(64)
-                            .hint_text("Optional text"),
+                            .hint_text(crate::language::tr!(lang, "Optional text")),
                     );
                 }
                 Dialog::Note(text) => {
-                    ui.heading("Leader note");
-                    ui.label("Text");
+                    ui.heading(crate::language::tr!(lang, "Leader note"));
+                    ui.label(crate::language::tr!(lang, "Text"));
                     ui.add(
                         egui::TextEdit::singleline(text)
                             .char_limit(120)
-                            .hint_text("Note text"),
+                            .hint_text(crate::language::tr!(lang, "Note text")),
                     );
                 }
             }
@@ -238,7 +296,7 @@ impl Editor {
                 ui.colored_label(ui.visuals().error_fg_color, &self.message);
             }
             ui.horizontal(|ui| {
-                if ui.button("Apply").clicked() {
+                if ui.button(crate::language::tr!(lang, "Apply")).clicked() {
                     match &draft {
                         Dialog::Layout {
                             projection,
@@ -285,19 +343,29 @@ impl Editor {
                         }
                         Dialog::Note(text) => {
                             if text.trim().is_empty() {
-                                self.message = "Enter a note.".into();
+                                self.message = ferritecad_ui::Text::new(
+                                    "Enter a note.",
+                                    "Введите примечание.",
+                                )
+                                .get(lang)
+                                .into();
                                 return;
                             }
                             self.placement = Some(Placement::Note {
                                 text: text.clone(),
                                 tip: None,
                             });
-                            self.message = "Click the leader tip, then place the text.".into();
+                            self.message = ferritecad_ui::Text::new(
+                                "Click the leader tip, then place the text.",
+                                "Укажите точку выноски, затем разместите текст.",
+                            )
+                            .get(lang)
+                            .into();
                         }
                     }
                     done = true;
                 }
-                if ui.button("Cancel").clicked() {
+                if ui.button(crate::language::tr!(lang, "Cancel")).clicked() {
                     done = true;
                     self.message.clear();
                 }
@@ -337,7 +405,13 @@ impl Editor {
                         return Some(changed(&mut plan));
                     }
                 } else if hit.clicked() {
-                    self.message = "Cut the front, top or right view.".into();
+                    let lang = ferritecad_ui::Language::from_ui(ui);
+                    self.message = ferritecad_ui::Text::new(
+                        "Cut the front, top or right view.",
+                        "Рассеките вид спереди, сверху или справа.",
+                    )
+                    .get(lang)
+                    .into();
                 }
             }
             Placement::Note { text, tip } => {

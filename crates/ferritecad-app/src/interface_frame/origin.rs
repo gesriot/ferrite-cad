@@ -87,7 +87,12 @@ pub(super) fn show(
             centre + (a + b) * 0.58
         };
         let label = Rect::from_center_size(at, vec2(38., 24.));
-        let button = control(ui, label, plane.action(), plane.action_in(lang));
+        let button = control(
+            ui,
+            label,
+            plane.action(ferritecad_ui::Language::English),
+            plane.action(lang),
+        );
         let points = [centre, centre + a, centre + a + b, centre + b];
         let inside = |p| {
             !flat
@@ -147,7 +152,7 @@ pub(super) fn show(
         }
     }
     if let Some(plane) = choice
-        && editor.viewport.begin_base_in(path, source, plane, lang)
+        && editor.viewport.begin_base(path, source, plane, lang)
     {
         editor.target = None;
         ui.ctx().request_repaint();
