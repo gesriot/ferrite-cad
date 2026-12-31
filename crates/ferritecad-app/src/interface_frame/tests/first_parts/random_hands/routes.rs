@@ -321,7 +321,7 @@ pub(super) const FEATURES: &[(&str, &str, &str)] = &[
     (
         "axis",
         "Plate",
-        "!Point…;Apply;!Point…;+Z (mm);=20;Apply;!Axis…;@Point 1;@Point 2;Apply",
+        "!Plane…;Point;Apply;!Plane…;Point;+Z (mm);=20;Apply;!Plane…;Axis;@Point 1;@Point 2;Apply",
     ),
     (
         "scale",

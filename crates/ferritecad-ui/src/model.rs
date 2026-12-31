@@ -147,7 +147,7 @@ impl ModelEdit {
             Self::EditDeleteFaces => "Edit delete faces…",
             Self::Thread => "Thread…",
             Self::EditThread => "Edit Thread…",
-            Self::Lip => "Lip and groove…",
+            Self::Lip => "Lip…",
             Self::EditLip => "Edit Lip…",
             Self::EditGroove => "Edit Groove…",
             Self::MoveFaces => "Move faces…",

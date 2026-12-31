@@ -11,7 +11,7 @@ separate for printing. See [the design decision](decisions/0063-print-details.md
    and the underside of the lid must meet, with opposite outward normals.
    Use a constant-width wall. Straight runs can meet at corners. Join
    circular arcs tangentially. A connector opening needs two square ends.
-2. Select the housing and choose **Lip and groove…**. Pick the wall end,
+2. Select the housing and choose **Lip…**. Pick the wall end,
    then the underside of the lid. For hidden faces, focus the pick prompt,
    use Left and Right to browse and press Enter to choose. Picking on the
    same body again replaces its face.

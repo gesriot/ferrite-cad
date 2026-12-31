@@ -15,7 +15,7 @@ impl Method {
             Center => &[("Circle", Edge)],
             Intersection => &[("Axis", Edge), ("Plane", Face)],
             Tangent => &[("Surface", Face), ("Base", Face)],
-            Angle => &[("Base", Face), ("Axis", Edge)],
+            Angle => &[("Base", Face), ("Line", Edge)],
             Points => &[("Origin", Vertex), ("X point", Vertex), ("Y side", Vertex)],
             Midplane => &[("First", Face), ("Second", Face)],
             Normal => &[("Curve", Edge)],

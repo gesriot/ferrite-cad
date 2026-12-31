@@ -160,7 +160,7 @@ const LABELS: [&str; 38] = [
     "Axis…",
     "Point…",
     "Scale…",
-    "Lip and groove…",
+    "Lip…",
 ];
 
 use crate::commands::Menu;

@@ -44,7 +44,7 @@ tools! {
     "Sketches" => [
         NewSketch(ModelEdit::NewSketch.label(), Sketch, "Start a sketch on a plane or a selected planar face.", "K"),
         Sketch(ModelEdit::Sketch.label(), Edit, "Edit the geometry and dimensions of a sketch.", ""),
-        Plane("Plane…", Plane, "Create a reference plane for a sketch or feature.", ""),
+        Plane("Plane…", Plane, "Create a reference plane, axis or point.", ""),
     ],
     "Create" => [
         Extrude(ModelEdit::Extrude.label(), Extrude, "Extend a profile in a straight line.", "E"),
@@ -63,7 +63,6 @@ tools! {
         Chamfer("Chamfer…", Chamfer, "Bevel edges on a body.", "C"),
         Shell(ModelEdit::Shell.label(), Shell, "Hollow a body and set its wall thickness.", "W"),
         Draft(ModelEdit::Draft.label(), Draft, "Tilt faces by a draft angle.", ""),
-        Lip(ModelEdit::Lip.label(), Lip, "Add a lip to a wall and cut a matching groove in the lid.", ""),
         Cut("Cut…", Cut, "Remove material with a circular cut.", ""),
     ],
     "Repeat" => [
@@ -80,6 +79,7 @@ tools! {
     ],
     "Faces" => [
         Thread(ModelEdit::Thread.label(), Thread, "Thread a shaft or a hole on a cylindrical face.", ""),
+        Lip(ModelEdit::Lip.label(), Lip, "Add a lip to a wall and cut a matching groove in the lid.", ""),
         MoveFaces(ModelEdit::MoveFaces.label(), MoveFaces, "Push or pull faces of a body along their normals.", "Q"),
         DeleteFaces(ModelEdit::DeleteFaces.label(), DeleteFaces, "Remove a hole, a pocket or a round and close the gap.", ""),
     ],

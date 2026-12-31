@@ -322,11 +322,13 @@ print("DATUM_PLANES_OK boss, offset body, moving support and atomic refusal")
 
 ## Axes and points
 
-Choose **Axis…** for two points, the intersection of two planes, the axis of
-a cylinder, or the normal to a flat face or plane through a point. Choose
-**Point…** for coordinates, a vertex, the centre of a circle, or the
-intersection of an axis and a plane. Use the tree to show or hide a reference.
-Edit a support to update the objects that depend on it.
+The form of **Plane…** starts all three kinds. A wide window also shows
+**Axis…** and **Point…** in the ribbon. Choose **Axis** for two points,
+the intersection of two planes, the axis of a cylinder, or the normal to
+a flat face or plane through a point. Choose **Point** for coordinates, a
+vertex, the centre of a circle, or the intersection of an axis and a
+plane. Use the tree to show or hide a reference. Edit a support to update
+the objects that depend on it.
 
 An axis can drive a pattern, a rotation or an in-plane revolve. A point
 can locate a construction plane or a Pipe station. For measurements, use

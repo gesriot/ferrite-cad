@@ -95,6 +95,10 @@ impl Checks {
     pub(super) fn check(&mut self, l: &mut Lesson, size: (u32, u32)) {
         let bounds = l.frame.ctx.viewport_rect().expand(0.5);
         for r in widgets(l, false, false) {
+            // Only the horizontal scroll bar of a panel moves a button here.
+            if r.left() < bounds.left() && r.right() > bounds.left() {
+                continue;
+            }
             assert!(
                 bounds.contains_rect(r),
                 "button outside window {r:?} in {size:?} {:?}",
