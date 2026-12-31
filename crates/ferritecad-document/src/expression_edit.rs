@@ -1848,19 +1848,21 @@ macro_rules! visit_slots {
                 }
                 crate::PatternTransform::Mirror { .. } => {}
             },
-            ObjectPayload::Pipe(crate::Pipe {section,path,..}) => {
-                if let crate::PipeSection::Round {diameter,thickness}=section {
-                    $visit(S::PipeDiameter,diameter);
-                    $visit(S::PipeThickness,thickness);
+            ObjectPayload::Pipe(crate::Pipe { section, path, .. }) => {
+                if let crate::PipeSection::Round { diameter, thickness } = section {
+                    $visit(S::PipeDiameter, diameter);
+                    $visit(S::PipeThickness, thickness);
                 }
-                if let crate::SpacePath::Points {points,radius,..}=path {
-                    $visit(S::BendRadius,radius);
-                    for crate::PathPoint{id,xyz:[x,y,z],radius,..} in points {
-                        let point=*id;
-                        $visit(S::PointX{point},x);
-                        $visit(S::PointY{point},y);
-                        $visit(S::PointZ{point},z);
-                        if let Some(r)=radius { $visit(S::PointRadius{point},r); }
+                if let crate::SpacePath::Points { points, radius, .. } = path {
+                    $visit(S::BendRadius, radius);
+                    for crate::PathPoint { id, xyz: [x, y, z], radius, .. } in points {
+                        let point = *id;
+                        $visit(S::PointX { point }, x);
+                        $visit(S::PointY { point }, y);
+                        $visit(S::PointZ { point }, z);
+                        if let Some(r) = radius {
+                            $visit(S::PointRadius { point }, r);
+                        }
                     }
                 }
             }

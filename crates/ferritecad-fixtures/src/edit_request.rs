@@ -863,7 +863,12 @@ fn path_json(path: &ferritecad_document::SpacePath) -> Value {
             points,
             radius,
             closed,
-        } => json!({"kind":"points","closed":closed,"radius":pipe_mm(radius),
-            "points":points.iter().map(|p|json!({"id":p.id,"xyz":p.xyz.each_ref().map(pipe_mm),"anchor":p.anchor.map(datum_input),"radius":p.radius.as_ref().map(pipe_mm)})).collect::<Vec<_>>()}),
+        } => json!({
+            "kind": "points", "closed": closed, "radius": pipe_mm(radius),
+            "points": points.iter().map(|p| json!({
+                "id": p.id, "xyz": p.xyz.each_ref().map(pipe_mm),
+                "anchor": p.anchor.map(datum_input), "radius": p.radius.as_ref().map(pipe_mm),
+            })).collect::<Vec<_>>()
+        }),
     }
 }
