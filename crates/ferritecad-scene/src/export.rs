@@ -160,7 +160,7 @@ impl LoadSink for Export {
 
     fn opened(
         &mut self,
-        _document: &ferritecad_document::Document,
+        document: &ferritecad_document::Document,
         objects: &[ferritecad_document::ObjectRecord],
         built: &ferritecad_eval::RebuildResult,
         _kernel: &mut (impl ferritecad_kernel::GeometryKernel + ?Sized),
@@ -184,6 +184,19 @@ impl LoadSink for Export {
                         }
                     }
                     _ => {}
+                }
+            }
+            if let (Some(asm), Some(eval_asm)) = (document.assembly()?, built.assembly()) {
+                use ferritecad_document::{ComponentSource, ImportedDefinitionRef};
+                for comp in &asm.components {
+                    if let Some(material) = eval_asm
+                        .component(comp.id)
+                        .and_then(|c| c.material.as_ref())
+                        && let ComponentSource::ExternalPart { source, body, .. } = comp.source
+                    {
+                        let key = ImportedDefinitionRef::new(source, format!("fcad.body.{body}"))?;
+                        names.insert(SceneItem::Imported(key), material.name().to_owned());
+                    }
                 }
             }
         }

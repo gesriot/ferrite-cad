@@ -122,6 +122,40 @@ pub(crate) fn report(
             }
         }
     }
+    if let Some(eval_asm) = built.assembly() {
+        for comp in eval_asm.components.values() {
+            let (Some(naming), Some(shown)) = (&comp.external_naming, comp.shown_feature) else {
+                continue;
+            };
+            let Some(names) = naming.feature(shown) else {
+                continue;
+            };
+            write!(text, "  component {} ({})", comp.name, comp.id).expect("String write");
+            if let Some(shape) = comp.shape {
+                let count = kernel.solid_count(shape)?;
+                let noun = if count == 1 { "solid" } else { "solids" };
+                write!(text, "; {count} {noun}").expect("String write");
+            }
+            text.push('\n');
+            for (name, entities) in &names.bindings {
+                let producer = naming.producer(&name.digest).ok_or_else(|| {
+                    CadError::topology(format!("name {} has no published producer", name.digest))
+                })?;
+                writeln!(
+                    text,
+                    "    producer={producer} kind={} digest={} entities={}",
+                    name.kind,
+                    name.digest,
+                    entities.len()
+                )
+                .expect("writing to a String cannot fail");
+                if described {
+                    writeln!(text, "      {}", naming.describe(shown, *name)?)
+                        .expect("writing to a String cannot fail");
+                }
+            }
+        }
+    }
     let report = built.report();
     for failed in &report.failed {
         writeln!(text, "  feature {} failed: {}", failed.id, failed.message)

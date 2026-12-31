@@ -29,7 +29,12 @@
 //! it — that clean result is exactly what a cache is for. Independent branches
 //! of the graph are untouched.
 
+mod assembly;
 mod cache;
+pub use assembly::{
+    AnchorFrame, EvaluatedAssembly, EvaluatedComponent, EvaluatedInstance, EvaluatedMate,
+    mate_relative_transform, solve_child_placement, spatial_dof_rank,
+};
 mod cold;
 mod convert;
 mod profile_issue;

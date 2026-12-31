@@ -684,6 +684,15 @@ pub(crate) fn offers_in(
     idle: Availability,
     lang: ferritecad_ui::Language,
 ) -> Vec<ModelCommand<Command>> {
+    if source
+        .model_tree
+        .rows
+        .iter()
+        .find(|entry| entry.id == row)
+        .is_some_and(|entry| matches!(entry.kind.as_str(), "Assembly" | "Instance" | "Mate"))
+    {
+        return Vec::new();
+    }
     actions(source, row)
         .into_iter()
         .filter(|edit| {

@@ -9,6 +9,7 @@ use crate::{
     Dependency, DependencyRole, Document, DocumentWriter, ObjectPayload, Parameter, ParameterValues,
 };
 
+mod assembly;
 mod sizes;
 mod tree;
 
@@ -23,6 +24,8 @@ pub(crate) struct Row {
 }
 
 pub(crate) struct Candidate {
+    assembly: Option<crate::Assembly>,
+    assembly_dirty: bool,
     sizes: Option<crate::SizeTable>,
     sizes_dirty: bool,
     targets: BTreeMap<ObjectId, crate::curve_edit::OffsetTargets>,
@@ -39,6 +42,8 @@ impl Candidate {
         let objects = document.objects()?;
         let ordinal = objects.iter().map(|o| o.ordinal).max().unwrap_or(0);
         Ok(Self {
+            assembly: document.assembly()?,
+            assembly_dirty: false,
             sizes: document.sizes()?,
             sizes_dirty: false,
             targets: objects
@@ -619,6 +624,7 @@ impl Candidate {
     ) -> Result<()> {
         self.finish_removals(document)?;
         self.write_sizes(writer)?;
+        self.write_assembly(writer)?;
         crate::step_body::check(self.objects.iter().map(|(id, row)| (*id, &row.payload)))?;
         for o in self.objects.values() {
             if let ObjectPayload::Pattern(p) = &o.payload {

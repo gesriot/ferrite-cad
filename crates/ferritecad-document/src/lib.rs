@@ -32,7 +32,15 @@
 //! stored occurrence identities. Every object has one CBOR payload layout.
 //! Unknown types and corrupt payloads fail opening the document.
 
+mod assembly;
 mod cache;
+pub use assembly::{
+    Assembly, AssemblyComponent, AssemblyEdit, AssemblyInstance, AssemblyMate, ComponentSource,
+    ExternalPartInput, ExternalSourceStatus, LIMIT_TOLERANCE, MAX_ASSEMBLY_PAYLOAD_BYTES,
+    MAX_EXTERNAL_SOURCE_BYTES, MateAnchor, MateEnd, MateKind, MateLimits, MateTreeAnalysis,
+    MateTreeNode, RIGID_TOLERANCE, invert_rigid, orthonormalize_rigid, sanitize_source_name,
+    validate_rigid,
+};
 mod text;
 pub use text::{FontData, SketchText, TextAlign, TextFont, TextSpan};
 mod spline;
@@ -100,9 +108,10 @@ mod validate;
 
 pub use cache::{CacheEntry, CacheStore};
 pub use document::{
-    Access, CheckpointEntry, Document, DocumentMeta, DocumentWriter, MAX_CHECKPOINT_BYTES,
-    MAX_CHECKPOINT_NAME_CHARS, MAX_CHECKPOINTS, ObjectRecord, ReopenedStepImport,
-    StepImportRequest, StepImporter, StoredStepImport, checkpoint_name,
+    Access, CheckpointEntry, Document, DocumentMeta, DocumentWriter, EmbeddedPartDocument,
+    MAX_CHECKPOINT_BYTES, MAX_CHECKPOINT_NAME_CHARS, MAX_CHECKPOINTS, ObjectRecord,
+    ReopenedStepImport, StepImportRequest, StepImporter, StoredStepImport, checkpoint_name,
+    open_bytes_read_only,
 };
 pub use edit::{DocumentVersion, ExtrudeEditSource, ParameterConsumer};
 pub use envelope::Envelope;

@@ -688,6 +688,88 @@ impl ModelNaming {
         bind(topology, entities, derivations, BTreeMap::new())
     }
 
+    /// Name one STEP definition directly for an assembly component.
+    #[allow(clippy::too_many_arguments)]
+    pub fn name_step_definition(
+        &mut self,
+        owner: ObjectId,
+        source_hash: ContentHash,
+        retained: &BTreeMap<u32, (ContentHash, u32)>,
+        local: ShapeHandle,
+        placed: ShapeHandle,
+        labels: &[u32],
+        kernel: &mut (impl GeometryKernel + ?Sized),
+    ) -> Result<()> {
+        self.operations.insert(owner, NamingOperation::Move);
+        self.parts.insert(
+            owner,
+            (
+                source_hash,
+                ferritecad_document::StepBody {
+                    import: owner,
+                    occurrence: ferritecad_types::OccurrenceId::from_bytes(owner.to_bytes())?,
+                    retained: retained.clone(),
+                },
+            ),
+        );
+        self.index_lineage()?;
+        let topology = kernel.shape_topology(placed)?;
+        let mut entities = BTreeMap::new();
+        let mut derivations = Derivations::new();
+        let mut seen = BTreeSet::new();
+        let invalid = || CadError::topology("incomplete STEP face history after placement");
+        for (input, relation, output) in kernel.naming_history(placed)?.relations {
+            let Some(face) = output.filter(|s| s.kind() == SubShapeKind::Face) else {
+                continue;
+            };
+            let NamingInput::SubShape(src) = input else {
+                return Err(invalid());
+            };
+            if src.shape() != local
+                || src.kind() != SubShapeKind::Face
+                || relation != NamingRelation::Kept
+                || !topology.adjacent_faces.contains_key(&face)
+            {
+                return Err(invalid());
+            }
+            let number = *labels.get(src.index() as usize).ok_or_else(invalid)?;
+            let (source, id) = retained
+                .get(&number)
+                .copied()
+                .unwrap_or((source_hash, number));
+            let name = derivation::intern(
+                &mut derivations,
+                &self.derivations,
+                Derivation::Step(owner, source, id),
+            )?;
+            if !seen.insert(name) || entities.insert(face, name).is_some() {
+                return Err(invalid());
+            }
+        }
+        if seen.len() != labels.len()
+            || seen.len() != topology.entities(SubShapeKind::Face).count()
+            || !retained.keys().all(|key| labels.contains(key))
+        {
+            return Err(invalid());
+        }
+        for kind in [SubShapeKind::Edge, SubShapeKind::Vertex] {
+            for entity in topology.entities(kind) {
+                let name = boundary(
+                    owner,
+                    entity,
+                    &topology,
+                    &entities,
+                    &mut derivations,
+                    &self.derivations,
+                    std::iter::empty(),
+                )?;
+                entities.insert(entity, name);
+            }
+        }
+        let names = bind(topology, entities, derivations, BTreeMap::new())?;
+        self.insert_feature(owner, names)
+    }
+
     /// Map the dense kernel group back to the stable curve station numbers.
     /// Recompute before consulting either a live result or the archive.
     pub fn curve_indices(&mut self, id: ObjectId, indices: Vec<u16>) -> Result<()> {

@@ -71,11 +71,21 @@ pub fn export_document_as_step<K: GeometryKernel>(
     let mut additional = Vec::new();
     let encoded = (|| -> Result<_> {
         let objects = doc.objects()?;
+        let assembly = doc.assembly()?;
+        let claimed_bodies = assembly
+            .as_ref()
+            .map(ferritecad_document::Assembly::claimed_bodies)
+            .unwrap_or_default();
+        let claimed_steps = assembly
+            .as_ref()
+            .map(ferritecad_document::Assembly::claimed_step_imports)
+            .unwrap_or_default();
         let consumed = ferritecad_document::consumed_bodies(&objects);
         let usage = ferritecad_document::StepUse::of(&objects, |id| built.shape(id).is_some())?;
         // A standalone import has no native dimensions. Preserve the
         // source unit instead of inheriting the new document's default.
-        if let [object] = objects.as_slice()
+        if assembly.is_none()
+            && let [object] = objects.as_slice()
             && let ObjectPayload::ImportedStep(part) = &object.payload
             && let Ok(parsed) = part.scene.source_unit.parse::<Unit>()
             && parsed.dimension() == Dimension::Length
@@ -92,8 +102,9 @@ pub fn export_document_as_step<K: GeometryKernel>(
         for object in &objects {
             context.check_cancelled()?;
             match &object.payload {
-                // Its geometry belongs to the Body that used it.
-                ObjectPayload::Body(_) if consumed.contains(&object.id) => {}
+                // Its geometry belongs to the Body that used it or the assembly.
+                ObjectPayload::Body(_)
+                    if consumed.contains(&object.id) || claimed_bodies.contains(&object.id) => {}
                 ObjectPayload::Body(body) => {
                     let name = object.name.clone().unwrap_or_else(|| "Body".to_owned());
                     // The shape of a degraded Body is a repair preview. Only
@@ -133,6 +144,7 @@ pub fn export_document_as_step<K: GeometryKernel>(
                         reason,
                     });
                 }
+                ObjectPayload::ImportedStep(_) if claimed_steps.contains(&object.id) => {}
                 ObjectPayload::ImportedStep(source) => {
                     let stored = doc
                         .step_import(object.id)?
@@ -183,6 +195,70 @@ pub fn export_document_as_step<K: GeometryKernel>(
                     imports += 1;
                 }
                 _ => {}
+            }
+        }
+        if let (Some(asm), Some(eval_asm)) = (&assembly, built.assembly()) {
+            let visible_instances: Vec<_> = eval_asm
+                .instance_order
+                .iter()
+                .filter_map(|id| eval_asm.instances.get(id))
+                .filter(|inst| inst.visible)
+                .collect();
+            if !visible_instances.is_empty() {
+                let root_idx = model.products.len();
+                model.products.push(StepProduct {
+                    shape: None,
+                    name: asm.name.clone(),
+                    instance: String::new(),
+                    parent: None,
+                    placement: [1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1., 0.],
+                    material: None,
+                    colour: None,
+                });
+                let mut omitted_components = std::collections::BTreeSet::new();
+                for inst in visible_instances {
+                    context.check_cancelled()?;
+                    let Some(comp) = asm.component(inst.component) else {
+                        continue;
+                    };
+                    let Some(eval_comp) = eval_asm.component(inst.component) else {
+                        continue;
+                    };
+                    if let Some(shape) = eval_comp.shape
+                        && eval_comp.error.is_none()
+                    {
+                        let r = inst.world.rows();
+                        let placement = [
+                            r[0][0], r[0][1], r[0][2], r[0][3], r[1][0], r[1][1], r[1][2], r[1][3],
+                            r[2][0], r[2][1], r[2][2], r[2][3],
+                        ];
+                        let colour = match comp.source {
+                            ferritecad_document::ComponentSource::LocalBody { body } => {
+                                usage.colour(body)
+                            }
+                            _ => eval_comp.colour,
+                        };
+                        model.products.push(StepProduct {
+                            shape: Some(shape),
+                            name: comp.name.clone(),
+                            instance: inst.name.clone(),
+                            parent: Some(root_idx),
+                            placement,
+                            material: eval_comp.material.clone(),
+                            colour,
+                        });
+                        bodies += 1;
+                    } else if omitted_components.insert(comp.id) {
+                        omissions.push(StepOmission {
+                            id: comp.id,
+                            name: comp.name.clone(),
+                            reason: eval_comp
+                                .error
+                                .clone()
+                                .unwrap_or_else(|| "the component has no built solid".to_owned()),
+                        });
+                    }
+                }
             }
         }
         context.check_cancelled()?;

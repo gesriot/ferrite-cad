@@ -281,6 +281,7 @@ impl std::fmt::Display for ExpressionSlot {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum EditChange {
+    Assembly(Box<crate::AssemblyEdit>),
     SetSizes(Box<crate::SizeTable>),
     /// Forget the table, retaining the inputs already materialised by its active row.
     RemoveSizes {
@@ -1160,7 +1161,8 @@ impl EditChange {
     pub fn expression(&self) -> Option<&Expression> {
         match self {
             Self::SetExpression { expression, .. } => Some(expression),
-            Self::SetSizes(_)
+            Self::Assembly(_)
+            | Self::SetSizes(_)
             | Self::RemoveSizes { .. }
             | Self::SetDrawing(_)
             | Self::AddParameter { .. }
@@ -1248,6 +1250,7 @@ impl EditChange {
 
     pub fn object(&self) -> ObjectId {
         match self {
+            Self::Assembly(edit) => edit.target_id(),
             Self::SetSizes(table) => table.id,
             Self::RemoveSizes { object } => *object,
             Self::SetDrawing(sheet) => sheet.id,
@@ -1762,7 +1765,8 @@ impl EditChange {
                 r.extent = extent.clone();
                 return Ok(());
             }
-            Self::SetSizes(_)
+            Self::Assembly(_)
+            | Self::SetSizes(_)
             | Self::RemoveSizes { .. }
             | Self::SetDrawing(_)
             | Self::AddParameter { .. }
@@ -1920,7 +1924,8 @@ impl EditChange {
                     })?;
                 sketch.constraints.remove(index);
             }
-            Self::SetSizes(_)
+            Self::Assembly(_)
+            | Self::SetSizes(_)
             | Self::RemoveSizes { .. }
             | Self::SetDrawing(_)
             | Self::AddParameter { .. }
@@ -2405,6 +2410,7 @@ impl Document {
                     source: Box::new(source),
                 };
                 match change {
+                    EditChange::Assembly(edit) => candidate.apply_assembly_edit(edit, writer)?,
                     EditChange::SetSizes(table) => candidate.set_sizes((**table).clone())?,
                     EditChange::RemoveSizes { object } => candidate.remove_sizes(*object)?,
                     EditChange::SetDrawing(sheet) => writer.set_drawing(sheet)?,

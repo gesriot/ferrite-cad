@@ -118,7 +118,8 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetCurveGeometry { .. }
                 | EditChange::AddConstraint { .. }
                 | EditChange::SetReference { .. }
-                | EditChange::RemoveConstraint { .. } => None,
+                | EditChange::RemoveConstraint { .. }
+                | EditChange::Assembly(_) => None,
             })
             .expect("feature addition")
     }
@@ -226,7 +227,8 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetConstruction { .. }
                 | EditChange::AddConstraint { .. }
                 | EditChange::SetReference { .. }
-                | EditChange::RemoveConstraint { .. } => None,
+                | EditChange::RemoveConstraint { .. }
+                | EditChange::Assembly(_) => None,
             })
             .expect("circle geometry");
         let SketchGeometry::Circle { center, radius } = geometry else {
@@ -321,7 +323,8 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetCurveGeometry { .. }
                 | EditChange::AddConstraint { .. }
                 | EditChange::SetReference { .. }
-                | EditChange::RemoveConstraint { .. } => None,
+                | EditChange::RemoveConstraint { .. }
+                | EditChange::Assembly(_) => None,
             })
             .expect("Cut end");
         CircularCut {
@@ -416,7 +419,8 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetCurveGeometry { .. }
                 | EditChange::AddConstraint { .. }
                 | EditChange::SetReference { .. }
-                | EditChange::RemoveConstraint { .. } => None,
+                | EditChange::RemoveConstraint { .. }
+                | EditChange::Assembly(_) => None,
             })
             .expect("Cut id")
     }
@@ -500,7 +504,8 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetConstruction { .. }
                 | EditChange::AddConstraint { .. }
                 | EditChange::SetReference { .. }
-                | EditChange::RemoveConstraint { .. } => None,
+                | EditChange::RemoveConstraint { .. }
+                | EditChange::Assembly(_) => None,
             })
             .expect("curve id")
     }
