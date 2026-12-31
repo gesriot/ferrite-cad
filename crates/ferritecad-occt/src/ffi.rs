@@ -452,6 +452,13 @@ unsafe extern "C" {
         out: *mut u64,
         error: *mut RawError,
     ) -> i32;
+    fn fc_occt_scale(
+        session: *mut RawSession,
+        target: u64,
+        rows: *const f64,
+        out: *mut u64,
+        error: *mut RawError,
+    ) -> i32;
     fn fc_occt_transform(
         session: *mut RawSession,
         target: u64,
@@ -1459,6 +1466,23 @@ impl Session {
             )
         };
         interpret(status, &error, "splitting a body")?;
+        Ok(shape)
+    }
+
+    pub(crate) fn scale(&mut self, target: u64, rows: &[[f64; 4]; 3]) -> Result<u64> {
+        let mut shape = 0;
+        let mut error = RawError::empty();
+        // SAFETY: the matrix is contiguous and all pointers outlive the call.
+        let status = unsafe {
+            fc_occt_scale(
+                self.raw,
+                target,
+                rows.as_flattened().as_ptr(),
+                &mut shape,
+                &mut error,
+            )
+        };
+        interpret(status, &error, "scaling a body")?;
         Ok(shape)
     }
 

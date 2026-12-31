@@ -1191,7 +1191,13 @@ fn run<K: GeometryKernel + ?Sized>(
                     transform.feed(&mut h);
                     let key = state.topology.cache_key(*id, h.finish());
                     if !source.feature(kernel, &scoped, key, *id, state, events)? {
-                        let result = kernel.transform(state.shapes[&input], &transform, &scoped)?;
+                        let shape = state.shapes[&input];
+                        let result = if matches!(motion, ferritecad_document::Motion::Scale { .. })
+                        {
+                            kernel.scale(shape, &transform, &scoped)?
+                        } else {
+                            kernel.transform(shape, &transform, &scoped)?
+                        };
                         state.owned.push(result.shape);
                         let names = state.topology.name_operation(
                             *id,

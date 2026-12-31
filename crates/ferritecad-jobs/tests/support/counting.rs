@@ -270,6 +270,15 @@ impl GeometryKernel for TopologyMock {
             NamingOperation::Chamfer,
         ))
     }
+    fn scale(
+        &mut self,
+        source: ShapeHandle,
+        _: &Transform,
+        context: &OperationContext,
+    ) -> Result<OperationResult> {
+        context.check_cancelled()?;
+        Ok(self.carry(&[source], &[], NamingOperation::Move))
+    }
     fn transform(
         &mut self,
         source: ShapeHandle,
@@ -333,6 +342,7 @@ pub struct Calls {
     pub extrude_count: usize,
     pub boolean: usize,
     pub fillet: usize,
+    pub scale: usize,
     pub pattern: usize,
     pub shell: usize,
     pub chamfer: usize,
@@ -498,6 +508,24 @@ macro_rules! forward {
     };
 }
 
+impl<K: GeometryKernel + Occupancy> Counting<K> {
+    fn mesh(
+        &mut self,
+        ctx: &OperationContext,
+        run: impl FnOnce(&mut K) -> Result<Mesh>,
+    ) -> Result<Mesh> {
+        self.count(|c| c.tessellate += 1);
+        self.fault("tessellate", self.calls.get().tessellate)?;
+        let mesh = run(&mut self.inner)?;
+        if self.stop == Some(Stop::Mesh) {
+            // The mesher polls the token but does not emit intermediate progress.
+            // Cancel at the return boundary of a successful native mesh.
+            ctx.cancel().cancel();
+        }
+        Ok(mesh)
+    }
+}
+
 impl<K: GeometryKernel + Occupancy> GeometryKernel for Counting<K> {
     fn thread_cylinder(
         &mut self,
@@ -537,15 +565,15 @@ impl<K: GeometryKernel + Occupancy> GeometryKernel for Counting<K> {
         p: &TessellationParams,
         ctx: &OperationContext,
     ) -> Result<Mesh> {
-        self.count(|c| c.tessellate += 1);
-        self.fault("tessellate", self.calls.get().tessellate)?;
-        let mesh = self.inner.tessellate(s, p, ctx)?;
-        if self.stop == Some(Stop::Mesh) {
-            // The mesher polls the token but does not emit intermediate progress.
-            // Cancel at the return boundary of a successful native mesh.
-            ctx.cancel().cancel();
-        }
-        Ok(mesh)
+        self.mesh(ctx, |inner| inner.tessellate(s, p, ctx))
+    }
+    fn tessellate_for_view(
+        &mut self,
+        s: ShapeHandle,
+        p: &TessellationParams,
+        ctx: &OperationContext,
+    ) -> Result<Mesh> {
+        self.mesh(ctx, |inner| inner.tessellate_for_view(s, p, ctx))
     }
     fn on_exterior(
         &mut self,
@@ -625,6 +653,21 @@ impl<K: GeometryKernel + Occupancy> GeometryKernel for Counting<K> {
         shape_topology(shape: ShapeHandle) -> Result<ShapeTopology>
     );
     forward!(queries, solid_count(shape: ShapeHandle) -> Result<usize>);
+    forward!(
+        queries,
+        measure(
+            shape: ShapeHandle,
+            entity: Option<SubShapeHandle>,
+        ) -> Result<ferritecad_kernel::Measurement>
+    );
+    forward!(
+        scale,
+        scale(
+            shape: ShapeHandle,
+            placement: &Transform,
+            ctx: &OperationContext,
+        ) -> Result<OperationResult>
+    );
     forward!(
         queries,
         transform(

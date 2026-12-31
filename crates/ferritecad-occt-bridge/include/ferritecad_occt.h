@@ -259,6 +259,10 @@ FcOcctStatus fc_occt_split(FcOcctSession *session, uint64_t target,
 FcOcctStatus fc_occt_transform(FcOcctSession *session, uint64_t target,
     const double *rows, uint64_t *out_shape, FcOcctError *error) FC_OCCT_NOEXCEPT;
 
+/* Positive diagonal scale and translation about a fixed centre, in model axes. */
+FcOcctStatus fc_occt_scale(FcOcctSession *session, uint64_t target,
+    const double *rows, uint64_t *out_shape, FcOcctError *error) FC_OCCT_NOEXCEPT;
+
 /* Each family must have one native owning solid. No owner ordinals are returned.
  * A refusal sets the family counts and leaves out_shape zero; All has no families. */
 FcOcctStatus fc_occt_keep_solids(FcOcctSession *session, uint64_t target,
