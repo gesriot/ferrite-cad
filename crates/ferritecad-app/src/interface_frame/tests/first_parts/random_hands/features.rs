@@ -7,7 +7,10 @@ use ferritecad_types::{Dimension, StableEntityId};
 
 impl Driver {
     pub(super) fn prepare(&mut self, name: &str) {
-        if matches!(name, "sizes" | "curve") {
+        if matches!(
+            name,
+            "snap" | "lip" | "sizes" | "curve" | "grid" | "honeycomb" | "joint"
+        ) {
             self.fixture(name);
         }
         self.settle();
@@ -15,7 +18,24 @@ impl Driver {
 
     fn fixture(&mut self, kind: &str) {
         let path = self.lesson.files.path().join("fixture.fcad");
-        if kind == "sizes" {
+        if kind == "snap" {
+            let mut doc = Document::create(&path).expect("stock");
+            ferritecad_fixtures::snap::stock(&mut doc, 3., 20.).expect("mating bodies");
+            doc.close().expect("close");
+        } else if kind == "joint" {
+            use ferritecad_fixtures::joint;
+            let mut doc = Document::create(&path).expect("plates");
+            joint::stock(&mut doc, 3., 40.).expect("plates");
+            doc.close().expect("close");
+        } else if kind == "lip" {
+            use crate::shells::lip_model;
+            let doc =
+                lip_model::stock(&path, lip_model::profile(2, 3., 6.).expect("rim")).expect("box");
+            doc.close().expect("close");
+        } else if matches!(kind, "grid" | "honeycomb") {
+            let doc = plate(&path, 60.).expect("plate");
+            doc.close().expect("close");
+        } else if kind == "sizes" {
             let mut doc = Document::create(&path).expect("document");
             let part = ferritecad_fixtures::result_sets::plate(&mut doc).expect("plate");
             doc.write_changes(&[
@@ -47,7 +67,16 @@ impl Driver {
         self.lesson.frame.ctx.set_theme(egui::Theme::Light);
         let w = &mut self.lesson.frame.window;
         w.input.resize(self.size.0, self.size.1);
-        if kind == "sizes" {
+        if matches!(kind, "joint" | "lip") {
+            let other = if kind == "joint" {
+                id(6)
+            } else {
+                crate::shells::lip_model::id(6)
+            };
+            self.lesson.hide_part(other);
+        } else if matches!(kind, "snap" | "grid" | "honeycomb") {
+            // The ribbon opens the face chooser from an empty selection.
+        } else if kind == "sizes" {
             assert!(
                 w.creates
                     .sketch
@@ -348,6 +377,35 @@ fn check_result(d: &Driver, name: &str, edits: usize) {
                 objects.any(|o| matches!(o, P::Thread(t) if t.spec.left_handed && t.spec.cosmetic))
             );
             2
+        }
+        "snap" => {
+            assert!(objects.clone().any(
+                |o| matches!(o,P::Hook(h) if h.style==ferritecad_document::SnapStyle::Window && (h.dimensions.y.value()+6.).abs()<0.2)
+            ));
+            assert!(objects.any(|o| matches!(o, P::Catch(_))));
+            1
+        }
+        "honeycomb" => {
+            assert!(objects.any(|o|matches!(o,P::Grid(g) if g.through && g.cell==ferritecad_document::CellShape::Hexagon)));
+            1
+        }
+        "grid" => {
+            assert!(objects.any(|o|matches!(o,P::Grid(g) if !g.through && g.cell==ferritecad_document::CellShape::Triangle)));
+            1
+        }
+        "lip" => {
+            assert!(objects.clone().any(|o| matches!(o, P::Lip(_))));
+            assert!(objects.any(|o| matches!(o, P::Groove(_))));
+            1
+        }
+        "joint" => {
+            assert!(
+                objects
+                    .clone()
+                    .any(|o| matches!(o,P::Fingers(f) if f.dimensions.count.value()==3.))
+            );
+            assert!(objects.any(|o| matches!(o, P::Sockets(_))));
+            1
         }
         "arrow" => {
             assert_eq!(height(), 15.);

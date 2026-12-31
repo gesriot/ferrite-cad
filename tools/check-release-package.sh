@@ -692,12 +692,19 @@ if [ "$platform" = macos ]; then
     macos_bundle_arm64_ok "$bundle" \
         || package_die 'the extracted macOS images are not arm64-only'
     fact "package macos-bundle architecture=arm64-only"
+    macos_bundle_imports_ok "$bundle" \
+        || package_die 'unexpected imports in the extracted macOS bundle'
     macos_bundle_signed_ok "$bundle" "$work/codesign.txt"
     case $? in
         0) fact "package macos-bundle ad-hoc-signature=verified-after-extraction" ;;
         2) package_die 'there is no codesign on this host, so the extracted bundle cannot be verified' ;;
         *) package_die 'the extracted bundle does not verify against its own ad-hoc signature' ;;
     esac
+fi
+
+if [ "$platform" = windows ]; then
+    python3 tools/native/windows_pe.py "$said_version" "$viewer" "$cli"
+    fact "package windows icons-versions-and-imports=verified-after-extraction"
 fi
 
 set +e

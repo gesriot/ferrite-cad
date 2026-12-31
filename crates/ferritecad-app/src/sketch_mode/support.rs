@@ -47,14 +47,33 @@ impl Editor {
         face: EntityReference,
         frame: SketchPlane,
     ) -> bool {
-        if !self.begin_new(path, source, None) {
+        self.begin_face_in(
+            path,
+            source,
+            result,
+            face,
+            frame,
+            ferritecad_ui::Language::English,
+        )
+    }
+
+    pub(crate) fn begin_face_in(
+        &mut self,
+        path: &Path,
+        source: &Source,
+        result: ObjectId,
+        face: EntityReference,
+        frame: SketchPlane,
+        lang: ferritecad_ui::Language,
+    ) -> bool {
+        if !self.begin_new_in(path, source, None, lang) {
             return false;
         }
         let d = self.draft.as_mut().expect("opened a new sketch");
         d.plane = d.planes.len();
         d.planes.push(Plane {
             id: ObjectId::new(),
-            name: "Selected face".into(),
+            name: crate::language::tr!(lang, "Selected face").into(),
             frame: Some(frame),
             addition: Some(DatumPlane::Face {
                 result,
@@ -67,8 +86,13 @@ impl Editor {
 }
 
 impl Draft {
-    pub(super) fn prepare_offsets(&mut self, source: &Source) {
-        self.offset.name = crate::object_names::next(&source.objects, "Plane");
+    #[cfg(test)]
+    pub(super) fn offset_name(&self) -> &str {
+        &self.offset.name
+    }
+
+    pub(super) fn prepare_offsets_in(&mut self, source: &Source, lang: ferritecad_ui::Language) {
+        self.offset.name = crate::object_names::next_in(&source.objects, "Plane", lang);
         let built: BTreeSet<_> = source.datum_planes.iter().map(|(id, _)| *id).collect();
         for object in &source.objects {
             if let ObjectPayload::DatumPlane(

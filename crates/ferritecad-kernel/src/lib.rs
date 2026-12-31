@@ -180,6 +180,50 @@ pub struct BossRequest {
     pub limit: FacePlane,
 }
 
+/// A row of hooks or their receivers on a second, perpendicular face.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SnapRequest {
+    pub base: SubShapeHandle,
+    pub wall: Option<SubShapeHandle>,
+    pub ledge: bool,
+    /// Mount coordinates, direction, arm length, thickness, width, reach,
+    /// entry and release angles, clearance, count and pitch. Millimetres and radians.
+    pub dimensions: [f64; 12],
+}
+
+/// A planar array of equal openings in one cut.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct GridRequest {
+    pub face: SubShapeHandle,
+    /// Zero for a circle or the number of polygon sides.
+    pub sides: u32,
+    pub size: f64,
+    pub wall: f64,
+    pub margin: f64,
+    pub depth: Option<f64>,
+}
+
+/// A row of fingerss or their receivers on the opposite plate.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct JointRequest {
+    pub base: SubShapeHandle,
+    pub wall: Option<SubShapeHandle>,
+    /// Count, width, clearance and cutter radius.
+    pub dimensions: [f64; 4],
+}
+
+/// Build a lip from a rim or cut its mate into an opposing face.
+#[derive(Debug, Clone, Copy)]
+pub struct LipRequest {
+    pub rim: SubShapeHandle,
+    pub lid: Option<SubShapeHandle>,
+    pub height: f64,
+    pub thickness: f64,
+    pub clearance: f64,
+    pub draft: f64,
+    pub fillet: f64,
+}
+
 /// Geometry of an unbroken cylindrical wall. Axis points from the entry rim into the part.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ThreadCylinder {

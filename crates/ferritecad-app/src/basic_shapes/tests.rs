@@ -310,7 +310,7 @@ fn the_row_fits_and_shapes_are_the_first_to_lose_their_captions() {
         .close()
         .expect("close");
     let mut w = open(&path, Drawn::Mock);
-    for width in [988., 1280., 1920.] {
+    for width in [988., 1280., 1792., 1920.] {
         for scale in [1., 2.] {
             let mut ui = Ui::new(&mut w);
             ui.size.x = width;
@@ -333,11 +333,23 @@ fn the_row_fits_and_shapes_are_the_first_to_lose_their_captions() {
             }
             // Axes and points show once no other command loses its name.
             assert_eq!(named("Axis"), width == 1920., "{width}: {labels:?}");
+            for label in [
+                "Lip",
+                "Grid",
+                "Snap",
+                "Joint",
+                "Thread",
+                "Move faces",
+                "Delete faces",
+                "Parameters",
+            ] {
+                assert!(width < 1792. || named(label), "{width} {label}: {labels:?}");
+            }
             for label in ["Box", "Cylinder", "Sphere", "Cone", "Torus"] {
                 let rect = ui.command_rect(&format!("{label}…"));
                 assert!(rect.left() >= end && rect.right() < width && rect.width() >= 20.);
                 end = rect.right();
-                assert!(width < 1920. || named(label), "{labels:?}");
+                assert!(width < 1792. || named(label), "{labels:?}");
             }
             assert!(end <= width - 8.);
         }

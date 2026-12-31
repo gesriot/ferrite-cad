@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Navigation is separate from viewport selection and changes no model.
 
+use crate::i18n::{self, Language, Text, ui_text, ui_tr};
 use crate::scroll_rows::ScrollRows;
 use ferritecad_types::ObjectId;
 use std::collections::HashSet;
@@ -86,6 +87,17 @@ pub enum ModelEdit {
     /// Move selected faces along their outward normals.
     Thread,
     EditThread,
+    Lip,
+    Snap,
+    Joint,
+    Grid,
+    EditLip,
+    EditHook,
+    EditFingers,
+    EditGrid,
+    EditGroove,
+    EditCatch,
+    EditSockets,
     MoveFaces,
     /// Revise a saved Move faces operation.
     EditMoveFaces,
@@ -112,50 +124,69 @@ pub enum ModelEdit {
 }
 
 impl ModelEdit {
-    pub fn label(self) -> &'static str {
+    pub const fn text(self) -> Text {
         match self {
-            Self::Sketch => "Edit sketch…",
-            Self::Sweep => "Sweep…",
-            Self::Loft => "Loft…",
-            Self::EditLoft => "Edit Loft…",
-            Self::Helix => "Helix…",
-            Self::EditMove => "Edit Move…",
-            Self::EditScale => "Edit Scale…",
-            Self::EditCopy => "Edit Copy…",
-            Self::EditSplit => "Edit Split…",
-            Self::EditCombine => "Edit Combine…",
-            Self::EditPlane => "Edit plane…",
-            Self::EditSweep => "Edit Sweep…",
-            Self::EditPipe => "Edit Pipe…",
-            Self::EditHelix => "Edit Helix…",
-            Self::Extrude => "Extrude…",
-            Self::Revolve => "Revolve…",
-            Self::EditExtrude => "Edit Extrude…",
-            Self::EditRevolve => "Edit Revolve…",
-            Self::Shell => "Shell…",
-            Self::EditKeepSolids => "Edit kept solids…",
-            Self::EditRib => "Edit Rib…",
-            Self::EditBoss => "Edit Boss…",
-            Self::EditHole => "Edit Hole…",
-            Self::EditShell => "Edit Shell…",
-            Self::Draft => "Draft…",
-            Self::EditDraft => "Edit Draft…",
-            Self::DeleteFaces => "Delete faces…",
-            Self::EditDeleteFaces => "Edit delete faces…",
-            Self::Thread => "Thread…",
-            Self::EditThread => "Edit Thread…",
-            Self::MoveFaces => "Move faces…",
-            Self::EditMoveFaces => "Edit move faces…",
-            Self::Pattern => "Pattern…",
-            Self::Mirror => "Mirror…",
-            Self::EditPattern => "Edit Pattern…",
-            Self::EditMirror => "Edit Mirror…",
-            Self::NewSketch => "New sketch…",
-            Self::Cut => "Edit Cut…",
-            Self::Fillet => "Edit Fillet radius…",
-            Self::Chamfer => "Edit Chamfer distance…",
-            Self::Parameters => "Edit…",
+            Self::Sketch => ui_text!("Edit sketch…"),
+            Self::Sweep => ui_text!("Sweep…"),
+            Self::Loft => ui_text!("Loft…"),
+            Self::EditLoft => ui_text!("Edit Loft…"),
+            Self::Helix => ui_text!("Helix…"),
+            Self::EditMove => ui_text!("Edit Move…"),
+            Self::EditScale => ui_text!("Edit Scale…"),
+            Self::EditCopy => ui_text!("Edit Copy…"),
+            Self::EditSplit => ui_text!("Edit Split…"),
+            Self::EditCombine => ui_text!("Edit Combine…"),
+            Self::EditPlane => ui_text!("Edit plane…"),
+            Self::EditSweep => ui_text!("Edit Sweep…"),
+            Self::EditPipe => ui_text!("Edit Pipe…"),
+            Self::EditHelix => ui_text!("Edit Helix…"),
+            Self::Extrude => ui_text!("Extrude…"),
+            Self::Revolve => ui_text!("Revolve…"),
+            Self::EditExtrude => ui_text!("Edit Extrude…"),
+            Self::EditRevolve => ui_text!("Edit Revolve…"),
+            Self::Shell => ui_text!("Shell…"),
+            Self::EditKeepSolids => ui_text!("Edit kept solids…"),
+            Self::EditRib => ui_text!("Edit Rib…"),
+            Self::EditBoss => ui_text!("Edit Boss…"),
+            Self::EditHole => ui_text!("Edit Hole…"),
+            Self::EditShell => ui_text!("Edit Shell…"),
+            Self::Draft => ui_text!("Draft…"),
+            Self::EditDraft => ui_text!("Edit Draft…"),
+            Self::DeleteFaces => ui_text!("Delete faces…"),
+            Self::EditDeleteFaces => ui_text!("Edit delete faces…"),
+            Self::Thread => ui_text!("Thread…"),
+            Self::EditThread => ui_text!("Edit Thread…"),
+            Self::Lip => ui_text!("Lip…"),
+            Self::Snap => ui_text!("Snap…"),
+            Self::Joint => ui_text!("Joint…"),
+            Self::Grid => ui_text!("Grid…"),
+            Self::EditLip => ui_text!("Edit Lip…"),
+            Self::EditHook => ui_text!("Edit Hook…"),
+            Self::EditFingers => ui_text!("Edit Fingers…"),
+            Self::EditGrid => ui_text!("Edit Grid…"),
+            Self::EditGroove => ui_text!("Edit Groove…"),
+            Self::EditCatch => ui_text!("Edit Catch…"),
+            Self::EditSockets => ui_text!("Edit Sockets…"),
+            Self::MoveFaces => ui_text!("Move faces…"),
+            Self::EditMoveFaces => ui_text!("Edit move faces…"),
+            Self::Pattern => ui_text!("Pattern…"),
+            Self::Mirror => ui_text!("Mirror…"),
+            Self::EditPattern => ui_text!("Edit Pattern…"),
+            Self::EditMirror => ui_text!("Edit Mirror…"),
+            Self::NewSketch => ui_text!("New sketch…"),
+            Self::Cut => ui_text!("Edit Cut…"),
+            Self::Fillet => ui_text!("Edit Fillet radius…"),
+            Self::Chamfer => ui_text!("Edit Chamfer distance…"),
+            Self::Parameters => ui_text!("Edit…"),
         }
+    }
+
+    pub fn label(self) -> &'static str {
+        self.text().en
+    }
+
+    pub fn label_in(self, lang: Language) -> &'static str {
+        self.text().get(lang)
     }
 }
 
@@ -180,32 +211,45 @@ pub struct ModelRow<'a> {
 
 impl ModelRow<'_> {
     pub fn label(&self) -> String {
+        self.label_in(Language::English)
+    }
+
+    pub fn label_in(&self, lang: Language) -> String {
         let name = self.name.trim_start_matches("⚠ ");
+        let shown_kind = i18n::model_kind(self.kind, lang);
         if name == self.kind
-            || (self.kind == "datum plane" && name.starts_with("Plane "))
-            || (self.kind == "sketch" && name.starts_with("Sketch "))
-            || (self.kind == "Scale" && name.starts_with("Scale "))
+            || name == shown_kind
+            || (self.kind == "datum plane"
+                && (name.starts_with("Plane ") || name.starts_with("Плоскость ")))
+            || (self.kind == "sketch"
+                && (name.starts_with("Sketch ") || name.starts_with("Эскиз ")))
+            || (self.kind == "Scale"
+                && (name.starts_with("Scale ") || name.starts_with("Масштаб ")))
         {
             self.name.to_owned()
         } else {
-            format!("{} · {}", self.name, self.kind)
+            format!("{} · {shown_kind}", self.name)
         }
     }
 
-    fn solids_label(&self) -> Option<String> {
-        self.solid_count.map(|count| {
-            let noun = if count == 1 { "solid" } else { "solids" };
-            format!("{count} {noun}")
-        })
+    fn solids_label(&self, lang: Language) -> Option<String> {
+        self.solid_count
+            .map(|count| i18n::solids_count(lang, count))
     }
 
-    fn size(&self, ui: &egui::Ui, layout: &ScrollRows, has_children: bool) -> egui::Vec2 {
-        let mut size = layout.button_size(ui, &self.label());
+    fn size(
+        &self,
+        ui: &egui::Ui,
+        layout: &ScrollRows,
+        has_children: bool,
+        lang: Language,
+    ) -> egui::Vec2 {
+        let mut size = layout.button_size(ui, &self.label_in(lang));
         size.x += self.depth as f32 * INDENT;
         if has_children {
             size.x += DISCLOSURE_WIDTH + ui.spacing().item_spacing.x;
         }
-        if let Some(solids) = self.solids_label() {
+        if let Some(solids) = self.solids_label(lang) {
             let galley = egui::WidgetText::from(egui::RichText::new(solids).small()).into_galley(
                 ui,
                 Some(egui::TextWrapMode::Extend),
@@ -243,8 +287,10 @@ fn row_fingerprint(
     layout: &ScrollRows,
     rows: &[ModelRow<'_>],
     parents: &HashSet<ModelKey>,
+    lang: Language,
 ) -> u64 {
     let mut key = DefaultHasher::new();
+    lang.hash(&mut key);
     layout.hash_button_metrics(&mut key);
     egui::FontSelection::Default
         .resolve(ui.style())
@@ -283,9 +329,10 @@ fn row_sizes(
     layout: &ScrollRows,
     rows: &[ModelRow<'_>],
     parents: &HashSet<ModelKey>,
+    lang: Language,
 ) -> Arc<RowSizes> {
     let id = ui.id().with(("model row sizes", tab));
-    let fingerprint = row_fingerprint(ui, layout, rows, parents);
+    let fingerprint = row_fingerprint(ui, layout, rows, parents, lang);
     if let Some(saved) = ui.data(|data| data.get_temp::<Arc<RowSizes>>(id))
         && saved.fingerprint == fingerprint
         && ui.fonts(|fonts| same_fonts(fonts.definitions(), &saved.fonts))
@@ -296,7 +343,7 @@ fn row_sizes(
     // of these dimensions participate in the scroll extent.
     let sizes = rows
         .iter()
-        .map(|row| row.size(ui, layout, parents.contains(&row.key)))
+        .map(|row| row.size(ui, layout, parents.contains(&row.key), lang))
         .collect();
     let saved = Arc::new(RowSizes {
         fingerprint,
@@ -322,9 +369,10 @@ pub fn model_panel<C: Copy>(
 ) -> Option<ModelAction<C>> {
     const OPEN: egui::KeyboardShortcut =
         egui::KeyboardShortcut::new(egui::Modifiers::NONE, egui::Key::Enter);
+    let lang = Language::from_ui(ui);
     navigation.hovered = None;
     if rows.is_empty() {
-        ui.label("No stored model objects");
+        ui.label(ui_tr!(lang, "No stored model objects"));
         return None;
     }
     let mut asked = None;
@@ -339,13 +387,13 @@ pub fn model_panel<C: Copy>(
         .max_height(ui.available_height().max(80.))
         .show_viewport(ui, |ui, viewport| {
             let mut layout = ScrollRows::new(ui, viewport);
-            let dimensions = row_sizes(ui, tab, &layout, rows, &parents);
+            let dimensions = row_sizes(ui, tab, &layout, rows, &parents, lang);
             let mut objects = false;
             for (row, &size) in rows.iter().zip(&dimensions.sizes) {
                 if row.parent.is_none() && row.kind != "body" && !objects {
                     // The separator spans the available width, including earlier clipped rows.
                     layout.apply_width(ui);
-                    let heading = "Other objects";
+                    let heading = ui_tr!(lang, "Other objects");
                     let galley = egui::WidgetText::from(heading).into_galley(
                         ui,
                         None,
@@ -396,7 +444,11 @@ pub fn model_panel<C: Copy>(
                                 egui::WidgetInfo::labeled(
                                     egui::WidgetType::Button,
                                     ui.is_enabled(),
-                                    if collapsed { "Expand" } else { "Collapse" },
+                                    if collapsed {
+                                        ui_tr!(lang, "Expand")
+                                    } else {
+                                        ui_tr!(lang, "Collapse")
+                                    },
                                 )
                             });
                             egui::collapsing_header::paint_default_icon(
@@ -412,10 +464,11 @@ pub fn model_panel<C: Copy>(
                                 }
                             }
                         }
+                        let label = row.label_in(lang);
                         let response = ui
-                            .selectable_label(navigation.selected == Some(row.key), row.label())
+                            .selectable_label(navigation.selected == Some(row.key), &label)
                             .on_hover_ui(|ui| {
-                                ui.label(row.label());
+                                ui.label(&label);
                                 ui.weak(row.note);
                             });
                         if response.hovered() {
@@ -478,7 +531,7 @@ pub fn model_panel<C: Copy>(
                                 ui.close();
                             }
                         });
-                        if let Some(solids) = row.solids_label() {
+                        if let Some(solids) = row.solids_label(lang) {
                             ui.small(solids);
                         }
                         #[cfg(test)]
@@ -486,7 +539,7 @@ pub fn model_panel<C: Copy>(
                             ui,
                             size,
                             &response,
-                            row.label(),
+                            label,
                             navigation.selected == Some(row.key),
                         );
                     });

@@ -74,6 +74,16 @@ impl Editor {
                 }
             }
             let mut labels = Vec::new();
+            let row = self.shells.row();
+            if let Some(r) = row {
+                for i in 0..r.count {
+                    let point = shifted(r.start, r.along, i as f64 * r.pitch);
+                    if let Some([x, y]) = view.camera.project_point(point) {
+                        let at = (origin + vec2(x as f32, y as f32)) / scale;
+                        painter.circle(at, 4.5, AXES[2], Stroke::new(1.5, INK));
+                    }
+                }
+            }
             let pipe = self.pipe.arrows();
             let count = if self.pipe.active() { 5 } else { 3 };
             for (slot, pipe_arrow) in pipe.into_iter().take(count).enumerate() {
@@ -81,7 +91,20 @@ impl Editor {
                 let active = h.drag.as_ref().filter(|d| d.arrow.slot == slot);
                 let mut color = GOLD;
                 let numeric = f.number();
-                let (base, rate) = if matches!(
+                let (base, rate) = if let Anchor::Snap(i) = f.anchor {
+                    let Some(r) = row else { continue };
+                    match i {
+                        0 => (shifted(r.start, r.up, numeric.unwrap_or_default()), r.up),
+                        1 => {
+                            color = AXES[2];
+                            (r.start, r.along)
+                        }
+                        _ => {
+                            color = AXES[1];
+                            (shifted(r.start, r.along, r.pitch), r.along)
+                        }
+                    }
+                } else if matches!(
                     f.anchor,
                     Anchor::Pipe(_) | Anchor::LocalBend(_) | Anchor::Station(..)
                 ) {
@@ -165,19 +188,25 @@ impl Editor {
                     per_mm = vec2(0., -sign * factor / view.camera.world_per_pixel());
                     if !matches!(
                         f.anchor,
-                        Anchor::Station(..) | Anchor::LocalBend(_) | Anchor::Pipe(_)
+                        Anchor::Station(..)
+                            | Anchor::LocalBend(_)
+                            | Anchor::Pipe(_)
+                            | Anchor::Snap(_)
                     ) {
                         at += per_mm * numeric.unwrap_or_default() as f32;
                     }
                 }
+                // Keep the slide and pitch heads on opposite sides of the row.
+                let side = if f.anchor == Anchor::Snap(1) { -1. } else { 1. };
                 if let Some(d) = active {
                     per_mm = d.arrow.per_mm;
-                    at = d.arrow.head + per_mm * d.offset - per_mm.normalized() * 48. * scale;
+                    at =
+                        d.arrow.head + per_mm * d.offset - per_mm.normalized() * side * 48. * scale;
                 }
                 let mut a = Arrow {
                     slot,
                     anchor: f.anchor,
-                    head: at + per_mm.normalized() * 48. * scale,
+                    head: at + per_mm.normalized() * side * 48. * scale,
                     per_mm,
                     scale,
                 };
@@ -221,7 +250,12 @@ impl Arrow {
         labels: &mut Vec<Rect>,
     ) {
         let head = self.head / self.scale;
-        let dir = self.per_mm.normalized();
+        let dir = self.per_mm.normalized()
+            * if self.anchor == Anchor::Snap(1) {
+                -1.
+            } else {
+                1.
+            };
         for stroke in [Stroke::new(5., INK), Stroke::new(2.5, color)] {
             p.arrow(head - dir * 44., dir * 36., stroke);
         }
@@ -232,12 +266,15 @@ impl Arrow {
             Stroke::new(1.5, if editable { INK } else { color }),
         );
         let label = if editable {
-            format!(
-                "{}  {} {}",
-                f.label,
-                crate::quantity::shown(f.number().unwrap_or_default(), f.unit),
-                f.unit
-            )
+            let mut value = ferritecad_types::display_value(f.number().unwrap_or_default(), f.unit);
+            if matches!(f.anchor, Anchor::Snap(_)) {
+                // Keep ray and mesh noise out of the label. The position fields
+                // retain the exact values used to meet the wall plane.
+                let places = (3. + f.unit.per_base_unit().log10()).round() as i32;
+                let scale = 10_f64.powi(places);
+                value = (value * scale).round() / scale + 0.;
+            }
+            format!("{}  {value} {}", f.label, f.unit)
         } else if hot {
             "Formula · Edit the field to change it".into()
         } else {

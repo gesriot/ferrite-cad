@@ -126,6 +126,15 @@ pub(super) enum Change {
         object: ObjectId,
         extent: HoleExtent<Measure>,
     },
+    SetSnapStyle {
+        object: ObjectId,
+        style: ferritecad_document::SnapStyle,
+    },
+    SetGridOptions {
+        object: ObjectId,
+        cell: ferritecad_document::CellShape,
+        through: bool,
+    },
     SetThread {
         object: ObjectId,
         spec: ferritecad_document::ThreadSpec,
@@ -544,6 +553,16 @@ impl Change {
             Self::SetHoleExtent { object, extent } => EditChange::SetHoleExtent {
                 object,
                 extent: hole_extent(extent)?,
+            },
+            Self::SetSnapStyle { object, style } => EditChange::SetSnapStyle { object, style },
+            Self::SetGridOptions {
+                object,
+                cell,
+                through,
+            } => EditChange::SetGridOptions {
+                object,
+                cell,
+                through,
             },
             Self::SetThread { object, spec } => EditChange::SetThread { object, spec },
             Self::SetHoleScrew {
@@ -1532,6 +1551,37 @@ pub(super) enum Feature {
         source: PatternSource,
         transform: PatternInput,
     },
+    Hook {
+        faces: Vec<Reference>,
+        style: ferritecad_document::SnapStyle,
+        dimensions: Box<ferritecad_document::SnapDimensions<Measure>>,
+    },
+    Catch {
+        faces: Vec<Reference>,
+        hook: ObjectId,
+    },
+    Grid {
+        faces: Vec<Reference>,
+        cell: ferritecad_document::CellShape,
+        through: bool,
+        dimensions: ferritecad_document::GridDimensions<Measure>,
+    },
+    Fingers {
+        faces: Vec<Reference>,
+        dimensions: Box<ferritecad_document::JointDimensions<Measure>>,
+    },
+    Sockets {
+        faces: Vec<Reference>,
+        fingers: ObjectId,
+    },
+    Lip {
+        faces: Vec<Reference>,
+        dimensions: ferritecad_document::LipDimensions<Measure>,
+    },
+    Groove {
+        faces: Vec<Reference>,
+        lip: ObjectId,
+    },
     Thread {
         faces: Vec<Reference>,
         spec: ferritecad_document::ThreadSpec,
@@ -1748,6 +1798,102 @@ impl Feature {
             Self::Pattern { source, transform } => F::Pattern {
                 source,
                 transform: transform.convert()?,
+            },
+            Self::Hook {
+                faces,
+                style,
+                dimensions: d,
+            } => F::Hook {
+                faces: faces
+                    .into_iter()
+                    .map(Reference::into_reference)
+                    .collect::<Result<_>>()?,
+                style,
+                dimensions: Box::new(ferritecad_document::SnapDimensions {
+                    x: d.x.read(Dimension::Length)?,
+                    y: d.y.read(Dimension::Length)?,
+                    direction: d.direction.read(Dimension::Angle)?,
+                    length: d.length.read(Dimension::Length)?,
+                    thickness: d.thickness.read(Dimension::Length)?,
+                    width: d.width.read(Dimension::Length)?,
+                    reach: d.reach.read(Dimension::Length)?,
+                    entry: d.entry.read(Dimension::Angle)?,
+                    release: d.release.read(Dimension::Angle)?,
+                    clearance: d.clearance.read(Dimension::Length)?,
+                    count: d.count.read(Dimension::Scalar)?,
+                    pitch: d.pitch.read(Dimension::Length)?,
+                }),
+            },
+            Self::Catch { faces, hook } => F::Catch {
+                faces: faces
+                    .into_iter()
+                    .map(Reference::into_reference)
+                    .collect::<Result<_>>()?,
+                hook,
+            },
+            Self::Grid {
+                faces,
+                cell,
+                through,
+                dimensions: d,
+            } => F::Grid {
+                faces: faces
+                    .into_iter()
+                    .map(Reference::into_reference)
+                    .collect::<Result<_>>()?,
+                cell,
+                through,
+                dimensions: Box::new(ferritecad_document::GridDimensions {
+                    size: d.size.read(Dimension::Length)?,
+                    wall: d.wall.read(Dimension::Length)?,
+                    margin: d.margin.read(Dimension::Length)?,
+                    depth: d.depth.read(Dimension::Length)?,
+                }),
+            },
+            Self::Fingers {
+                faces,
+                dimensions: d,
+            } => F::Fingers {
+                faces: faces
+                    .into_iter()
+                    .map(Reference::into_reference)
+                    .collect::<Result<_>>()?,
+                dimensions: Box::new(ferritecad_document::JointDimensions {
+                    count: d.count.read(Dimension::Scalar)?,
+                    width: d.width.read(Dimension::Length)?,
+                    clearance: d.clearance.read(Dimension::Length)?,
+                    radius: d.radius.read(Dimension::Length)?,
+                }),
+            },
+            Self::Sockets { faces, fingers } => F::Sockets {
+                faces: faces
+                    .into_iter()
+                    .map(Reference::into_reference)
+                    .collect::<Result<_>>()?,
+                fingers,
+            },
+            Self::Lip {
+                faces,
+                dimensions: d,
+            } => F::Lip {
+                faces: faces
+                    .into_iter()
+                    .map(Reference::into_reference)
+                    .collect::<Result<_>>()?,
+                dimensions: Box::new(ferritecad_document::LipDimensions {
+                    height: d.height.read(Dimension::Length)?,
+                    thickness: d.thickness.read(Dimension::Length)?,
+                    clearance: d.clearance.read(Dimension::Length)?,
+                    draft: d.draft.read(Dimension::Angle)?,
+                    fillet: d.fillet.read(Dimension::Length)?,
+                }),
+            },
+            Self::Groove { faces, lip } => F::Groove {
+                faces: faces
+                    .into_iter()
+                    .map(Reference::into_reference)
+                    .collect::<Result<_>>()?,
+                lip,
             },
             Self::Thread { faces, spec } => F::Thread {
                 faces: faces

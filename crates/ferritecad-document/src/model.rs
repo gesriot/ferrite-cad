@@ -52,6 +52,13 @@ pub enum ObjectKind {
     Shell,
     /// Removal of named faces by extending their neighbours.
     Thread,
+    Lip,
+    Hook,
+    Fingers,
+    Grid,
+    Groove,
+    Catch,
+    Sockets,
     DeleteFaces,
     /// An offset along the material normal of each selected face.
     MoveFaces,
@@ -99,6 +106,13 @@ impl ObjectKind {
             Self::Boss => "feature.boss",
             Self::MoveFaces => "feature.move_faces",
             Self::Thread => "feature.thread",
+            Self::Lip => "feature.lip",
+            Self::Hook => "feature.hook",
+            Self::Fingers => "feature.fingers",
+            Self::Grid => "feature.grid",
+            Self::Groove => "feature.groove",
+            Self::Catch => "feature.catch",
+            Self::Sockets => "feature.sockets",
             Self::DeleteFaces => "feature.delete_faces",
             Self::Draft => "feature.draft",
             Self::Pattern => "feature.pattern",
@@ -136,6 +150,13 @@ impl ObjectKind {
             "feature.boss" => Some(Self::Boss),
             "feature.move_faces" => Some(Self::MoveFaces),
             "feature.thread" => Some(Self::Thread),
+            "feature.lip" => Some(Self::Lip),
+            "feature.hook" => Some(Self::Hook),
+            "feature.fingers" => Some(Self::Fingers),
+            "feature.grid" => Some(Self::Grid),
+            "feature.groove" => Some(Self::Groove),
+            "feature.catch" => Some(Self::Catch),
+            "feature.sockets" => Some(Self::Sockets),
             "feature.delete_faces" => Some(Self::DeleteFaces),
             "feature.draft" => Some(Self::Draft),
             "feature.pattern" => Some(Self::Pattern),
@@ -167,6 +188,13 @@ impl ObjectKind {
                 | Self::Boss
                 | Self::MoveFaces
                 | Self::Thread
+                | Self::Lip
+                | Self::Hook
+                | Self::Fingers
+                | Self::Grid
+                | Self::Groove
+                | Self::Catch
+                | Self::Sockets
                 | Self::DeleteFaces
                 | Self::Draft
                 | Self::Pattern
@@ -203,6 +231,13 @@ impl ObjectKind {
             Self::Boss => "Boss",
             Self::MoveFaces => "Move faces",
             Self::Thread => "Thread",
+            Self::Lip => "Lip",
+            Self::Hook => "Hook",
+            Self::Fingers => "Fingers",
+            Self::Grid => "Grid",
+            Self::Groove => "Groove",
+            Self::Catch => "Catch",
+            Self::Sockets => "Sockets",
             Self::DeleteFaces => "Delete faces",
             Self::Draft => "Draft",
             Self::Pattern => "Pattern",
@@ -1774,6 +1809,431 @@ fn feed_faces(faces: &[crate::EntityReference], h: &mut CanonicalHasher) {
     }
 }
 
+/// The lip owns the fit. The mating groove has no independent dimensions.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LipDimensions<T = Expression> {
+    pub height: T,
+    pub thickness: T,
+    pub clearance: T,
+    pub draft: T,
+    pub fillet: T,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Lip {
+    pub previous: ObjectId,
+    pub faces: Vec<crate::EntityReference>,
+    pub dimensions: LipDimensions,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Groove {
+    pub previous: ObjectId,
+    pub faces: Vec<crate::EntityReference>,
+    pub lip: ObjectId,
+}
+
+fn validate_rim(faces: &[crate::EntityReference]) -> Result<()> {
+    if faces.len() != 1 || faces[0].meaning.selection != crate::Selection::One {
+        return Err(CadError::input("Select one planar rim face."));
+    }
+    crate::entity_reference::validate_faces(faces)
+}
+
+impl LipDimensions {
+    fn validate(&self) -> Result<()> {
+        for e in [
+            &self.height,
+            &self.thickness,
+            &self.clearance,
+            &self.draft,
+            &self.fillet,
+        ] {
+            e.validate()?;
+        }
+        let [h, w, gap, angle, radius] = self.values();
+        if !(h > 0. && w > 0. && gap >= 0. && radius >= 0.) {
+            return Err(CadError::input(
+                "Enter a positive height and thickness and a nonnegative clearance and top radius.",
+            ));
+        }
+        if !(0.0..std::f64::consts::FRAC_PI_2).contains(&angle)
+            || w <= 2. * (h * angle.tan() + radius)
+            || radius >= h
+        {
+            return Err(CadError::input(
+                "The draft or top radius leaves too little lip. Reduce the angle or radius.",
+            ));
+        }
+        Ok(())
+    }
+    pub fn values(&self) -> [f64; 5] {
+        [
+            self.height.value(),
+            self.thickness.value(),
+            self.clearance.value(),
+            self.draft.value(),
+            self.fillet.value(),
+        ]
+    }
+}
+
+impl Lip {
+    pub fn cache_key(
+        &self,
+        tolerance: ferritecad_types::Tolerance,
+        mate: Option<(&Groove, ContentHash)>,
+    ) -> ContentHash {
+        let mut h = CanonicalHasher::new("feature.lip");
+        h.algorithm_version(1);
+        tolerance.feed(&mut h);
+        feed_faces(&self.faces, &mut h);
+        for value in self.dimensions.values() {
+            h.f64(value).expect("validated lip dimension");
+        }
+        if let Some((g, key)) = mate {
+            h.field("groove").bytes(&g.lip.to_bytes()).hash(&key);
+            feed_faces(&g.faces, &mut h);
+        }
+        h.finish()
+    }
+}
+
+/// The point lies on the mounting plane at the inner surface of the mating wall.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SnapStyle {
+    Window,
+    Ledge,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SnapDimensions<T = Expression> {
+    pub x: T,
+    pub y: T,
+    pub direction: T,
+    pub length: T,
+    pub thickness: T,
+    pub width: T,
+    pub reach: T,
+    pub entry: T,
+    pub release: T,
+    pub clearance: T,
+    pub count: T,
+    pub pitch: T,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Hook {
+    pub previous: ObjectId,
+    pub faces: Vec<crate::EntityReference>,
+    pub style: SnapStyle,
+    pub dimensions: SnapDimensions,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Catch {
+    pub previous: ObjectId,
+    pub faces: Vec<crate::EntityReference>,
+    pub hook: ObjectId,
+}
+
+fn validate_mount(faces: &[crate::EntityReference]) -> Result<()> {
+    if faces.len() != 1 || faces[0].meaning.selection != crate::Selection::One {
+        return Err(CadError::input("Select one flat face for the snap."));
+    }
+    crate::entity_reference::validate_faces(faces)
+}
+
+impl SnapDimensions {
+    fn expressions(&self) -> [&Expression; 12] {
+        [
+            &self.x,
+            &self.y,
+            &self.direction,
+            &self.length,
+            &self.thickness,
+            &self.width,
+            &self.reach,
+            &self.entry,
+            &self.release,
+            &self.clearance,
+            &self.count,
+            &self.pitch,
+        ]
+    }
+
+    pub fn values(&self) -> [f64; 12] {
+        self.expressions().map(Expression::value)
+    }
+
+    pub fn validate(&self) -> Result<()> {
+        for item in self.expressions() {
+            item.validate()?;
+        }
+        let [_, _, _, length, t, w, p, entry, release, gap, count, pitch] = self.values();
+        if length <= t + gap || t <= 0. || w <= 0. || gap < 0. || p <= gap {
+            return Err(CadError::input(
+                "Use positive width and thickness, length greater than thickness plus clearance, and clearance from zero to less than the hook reach.",
+            ));
+        }
+        if [entry, release]
+            .iter()
+            .any(|a| *a <= 0. || *a >= std::f64::consts::FRAC_PI_2)
+        {
+            return Err(CadError::input(
+                "Enter entry and release angles between 0 and 90 degrees, excluding the endpoints.",
+            ));
+        }
+        if count.fract() != 0.
+            || !(1.0..=1000.).contains(&count)
+            || pitch <= 0.
+            || (count > 1. && pitch <= w + 2. * gap)
+        {
+            return Err(CadError::input(
+                "Use 1 to 1000 hooks and positive pitch. Leave more than twice the clearance between hooks.",
+            ));
+        }
+        Ok(())
+    }
+
+    /// Small-deflection estimate for a rectangular arm. See ADR 0063.
+    pub fn strain(&self) -> f64 {
+        1.5 * self.thickness.value() * (self.reach.value() - self.clearance.value())
+            / self.length.value().powi(2)
+    }
+
+    pub fn strain_note(&self, material: Option<&ferritecad_types::Material>) -> String {
+        let name = material.map_or("No material", ferritecad_types::Material::name);
+        let limit = match name.to_ascii_lowercase().as_str() {
+            "pc" | "polycarbonate" | "makrolon" | "apec" => Some(4.0),
+            "pc/abs" | "pc-abs" | "bayblend" => Some(2.5),
+            "makroblend" => Some(3.5),
+            _ => None,
+        };
+        let strain = self.strain() * 100.;
+        let Some(limit) = limit else {
+            return format!("Root strain {strain:.2}% · {name}. Check the material limit.");
+        };
+        let status = if strain > limit {
+            "Warning – lengthen the arm. "
+        } else {
+            ""
+        };
+        format!("{status}Root strain {strain:.2}% · {name} guide limit {limit:.1}%")
+    }
+}
+
+impl Hook {
+    pub fn material<'a>(
+        &self,
+        objects: &'a [crate::ObjectRecord],
+    ) -> Option<&'a ferritecad_types::Material> {
+        objects.iter().find_map(|row| {
+            let ObjectPayload::Body(body) = &row.payload else {
+                return None;
+            };
+            let mut current = body.tip_feature;
+            for _ in 0..objects.len() {
+                let id = current?;
+                if id == self.previous {
+                    return body.material.as_ref();
+                }
+                current = objects
+                    .iter()
+                    .find(|o| o.id == id)?
+                    .payload
+                    .previous_feature();
+            }
+            None
+        })
+    }
+}
+impl Hook {
+    pub fn cache_key(
+        &self,
+        tolerance: ferritecad_types::Tolerance,
+        mate: Option<(&Catch, ContentHash)>,
+    ) -> ContentHash {
+        let mut h = CanonicalHasher::new("feature.hook");
+        h.algorithm_version(1);
+        tolerance.feed(&mut h);
+        h.u64(u64::from(self.style == SnapStyle::Ledge));
+        feed_faces(&self.faces, &mut h);
+        for value in self.dimensions.values() {
+            h.f64(value).expect("validated hook dimension");
+        }
+        if let Some((g, key)) = mate {
+            h.field("catch").bytes(&g.hook.to_bytes()).hash(&key);
+            feed_faces(&g.faces, &mut h);
+        }
+        h.finish()
+    }
+}
+
+/// The in-circle diameter defines the opening on a regular polygon.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CellShape {
+    Hexagon,
+    Circle,
+    Square,
+    Triangle,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GridDimensions<T = Expression> {
+    pub size: T,
+    pub wall: T,
+    pub margin: T,
+    pub depth: T,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Grid {
+    pub previous: ObjectId,
+    pub faces: Vec<crate::EntityReference>,
+    pub cell: CellShape,
+    pub through: bool,
+    pub dimensions: GridDimensions,
+}
+
+fn validate_grid_face(faces: &[crate::EntityReference]) -> Result<()> {
+    if faces.len() != 1 || faces[0].meaning.selection != crate::Selection::One {
+        return Err(CadError::input("Select one flat face for the grid."));
+    }
+    crate::entity_reference::validate_faces(faces)
+}
+
+impl GridDimensions {
+    pub fn values(&self) -> [f64; 4] {
+        [
+            self.size.value(),
+            self.wall.value(),
+            self.margin.value(),
+            self.depth.value(),
+        ]
+    }
+    pub fn validate(&self, through: bool) -> Result<()> {
+        for e in [&self.size, &self.wall, &self.margin, &self.depth] {
+            e.validate()?;
+        }
+        let [size, wall, margin, depth] = self.values();
+        if size <= 0. || wall <= 0. || margin < 0. || depth < 0. || (!through && depth == 0.) {
+            return Err(CadError::input(
+                "Use a positive cell size, wall and pocket depth and a nonnegative margin.",
+            ));
+        }
+        Ok(())
+    }
+}
+
+impl Grid {
+    pub fn cache_key(&self, tolerance: ferritecad_types::Tolerance) -> ContentHash {
+        let mut h = CanonicalHasher::new("feature.grid");
+        h.algorithm_version(1);
+        tolerance.feed(&mut h);
+        feed_faces(&self.faces, &mut h);
+        h.u64(self.cell as u64).u64(u64::from(self.through));
+        for value in self.dimensions.values() {
+            h.f64(value).expect("validated grid dimension");
+        }
+        h.finish()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct JointDimensions<T = Expression> {
+    pub count: T,
+    pub width: T,
+    pub clearance: T,
+    pub radius: T,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Fingers {
+    pub previous: ObjectId,
+    pub faces: Vec<crate::EntityReference>,
+    pub dimensions: JointDimensions,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Sockets {
+    pub previous: ObjectId,
+    pub faces: Vec<crate::EntityReference>,
+    pub fingers: ObjectId,
+}
+
+fn validate_joint_face(faces: &[crate::EntityReference]) -> Result<()> {
+    if faces.len() != 1 || faces[0].meaning.selection != crate::Selection::One {
+        return Err(CadError::input("Select one flat end face for the joint."));
+    }
+    crate::entity_reference::validate_faces(faces)
+}
+
+impl JointDimensions {
+    fn expressions(&self) -> [&Expression; 4] {
+        [&self.count, &self.width, &self.clearance, &self.radius]
+    }
+
+    pub fn values(&self) -> [f64; 4] {
+        self.expressions().map(Expression::value)
+    }
+
+    pub fn validate(&self) -> Result<()> {
+        for item in self.expressions() {
+            item.validate()?;
+        }
+        let [count, width, gap, radius] = self.values();
+        if count.fract() != 0.
+            || !(0.0..=1000.).contains(&count)
+            || width < 0.
+            || (count == 0.) == (width == 0.)
+        {
+            return Err(CadError::input(
+                "Enter either a count from 1 to 1000 or a positive finger width. Set the other field to zero.",
+            ));
+        }
+        if gap < 0. || radius < 0. {
+            return Err(CadError::input(
+                "Clearance and cutter radius must be zero or positive.",
+            ));
+        }
+        Ok(())
+    }
+}
+impl Fingers {
+    pub fn cache_key(
+        &self,
+        tolerance: ferritecad_types::Tolerance,
+        mate: Option<(&Sockets, ContentHash)>,
+    ) -> ContentHash {
+        let mut h = CanonicalHasher::new("feature.fingers");
+        h.algorithm_version(1);
+        tolerance.feed(&mut h);
+        feed_faces(&self.faces, &mut h);
+        for value in self.dimensions.values() {
+            h.f64(value).expect("validated fingers dimension");
+        }
+        if let Some((g, key)) = mate {
+            h.field("sockets").bytes(&g.fingers.to_bytes()).hash(&key);
+            feed_faces(&g.faces, &mut h);
+        }
+        h.finish()
+    }
+}
+
 /// Removes named faces by extending their neighbours.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -2360,6 +2820,13 @@ pub enum ObjectPayload {
     Shell(Shell),
     /// Removal of named faces by extending their neighbours.
     Thread(Thread),
+    Lip(Lip),
+    Hook(Box<Hook>),
+    Fingers(Box<Fingers>),
+    Grid(Box<Grid>),
+    Groove(Groove),
+    Catch(Catch),
+    Sockets(Sockets),
     DeleteFaces(DeleteFaces),
     /// An offset along the material normal of each selected face.
     MoveFaces(MoveFaces),
@@ -2433,6 +2900,9 @@ impl ObjectPayload {
             Self::Sweep(s) => references.extend([(s.profile, R::Profile), (s.path, R::Profile)]),
             Self::Helix(h) => references.push((h.profile, R::Profile)),
             Self::Loft(loft) => references.extend(loft.profiles.iter().map(|id| (*id, R::Profile))),
+            Self::Groove(g) => references.push((g.lip, R::Support)),
+            Self::Catch(g) => references.push((g.hook, R::Support)),
+            Self::Sockets(g) => references.push((g.fingers, R::Support)),
             Self::Draft(d) => references.push((d.plane, R::Plane)),
             Self::Hole(h) => references.push((h.sketch, R::Profile)),
             Self::Rib(h) => {
@@ -2480,6 +2950,10 @@ impl ObjectPayload {
             | Self::Fillet(_)
             | Self::Chamfer(_)
             | Self::MoveFaces(_)
+            | Self::Lip(_)
+            | Self::Hook(_)
+            | Self::Fingers(_)
+            | Self::Grid(_)
             | Self::Thread(_)
             | Self::DeleteFaces(_)
             | Self::Shell(_)
@@ -2551,6 +3025,13 @@ impl ObjectPayload {
             Self::Boss(_) => ObjectKind::Boss.as_str(),
             Self::MoveFaces(_) => ObjectKind::MoveFaces.as_str(),
             Self::Thread(_) => ObjectKind::Thread.as_str(),
+            Self::Lip(_) => ObjectKind::Lip.as_str(),
+            Self::Hook(_) => ObjectKind::Hook.as_str(),
+            Self::Fingers(_) => ObjectKind::Fingers.as_str(),
+            Self::Grid(_) => ObjectKind::Grid.as_str(),
+            Self::Groove(_) => ObjectKind::Groove.as_str(),
+            Self::Catch(_) => ObjectKind::Catch.as_str(),
+            Self::Sockets(_) => ObjectKind::Sockets.as_str(),
             Self::DeleteFaces(_) => ObjectKind::DeleteFaces.as_str(),
             Self::Draft(_) => ObjectKind::Draft.as_str(),
             Self::Pattern(_) => ObjectKind::Pattern.as_str(),
@@ -2610,6 +3091,13 @@ impl ObjectPayload {
             Self::Boss(v) => Envelope::encode(name, v)?,
             Self::MoveFaces(v) => Envelope::encode(name, v)?,
             Self::Thread(v) => Envelope::encode(name, v)?,
+            Self::Lip(v) => Envelope::encode(name, v)?,
+            Self::Hook(v) => Envelope::encode(name, v)?,
+            Self::Fingers(v) => Envelope::encode(name, v)?,
+            Self::Grid(v) => Envelope::encode(name, v)?,
+            Self::Groove(v) => Envelope::encode(name, v)?,
+            Self::Catch(v) => Envelope::encode(name, v)?,
+            Self::Sockets(v) => Envelope::encode(name, v)?,
             Self::DeleteFaces(v) => Envelope::encode(name, v)?,
             Self::Draft(v) => Envelope::encode(name, v)?,
             Self::Pattern(v) => Envelope::encode(name, v)?,
@@ -2668,6 +3156,13 @@ impl ObjectPayload {
             ObjectKind::Boss => Self::Boss(envelope.decode()?),
             ObjectKind::MoveFaces => Self::MoveFaces(envelope.decode()?),
             ObjectKind::Thread => Self::Thread(envelope.decode()?),
+            ObjectKind::Lip => Self::Lip(envelope.decode()?),
+            ObjectKind::Hook => Self::Hook(envelope.decode()?),
+            ObjectKind::Fingers => Self::Fingers(envelope.decode()?),
+            ObjectKind::Grid => Self::Grid(envelope.decode()?),
+            ObjectKind::Groove => Self::Groove(envelope.decode()?),
+            ObjectKind::Catch => Self::Catch(envelope.decode()?),
+            ObjectKind::Sockets => Self::Sockets(envelope.decode()?),
             ObjectKind::DeleteFaces => Self::DeleteFaces(envelope.decode()?),
             ObjectKind::Draft => Self::Draft(envelope.decode()?),
             ObjectKind::Pattern => Self::Pattern(envelope.decode()?),
@@ -2759,6 +3254,13 @@ impl ObjectPayload {
                 }
                 Ok(())
             }
+            Self::Lip(l) => l.dimensions.validate(),
+            Self::Hook(l) => l.dimensions.validate(),
+            Self::Fingers(l) => l.dimensions.validate(),
+            Self::Grid(l) => l.dimensions.validate(l.through),
+            Self::Groove(_) => Ok(()),
+            Self::Catch(_) => Ok(()),
+            Self::Sockets(_) => Ok(()),
             Self::Thread(t) => t.spec.validate(),
             Self::DeleteFaces(_) => Ok(()),
             Self::Draft(d) => {
@@ -2945,6 +3447,13 @@ impl ObjectPayload {
                 crate::entity_reference::validate_edges(&f.edges)
             }
             Self::Chamfer(c) => crate::entity_reference::validate_edges(&c.edges),
+            Self::Lip(l) => validate_rim(&l.faces),
+            Self::Hook(l) => validate_mount(&l.faces),
+            Self::Fingers(l) => validate_joint_face(&l.faces),
+            Self::Grid(l) => validate_grid_face(&l.faces),
+            Self::Groove(g) => validate_rim(&g.faces),
+            Self::Catch(g) => validate_mount(&g.faces),
+            Self::Sockets(g) => validate_joint_face(&g.faces),
             Self::Thread(t) => {
                 if t.faces.len() != 1 {
                     return Err(CadError::input("Select one cylindrical face for Thread"));
@@ -2997,6 +3506,13 @@ impl ObjectPayload {
             Self::Chamfer(chamfer) => Some(chamfer.previous),
             Self::MoveFaces(d) => Some(d.previous),
             Self::Thread(d) => Some(d.previous),
+            Self::Lip(d) => Some(d.previous),
+            Self::Hook(d) => Some(d.previous),
+            Self::Fingers(d) => Some(d.previous),
+            Self::Grid(d) => Some(d.previous),
+            Self::Groove(d) => Some(d.previous),
+            Self::Catch(d) => Some(d.previous),
+            Self::Sockets(d) => Some(d.previous),
             Self::DeleteFaces(d) => Some(d.previous),
             Self::Draft(d) => Some(d.previous),
             Self::Hole(hole) => Some(hole.previous),

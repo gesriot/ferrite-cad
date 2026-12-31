@@ -163,12 +163,19 @@ impl Editor {
         if source.drawing.is_none() && !self.active {
             return false;
         }
+        let lang = ferritecad_ui::Language::from_ui(ui);
         ui.horizontal(|ui| {
-            if ui.selectable_label(!self.active, "3D model").clicked() {
+            if ui
+                .selectable_label(!self.active, crate::language::tr!(lang, "3D model"))
+                .clicked()
+            {
                 self.leave_sheet();
             }
             if ui
-                .add_enabled(idle, egui::Button::selectable(self.active, "Sheet 1"))
+                .add_enabled(
+                    idle,
+                    egui::Button::selectable(self.active, crate::language::tr!(lang, "Sheet 1")),
+                )
                 .clicked()
             {
                 self.active = true;
@@ -178,23 +185,25 @@ impl Editor {
                 ui.separator();
                 if let Some(work) = &self.work {
                     if work.cancel.is_cancelled() {
-                        ui.label("Stopping…");
+                        ui.label(crate::language::tr!(lang, "Stopping…"));
                     } else {
-                        let label = if work.checking {
-                            "Checking placement…"
-                        } else {
-                            "Building drawing…"
-                        };
                         let percent = work.percent.load(Ordering::Relaxed);
-                        let status = format!("{label} {percent}%");
+                        let status = crate::language::phrases::drawing_progress(
+                            lang,
+                            work.checking,
+                            percent,
+                        );
                         ui.label(crate::elapsed_line(ui.ctx(), &status, work.started).as_ref());
-                        if ui.button("Stop calculation").clicked() {
+                        if ui
+                            .button(crate::language::tr!(lang, "Stop calculation"))
+                            .clicked()
+                        {
                             self.leave_sheet();
                             ui.ctx().request_repaint();
                         }
                     }
                 } else {
-                    ui.label("Drawing");
+                    ui.label(crate::language::tr!(lang, "Drawing"));
                 }
             }
         });

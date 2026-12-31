@@ -1281,6 +1281,10 @@ void put_validation_diagnostic(std::vector<uint8_t> &out, uint32_t &count,
 #include "between.hpp"
 #include "perforated.hpp"
 #include "thread.hpp"
+#include "lip.hpp"
+#include "print_detail.hpp"
+#include "grid.hpp"
+#include "joint.hpp"
 
 namespace {
 // Use the same boundary sampling for the viewport, exports and drawings.
@@ -3724,14 +3728,14 @@ FcOcctStatus fc_occt_section(FcOcctSession *session, const FcOcctDrawingPart *pa
 }
 
 FcOcctStatus fc_occt_drawing(FcOcctSession *session, const FcOcctDrawingPart *parts,
-    size_t count, uint8_t *omitted, const int32_t *views, size_t view_count, double scale,
+    size_t count, uint8_t *omitted, const uint64_t *walls, size_t wall_count, const int32_t *views, size_t view_count, double scale,
     uint8_t sheet, FcOcctProgressFn progress, FcOcctLineFn emit, void *output, FcOcctCancelFn cancel,
     void *token, FcOcctError *error) noexcept {
   return guarded(error, [&]() -> FcOcctStatus {
     if (!session || !parts || !count || !omitted || !progress || !emit || !output || !views || !view_count ||
         !(scale > 0) || !std::isfinite(scale))
       return FC_OCCT_INVALID_INPUT;
-    return drawing_lines(session, parts, count, omitted, views, view_count, scale, sheet, progress, emit, output, cancel, token, error);
+    return drawing_lines(session, parts, count, omitted, walls, wall_count, views, view_count, scale, sheet, progress, emit, output, cancel, token, error);
   });
 }
 
@@ -5202,7 +5206,8 @@ FcOcctStatus fc_occt_fillet_all(FcOcctSession *session, uint64_t shape,
 }
 
 FcOcctStatus fc_occt_check_shell_member(size_t solid_count, int32_t opening_kept,
-    int32_t require_loss, double removed_volume, FcOcctError *error) noexcept {
+    int32_t require_loss, double volume_before, double removed_volume,
+    FcOcctError *error) noexcept {
   return guarded(error, [&]() -> FcOcctStatus {
     if (solid_count != 1) {
       write_error(error, "hollowing a solid must produce exactly one solid");
@@ -5212,7 +5217,9 @@ FcOcctStatus fc_occt_check_shell_member(size_t solid_count, int32_t opening_kept
       write_error(error, "an opening face remains in the hollowed solid");
       return FC_OCCT_KERNEL;
     }
-    if (require_loss && (!std::isfinite(removed_volume) || removed_volume <= 0.)) {
+    // Open CASCADE can return the input unchanged for a wall that is already
+    // hollow. The sign of the difference is then arbitrary.
+    if (require_loss && !(removed_volume > 1.e-7 * volume_before)) {
       write_error(error, "hollowing did not reduce the volume of the selected solid");
       return FC_OCCT_KERNEL;
     }
@@ -5790,6 +5797,291 @@ static bool roll_faces(const ShapeRecord &input, const FaceNeighbours &adjacent,
   return true;
 }
 
+FcOcctStatus fc_occt_snap(FcOcctSession *session, uint64_t base, uint64_t base_face,
+                          uint64_t target, uint64_t target_face, int32_t ledge,
+                          const double *d, FcOcctCancelFn cancel, void *token,
+                          uint64_t *out_shape, double *removed, FcOcctError *error) noexcept {
+  return guarded(error, [&]() -> FcOcctStatus {
+    if (!session || !out_shape || !removed || !d) return FC_OCCT_INVALID_INPUT;
+    if (!session->shapes.count(base) || !session->shapes.count(target)) return FC_OCCT_UNKNOWN_HANDLE;
+    if (cancelled(cancel, token)) return FC_OCCT_CANCELLED;
+    const double length = d[3], t = d[4], w = d[5], p = d[6], gap = d[9], n = d[10];
+    for (int i = 0; i < 12; ++i)
+      if (!std::isfinite(d[i])) return FC_OCCT_INVALID_INPUT;
+    if (n < 1. || n > 1000. || n != std::floor(n) || length <= t + gap ||
+        t <= 0. || w <= 0. || p <= gap || gap < 0. || d[7] <= 0. || d[8] <= 0. ||
+        d[7] >= std::acos(0.) || d[8] >= std::acos(0.) || d[11] <= 0. ||
+        (n > 1. && d[11] <= w + 2. * gap)) return FC_OCCT_INVALID_INPUT;
+    auto &source = session->shapes.at(base), &stock = session->shapes.at(target);
+    naming_inventory(source);
+    naming_inventory(stock);
+    try {
+      detail::Frame frame(detail::face(source, base_face));
+      const auto start = frame.at(d[0], d[1]);
+      frame.origin = start;
+      frame.x.Rotate(gp_Ax1(start, frame.z), d[2]);
+      frame.y = frame.z.Crossed(frame.x);
+      const auto support = detail::face(stock, target_face);
+      const bool mate = base != target;
+      if (mate && (lip::outward(support).Dot(frame.x) > -1. + 1.e-12 ||
+                   BRepAdaptor_Surface(support).Plane().Distance(start) > detail::eps))
+        throw std::invalid_argument("Place the point on the inner wall plane and aim the hook into that wall.");
+      const double peak = length + p / std::tan(d[8]);
+      const double end = peak + p / std::tan(d[7]);
+      if (!std::isfinite(end) || end <= peak || peak <= length)
+        throw std::invalid_argument("Use less extreme hook angles.");
+      detail::Tools tools;
+      IntCurvesFace_ShapeIntersector ray;
+      if (mate && !ledge) ray.Load(stock.shape, detail::eps);
+      for (int i = 0; i < n; ++i) {
+        if (cancelled(cancel, token)) return FC_OCCT_CANCELLED;
+        const double y = i * d[11], half = w / 2. + gap;
+        const uint64_t key = 16 * i;
+        if (!mate) {
+          const double front = -gap - (ledge ? p : 0.);
+          const auto pt = [&](double x, double z) { return frame.at(x, y - w / 2., z); };
+          tools.polygon(key, {pt(front - t, 0.), pt(front, 0.), pt(front, length),
+                              pt(front + p, peak), pt(front, end), pt(front - t, end)},
+                        gp_Vec(frame.y) * w);
+          tools.footprint += t * w;
+          tools.volume += w * (t * end + p * (end - length) / 2.);
+        } else {
+          const double lo = length - gap - (ledge ? t : 0.);
+          const double hi = ledge ? length - gap : end + gap;
+          const double depth = ledge ? -p : detail::depth(ray, frame.at(0., y, peak), frame.x);
+          tools.polygon(key, {frame.at(0., y - half, lo), frame.at(0., y + half, lo),
+                              frame.at(0., y + half, hi), frame.at(0., y - half, hi)},
+                        gp_Vec(frame.x) * depth);
+          tools.footprint += 2. * half * (hi - lo);
+          tools.volume += 2. * half * (hi - lo) * std::abs(depth);
+        }
+      }
+      return detail::apply(session, base, target, support, tools, mate && !ledge,
+                           cancel, token, out_shape, removed, error);
+    } catch (const std::invalid_argument &e) {
+      write_error(error, e.what());
+      return FC_OCCT_INVALID_INPUT;
+    }
+  });
+}
+
+FcOcctStatus fc_occt_joint(FcOcctSession *session, uint64_t base, uint64_t base_face,
+                           uint64_t target, uint64_t target_face, const double *dimensions,
+                           FcOcctCancelFn cancel, void *token, uint64_t *out_shape,
+                           double *removed, FcOcctError *error) noexcept {
+  return guarded(error, [&]() -> FcOcctStatus {
+    if (!session || !out_shape || !removed || !dimensions) return FC_OCCT_INVALID_INPUT;
+    if (!session->shapes.count(base) || !session->shapes.count(target)) return FC_OCCT_UNKNOWN_HANDLE;
+    if (cancelled(cancel, token)) return FC_OCCT_CANCELLED;
+    auto &first = session->shapes.at(base);
+    auto &part = session->shapes.at(target);
+    naming_inventory(first);
+    naming_inventory(part);
+    try {
+      const bool cut = target != base;
+      const joint::End end(detail::face(first, base_face));
+      const auto support = detail::face(part, target_face);
+      if (cut) {
+        const joint::End mate(support);
+        if (end.center.Distance(mate.center) > detail::eps ||
+            std::abs(end.span - mate.span) > detail::eps ||
+            std::abs(end.thickness - mate.thickness) > detail::eps ||
+            end.normal.Dot(mate.normal) > -1. + 1.e-12 ||
+            std::abs(end.along.Dot(mate.along)) < 1. - 1.e-12)
+          throw std::invalid_argument("Choose matching plate ends that meet face to face.");
+      }
+      const double n = dimensions[0], w = dimensions[1], gap = dimensions[2], r = dimensions[3];
+      if (!std::isfinite(n + w + gap + r) || n < 0. || w < 0. || (n == 0.) == (w == 0.) ||
+          gap < 0. || r < 0. || std::floor(n) != n) return FC_OCCT_INVALID_INPUT;
+      const double count = n > 0. ? n : std::floor(end.span / (2. * w) + 1.e-12);
+      if (count < 1. || count > 1000.)
+        throw std::invalid_argument("Fit between one and 1000 fingers along the plate end.");
+      const double width = n > 0. ? end.span / (2. * n) : w;
+      const double reach = std::sqrt(2.) * r;
+      if (width <= 2. * gap + (2. - std::sqrt(2.)) * r + detail::eps ||
+          reach >= std::min(width / 2. + gap, end.thickness + gap) - detail::eps)
+        throw std::invalid_argument("Reduce the joint clearance or cutter radius, or use wider fingers.");
+      detail::Tools tools;
+      tools.joint_axis = end.along;
+      for (uint64_t i = 0; i < static_cast<uint64_t>(count); ++i) {
+        if (cancelled(cancel, token)) return FC_OCCT_CANCELLED;
+        const double offset = (2. * i + 1. - count) * width;
+        const double play = cut ? gap : 0.;
+        joint::profile(tools, end, i, offset, width + 2. * play, end.thickness + play, cut ? r : 0.);
+      }
+      return detail::apply(session, base, target, support, tools, cut, cancel, token,
+                           out_shape, removed, error);
+    } catch (const std::invalid_argument &e) {
+      write_error(error, e.what());
+      return FC_OCCT_INVALID_INPUT;
+    }
+  });
+}
+
+FcOcctStatus fc_occt_grid(FcOcctSession *session, uint64_t stock, uint64_t face,
+                          uint32_t sides, double size, double wall, double margin, double depth,
+                          FcOcctCancelFn cancel, void *token, uint64_t *out_shape,
+                          double *removed, FcOcctError *error) noexcept {
+  return guarded(error, [&]() -> FcOcctStatus {
+    if (!session || !out_shape || !removed || !std::isfinite(size + wall + margin + depth) ||
+        size <= 0. || wall <= 0. || margin < 0. || depth < 0. ||
+        (sides != 0 && sides != 3 && sides != 4 && sides != 6)) return FC_OCCT_INVALID_INPUT;
+    if (!session->shapes.count(stock)) return FC_OCCT_UNKNOWN_HANDLE;
+    if (cancelled(cancel, token)) return FC_OCCT_CANCELLED;
+    auto &part = session->shapes.at(stock);
+    naming_inventory(part);
+    try {
+      const auto support = detail::face(part, face);
+      const grid::Layout layout(support, sides, size);
+      const auto &frame = layout.frame;
+      const gp_Dir inward = frame.z.Reversed();
+      gp_Trsf local;
+      local.SetTransformation(gp_Ax3(frame.origin, frame.z, frame.x));
+      Bnd_Box box;
+      BRepBndLib::AddOptimal(support.Moved(TopLoc_Location(local)), box, false, false);
+      double x0, y0, z0, x1, y1, z1;
+      box.Get(x0, y0, z0, x1, y1, z1);
+      const double pitch = size + wall, root = std::sqrt(3.);
+      const double dx = sides == 3 ? root * pitch : pitch;
+      const double dy = sides == 3 ? 1.5 * pitch : sides == 4 ? pitch : root * pitch / 2.;
+      const auto index = [](double x) {
+        if (!std::isfinite(x) || std::abs(x) > 9999998.)
+          throw std::invalid_argument("The grid is too fine or too far from the origin.");
+        return static_cast<int>(std::floor(x));
+      };
+      const int r0 = index(y0 / dy) - 1, r1 = index(y1 / dy) + 1;
+      const int c0 = index(x0 / dx) - 1, c1 = index(x1 / dx) + 1;
+      if (int64_t(r1 - r0 + 1) * (c1 - c0 + 1) > 50000 || wall <= detail::eps || size <= detail::eps)
+        throw std::invalid_argument("Increase the cell size or wall to reduce the grid.");
+      detail::Tools tools;
+      IntCurvesFace_ShapeIntersector ray;
+      ray.Load(part.shape, detail::eps);
+      for (int row = r0; row <= r1; ++row) {
+        for (int col = c0; col <= c1; ++col) {
+          for (unsigned half = 0; half <= (sides == 3 ? 1u : 0u); ++half) {
+            if (cancelled(cancel, token)) return FC_OCCT_CANCELLED;
+            const bool stagger = sides != 4 && row % 2 != 0;
+            const double x = dx * (col + (stagger ? 0.5 : 0.) + 0.5 * half);
+            const double y = dy * row + pitch * (sides == 3 ? 0.5 * half : 0.);
+            const auto center = frame.at(x, y);
+            if (BRepClass_FaceClassifier(support, center, detail::eps).State() != TopAbs_IN) continue;
+            const auto wire = layout.opening(center, half);
+            if (!layout.fits(wire, margin)) continue;
+            if (tools.solids.Extent() >= 1000)
+              throw std::invalid_argument("More than 1000 cells fit. Increase cell size, wall or margin.");
+            const double travel = depth ? depth : detail::depth(ray, center, inward);
+            if (depth) {
+              ray.Perform(gp_Lin(center, inward), detail::eps, depth + detail::eps);
+              if (!ray.IsDone() || ray.NbPnt() > 0)
+                throw std::invalid_argument("Reduce the depth to leave a floor or choose Through.");
+            }
+            tools.prism(grid::address(row, col, half), wire, gp_Vec(inward) * travel);
+            tools.footprint += layout.area;
+            tools.volume += layout.area * travel;
+          }
+        }
+      }
+      if (tools.solids.IsEmpty())
+        throw std::invalid_argument("No complete cell fits. Reduce the cell size or margin.");
+      return detail::apply(session, stock, stock, support, tools, true, cancel, token,
+                           out_shape, removed, error);
+    } catch (const std::invalid_argument &e) {
+      write_error(error, e.what());
+      return FC_OCCT_INVALID_INPUT;
+    }
+  });
+}
+
+FcOcctStatus fc_occt_lip(FcOcctSession *session, uint64_t rim, uint64_t rim_face,
+                         uint64_t target, uint64_t target_face, double height, double thickness,
+                         double clearance, double draft, double fillet, FcOcctCancelFn cancel,
+                         void *token, uint64_t *out_shape, double *removed, FcOcctError *error) noexcept {
+  return guarded(error, [&]() -> FcOcctStatus {
+    if (!session || !out_shape || !removed || !std::isfinite(height + thickness + clearance + draft + fillet)
+        || height <= 0. || thickness <= 0. || clearance < 0. || draft < 0. || draft >= std::acos(0.)
+        || fillet < 0. || thickness <= 2. * (height * std::tan(draft) + fillet))
+      return FC_OCCT_INVALID_INPUT;
+    if (!session->shapes.count(rim) || !session->shapes.count(target)) return FC_OCCT_UNKNOWN_HANDLE;
+    if (cancelled(cancel, token)) return FC_OCCT_CANCELLED;
+    auto &source = session->shapes.at(rim), &stock = session->shapes.at(target);
+    naming_inventory(source);
+    naming_inventory(stock);
+    const auto face = [](const ShapeRecord &s, uint64_t i) {
+      if (i >= s.sub_shapes.size() || s.sub_shapes[i].ShapeType() != TopAbs_FACE)
+        throw std::invalid_argument("Choose a planar wall end.");
+      return TopoDS::Face(s.sub_shapes[i]);
+    };
+    const auto wall = face(source, rim_face), support = face(stock, target_face);
+    const auto normal = lip::outward(wall);
+    const bool groove = rim != target;
+    if (groove && (normal.Dot(lip::outward(support)) > -1. + 1.e-12 ||
+        BRepAdaptor_Surface(wall).Plane().Distance(BRepAdaptor_Surface(support).Plane().Location()) > lip::eps)) {
+      write_error(error, "The lid and rim must meet in one plane with opposite normals.");
+      return FC_OCCT_INVALID_INPUT;
+    }
+    lip::Tool tool;
+    try {
+      tool = lip::section(wall, normal, height + (groove ? clearance : 0.), thickness,
+                          groove ? clearance : 0., draft, groove ? 0. : fillet);
+    } catch (const std::invalid_argument &e) {
+      write_error(error, e.what());
+      return FC_OCCT_INVALID_INPUT;
+    }
+    if (cancelled(cancel, token)) return FC_OCCT_CANCELLED;
+    TopTools_ListOfShape objects, tools;
+    objects.Append(stock.shape);
+    tools.Append(tool.solid);
+    BRepAlgoAPI_BooleanOperation operation;
+    operation.SetNonDestructive(true);
+    operation.SetArguments(objects);
+    operation.SetTools(tools);
+    operation.SetOperation(groove ? BOPAlgo_CUT : BOPAlgo_FUSE);
+    Handle(CancelIndicator) indicator = new CancelIndicator(cancel, token);
+    operation.Build(indicator->Start());
+    if (cancelled(cancel, token)) return FC_OCCT_CANCELLED;
+    if (!operation.IsDone() || operation.Modified(support).IsEmpty()) {
+      write_error(error, "The lip and groove must fit on the selected wall ends.");
+      return FC_OCCT_KERNEL;
+    }
+    ShapeRecord result;
+    result.replace_shape(operation.Shape());
+    if (checked_result(result, groove ? "Groove" : "Lip", true, error) != FC_OCCT_OK)
+      return FC_OCCT_KERNEL;
+    *removed = input_volume(stock, session->input_integral) - result.properties->volume;
+    const double expected = volume_integral(tool.solid);
+    double contact = measured_area(support);
+    for (const auto &remaining : operation.Modified(support)) contact -= measured_area(remaining);
+    if (std::abs(contact - tool.footprint) > lip::eps * std::max(1., tool.footprint) ||
+        (groove && operation.IsDeleted(tool.links.back().second))) {
+      write_error(error, "The groove needs a complete floor and the full profile must fit on the selected face.");
+      return FC_OCCT_KERNEL;
+    }
+    if (result.properties->count != stock.properties->count ||
+        std::abs((groove ? *removed : -*removed) - expected) > lip::eps * std::max(1., expected)) {
+      write_error(error, "The full profile does not fit. Check the wall width and lid depth.");
+      return FC_OCCT_KERNEL;
+    }
+    naming_inventory(result);
+    prepare_result(result, {stock.shape}, [&] {
+      naming_operation(result, operation, target, stock);
+      if (groove) {
+        for (size_t i = 0; i < source.sub_shapes.size(); ++i)
+          naming_deleted(result, rim, i, naming_kind(source.sub_shapes[i]));
+      }
+      for (const auto &[from, part] : tool.links) {
+        const auto index = source_slot(source, from);
+        naming_link(result, rim, index, naming_kind(from), 2, part);
+        for (const auto &out : operation.Modified(part))
+          naming_link(result, rim, index, naming_kind(from), 2, out);
+      }
+    });
+    if (cancelled(cancel, token)) return FC_OCCT_CANCELLED;
+    *out_shape = session->next_shape++;
+    session->shapes.emplace(*out_shape, std::move(result));
+    return FC_OCCT_OK;
+  });
+}
+
 FcOcctStatus fc_occt_thread_cylinder(FcOcctSession *session, uint64_t shape, uint64_t face,
                                      double *geometry, FcOcctError *error) noexcept {
   return guarded(error, [&]() -> FcOcctStatus {
@@ -6313,7 +6605,7 @@ FcOcctStatus fc_occt_shell(FcOcctSession *session, uint64_t shape,
       bool opening_kept = false;
       for (const auto &face : faces) opening_kept |= remaining.Contains(face);
       const auto member = fc_occt_check_shell_member(facts.count, opening_kept,
-                                                      !closed && !outward, change, out_error);
+                                                     !closed && !outward, before, change, out_error);
       if (member != FC_OCCT_OK) return member;
       // A retained exterior face must now bound the inside of the wall.
       // Flipping a negative result could also hide a folded wall.
@@ -6578,8 +6870,14 @@ FcOcctStatus fc_occt_tessellate(
           return gp_Pnt(static_cast<float>(point.X()), static_cast<float>(point.Y()),
                         static_cast<float>(point.Z()));
         };
-        const gp_Vec stored_cross =
-            gp_Vec(stored(a), stored(b)).Crossed(gp_Vec(stored(a), stored(c)));
+        const gp_Vec stored1(stored(a), stored(b));
+        const gp_Vec stored2(stored(a), stored(c));
+        // Products are compared, not subtracted. On arm64 the compiler fuses
+        // the subtraction in gp_Vec::Crossed with one of its products, and a
+        // vector crossed with itself then keeps that product's rounding error.
+        const bool collapsed = stored1.Y() * stored2.Z() == stored1.Z() * stored2.Y() &&
+                               stored1.Z() * stored2.X() == stored1.X() * stored2.Z() &&
+                               stored1.X() * stored2.Y() == stored1.Y() * stored2.X();
         // §27C: where a solid closes on an axis — the apex of a cone — Open
         // CASCADE meshes the degenerate edge as several nodes at one point,
         // and the triangles fanning into it have two corners there. Such a
@@ -6592,7 +6890,7 @@ FcOcctStatus fc_occt_tessellate(
         // apex nodes need not coincide in double (on macOS they can differ in
         // the last bits and still narrow to one float point), so the test is
         // made on the stored float corners.
-        if (stored_cross.SquareMagnitude() == 0.0) {
+        if (collapsed) {
           continue;
         }
         if (cross.SquareMagnitude() > 1.0e-24) {

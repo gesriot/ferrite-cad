@@ -14,11 +14,12 @@ gp_Ax2 drawing_frame(int view) {
 }
 
 // A round-over is also a cylinder. Only a full revolution gets an axis.
-void drawing_axes(const TopoDS_Shape &shape, const gp_Ax2 &frame,
+void drawing_axes(const TopoDS_Shape &shape, const TopTools_IndexedMapOfShape &grid, const gp_Ax2 &frame,
                   size_t index, FcOcctLineFn emit, void *output) {
   gp_Trsf projection;
   projection.SetTransformation(gp_Ax3(frame));
   for (TopExp_Explorer it(shape, TopAbs_FACE); it.More(); it.Next()) {
+    if (grid.Contains(it.Current())) continue;
     const BRepAdaptor_Surface surface(TopoDS::Face(it.Current()));
     if (surface.GetType() != GeomAbs_Cylinder ||
         surface.LastUParameter() - surface.FirstUParameter() < 6.283185307 - 1e-7)
@@ -39,7 +40,7 @@ void drawing_axes(const TopoDS_Shape &shape, const gp_Ax2 &frame,
   }
 }
 
-FcOcctStatus project_view(const std::vector<TopoDS_Shape> &placed, int view,
+FcOcctStatus project_view(const std::vector<TopoDS_Shape> &placed, const TopTools_IndexedMapOfShape &grid, int view,
                           size_t index, size_t count, FcOcctProgressFn progress,
                           FcOcctLineFn emit, void *output, FcOcctCancelFn cancel, void *token) {
   if (view < 0 || view > 3) return FC_OCCT_INVALID_INPUT;
@@ -49,7 +50,7 @@ FcOcctStatus project_view(const std::vector<TopoDS_Shape> &placed, int view,
   for (const auto &shape : placed) {
     if (cancelled(cancel, token)) return FC_OCCT_CANCELLED;
     hlr.Load(shape);
-    drawing_axes(shape, frame, index, emit, output);
+    drawing_axes(shape, grid, frame, index, emit, output);
   }
   if (cancelled(cancel, token)) return FC_OCCT_CANCELLED;
   hlr.Update();
@@ -82,6 +83,7 @@ FcOcctStatus project_view(const std::vector<TopoDS_Shape> &placed, int view,
       ranges.Visible(start, t0, end, t1);
       line(kind, start, end);
     }
+    if (!source.IsNull() && grid.Contains(source)) continue;
     for (ranges.InitHidden(status); ranges.MoreHidden(); ranges.NextHidden()) {
       ranges.Hidden(start, t0, end, t1);
       line(kind + 1, start, end);
@@ -132,12 +134,15 @@ private:
 };
 
 FcOcctStatus drawing_lines(FcOcctSession *session, const FcOcctDrawingPart *parts,
-                           size_t count, uint8_t *omitted, const int32_t *views, size_t view_count, double scale,
+                           size_t count, uint8_t *omitted, const uint64_t *walls, size_t wall_count, const int32_t *views, size_t view_count, double scale,
                            uint8_t sheet, FcOcctProgressFn progress,
                            FcOcctLineFn emit, void *output, FcOcctCancelFn cancel,
                            void *token, FcOcctError *error) {
 
   std::map<uint64_t, TopoDS_Shape> meshes;
+  std::map<uint64_t, std::vector<TopoDS_Shape>> copied;
+  TopTools_IndexedMapOfShape grid;
+  if (wall_count && !walls) return FC_OCCT_INVALID_INPUT;
   std::set<uint64_t> incomplete;
   std::vector<TopoDS_Shape> placed;
   for (size_t i = 0; i < count; ++i) {
@@ -154,7 +159,17 @@ FcOcctStatus drawing_lines(FcOcctSession *session, const FcOcctDrawingPart *part
       const auto found = session->shapes.find(id);
       if (found == session->shapes.end()) return FC_OCCT_UNKNOWN_HANDLE;
       // A previous viewport tessellation must never change the exported drawing.
-      const auto shape = BRepBuilderAPI_Copy(found->second.shape, false, false).Shape();
+      BRepBuilderAPI_Copy copy(found->second.shape, false, false);
+      const auto shape = copy.Shape();
+      for (size_t j = 0; j < wall_count; ++j) {
+        if (walls[2 * j] != id) continue;
+        const auto slot = walls[2 * j + 1];
+        naming_inventory(found->second);
+        const auto &parts_of_shape = found->second.sub_shapes;
+        if (slot >= parts_of_shape.size() || parts_of_shape[slot].ShapeType() != TopAbs_FACE)
+          return FC_OCCT_INVALID_INPUT;
+        copied[id].push_back(copy.ModifiedShape(parts_of_shape[slot]));
+      }
       // The wall left beside a thread states no continuity at its seam, and
       // such a line is drawn as a sharp edge of the part.
       BRepLib::EncodeRegularity(shape, 1.e-4);
@@ -219,7 +234,13 @@ FcOcctStatus drawing_lines(FcOcctSession *session, const FcOcctDrawingPart *part
     gp_Trsf location;
     location.SetValues(m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7],
                        m[8], m[9], m[10], m[11]);
-    placed.push_back(definition.Moved(TopLoc_Location(location)));
+    const TopLoc_Location placement(location);
+    placed.push_back(definition.Moved(placement));
+    for (const auto &wall : copied[id]) {
+      auto face = wall.Moved(placement);
+      grid.Add(face);
+      TopExp::MapShapes(face, TopAbs_EDGE, grid);
+    }
   }
   if (cancelled(cancel, token)) return FC_OCCT_CANCELLED;
   if (placed.empty()) {
@@ -228,7 +249,7 @@ FcOcctStatus drawing_lines(FcOcctSession *session, const FcOcctDrawingPart *part
   }
   for (size_t i = 0; i < view_count; ++i) {
     progress(output, 0.45 + 0.55 * i / view_count);
-    const auto status = project_view(placed, views[i], i, view_count, progress,
+    const auto status = project_view(placed, grid, views[i], i, view_count, progress,
                                      emit, output, cancel, token);
     if (status != FC_OCCT_OK) return status;
   }

@@ -19,7 +19,15 @@ mod input;
 mod invariants;
 mod routes;
 
-const LIMIT: Duration = Duration::from_secs(10);
+/// A window that does not answer for this long is frozen. Hosted runners draw
+/// in software and can pause longer than a person's computer.
+fn limit() -> Duration {
+    Duration::from_secs(if std::env::var_os("CI").is_some() {
+        60
+    } else {
+        10
+    })
+}
 
 type Step = (String, bool);
 
@@ -28,6 +36,7 @@ enum Progress {
     Missed,
     Settling,
     Rendered,
+    Closing,
     Done,
 }
 
@@ -120,6 +129,8 @@ fn session(seed: u64, count: usize, replay: Option<Vec<Step>>, progress: &mpsc::
             start.elapsed()
         );
     }
+    progress.send(Progress::Closing).expect("watch");
+    drop(d);
 }
 
 // A timer on the event loop cannot detect an event loop that never returns.
@@ -138,14 +149,16 @@ fn run(
         .expect("window thread");
     let mut trace = Vec::new();
     let mut stage = "window setup";
+    let limit = limit();
     loop {
-        match rx.recv_timeout(LIMIT) {
+        match rx.recv_timeout(limit) {
             Ok(Progress::Started(step)) => {
                 stage = "window response";
                 trace.push(step);
             }
             Ok(Progress::Settling) => stage = "window response",
             Ok(Progress::Rendered) => stage = "document check",
+            Ok(Progress::Closing) => stage = "window closing",
             Ok(Progress::Missed) => {
                 trace.pop();
             }
@@ -168,7 +181,10 @@ fn run(
                 return Err((kind.to_owned(), trace));
             }
             Err(mpsc::RecvTimeoutError::Timeout) => {
-                return Err((format!("10 s timeout during {stage}"), trace));
+                return Err((
+                    format!("{} s timeout during {stage}", limit.as_secs()),
+                    trace,
+                ));
             }
         }
     }
@@ -195,7 +211,7 @@ fn reduce(mut steps: Vec<Step>, mut fails: impl FnMut(Vec<Step>) -> bool) -> Vec
 fn exercise(seed: u64, count: usize, replay: Option<Vec<Step>>) {
     if let Err((error, mut trace)) = run(seed, count, replay) {
         eprintln!("FAIL {seed} {}", json!(trace));
-        if std::env::var_os("FCAD_SHRINK").is_some() && !error.starts_with("10 s") {
+        if std::env::var_os("FCAD_SHRINK").is_some() && !error.contains(" s timeout during ") {
             trace = reduce(trace, |steps| {
                 run(seed, count, Some(steps)).is_err_and(|(why, _)| why == error)
             });
@@ -247,6 +263,25 @@ fn sketch_chamfer_keeps_both_distances_in_a_narrow_panel() {
     play(&mut d, "Two distances");
     d.lesson.rect("Second (mm)");
     d.lesson.capture("chamfer-second");
+}
+
+#[test]
+fn the_shortcut_list_keeps_its_button_in_the_smallest_window() {
+    let Some(lesson) = Lesson::new() else { return };
+    let mut d = Driver::new(lesson);
+    d.settle();
+    crate::ribbon::keys::send(&d.lesson.frame.ctx, '?');
+    d.settle();
+    d.lesson.click(d.lesson.rect("Close"));
+    assert!(d.act("small"));
+    d.settle();
+    // The first frame still centres the list by its size in the large window.
+    crate::ribbon::keys::send(&d.lesson.frame.ctx, '?');
+    d.frame(vec![]);
+    d.lesson.rect("Keyboard shortcuts");
+    d.checks.check(&mut d.lesson, d.size);
+    d.settle();
+    d.checks.check(&mut d.lesson, d.size);
 }
 
 #[test]

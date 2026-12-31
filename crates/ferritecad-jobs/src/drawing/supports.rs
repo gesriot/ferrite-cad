@@ -178,6 +178,7 @@ pub(super) struct Pipe {
 pub(super) struct Model {
     pub pipes: Vec<Pipe>,
     pub threads: BTreeSet<ObjectId>,
+    pub grids: BTreeSet<ObjectId>,
     pub cut: Option<ferritecad_document::SectionView>,
     pub profiles: Vec<ferritecad_kernel::DrawingSection>,
     pub members: BTreeMap<DrawingTarget, Support>,
@@ -215,6 +216,12 @@ impl Model {
         context: &OperationContext,
     ) -> Result<()> {
         let body = object.id;
+        self.grids.extend(
+            objects
+                .iter()
+                .filter(|o| matches!(o.payload, ObjectPayload::Grid(_)))
+                .map(|o| o.id),
+        );
         self.threads.extend(
             objects
                 .iter()

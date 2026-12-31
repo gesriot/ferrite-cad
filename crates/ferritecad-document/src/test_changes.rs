@@ -67,6 +67,8 @@ pub fn added_constraints(changes: &[crate::EditChange]) -> Vec<&crate::SketchCon
             | crate::EditChange::SetFilletVariable { .. }
             | crate::EditChange::SetHoleExtent { .. }
             | crate::EditChange::SetThread { .. }
+            | crate::EditChange::SetSnapStyle { .. }
+            | crate::EditChange::SetGridOptions { .. }
             | crate::EditChange::SetHoleScrew { .. }
             | crate::EditChange::SetHoleHead { .. }
             | crate::EditChange::SetRib { .. }

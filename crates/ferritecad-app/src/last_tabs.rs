@@ -208,6 +208,14 @@ impl Folder {
         self.publish_setting("window-layout", bytes)
     }
 
+    pub(crate) fn read_language(&self) -> Outcome<Option<Vec<u8>>> {
+        self.read_file(self.root.join("interface-language"), None)
+    }
+
+    pub(crate) fn publish_language(&self, bytes: &[u8]) -> Outcome<()> {
+        self.publish_setting("interface-language", bytes)
+    }
+
     fn publish_setting(&self, name: &str, bytes: &[u8]) -> Outcome<()> {
         self.make_folder()?;
         let path = self.root.join(name);

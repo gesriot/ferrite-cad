@@ -26,10 +26,13 @@ impl BasePlane {
         }
     }
     pub(crate) fn action(self) -> &'static str {
+        self.action_in(ferritecad_ui::Language::English)
+    }
+    pub(crate) fn action_in(self, lang: ferritecad_ui::Language) -> &'static str {
         match self {
-            Self::Xy => "Sketch on XY",
-            Self::Xz => "Sketch on XZ",
-            Self::Yz => "Sketch on YZ",
+            Self::Xy => crate::language::tr!(lang, "Sketch on XY"),
+            Self::Xz => crate::language::tr!(lang, "Sketch on XZ"),
+            Self::Yz => crate::language::tr!(lang, "Sketch on YZ"),
         }
     }
     fn axes(self) -> (Vec3, Vec3) {
@@ -166,37 +169,42 @@ impl Tool {
             )
     }
 
-    pub fn label(self) -> &'static str {
+    pub fn text(self) -> ferritecad_ui::Text {
+        use crate::language::text;
         match self {
-            Self::Select => "Select",
-            Self::Project => "Project",
-            Self::Line => "Line",
-            Self::MidLine => "Midpoint line",
-            Self::Axis => "Centerline",
-            Self::TangentArc => "Tangent arc",
-            Self::Ellipse => "Ellipse",
-            Self::Diameter => "2-point circle",
-            Self::ThreeCircle => "3-point circle",
-            Self::TwoTangents => "2 tangents",
-            Self::ThreeTangents => "3 tangents",
-            Self::Circle => "Circle",
-            Self::Point => "Point",
-            Self::Text => "Text",
-            Self::Rectangle => "Rectangle",
-            Self::CenterRectangle => "Center rectangle",
-            Self::ThreePointRectangle => "3-point rectangle",
-            Self::Slot => "Slot",
-            Self::Polygon => "Polygon",
-            Self::ThreePointArc => "3-point arc",
-            Self::CenterArc => "Center arc",
-            Self::Spline => "Spline",
-            Self::Trim => "Trim",
-            Self::Extend => "Extend",
-            Self::Offset => "Offset",
-            Self::Fillet => "Fillet",
-            Self::Chamfer => "Chamfer",
-            Self::Mirror => "Mirror",
+            Self::Select => text!("Select"),
+            Self::Project => text!("Project"),
+            Self::Line => text!("Line"),
+            Self::MidLine => text!("Midpoint line"),
+            Self::Axis => text!("Centerline"),
+            Self::TangentArc => text!("Tangent arc"),
+            Self::Ellipse => text!("Ellipse"),
+            Self::Diameter => text!("2-point circle"),
+            Self::ThreeCircle => text!("3-point circle"),
+            Self::TwoTangents => text!("2 tangents"),
+            Self::ThreeTangents => text!("3 tangents"),
+            Self::Circle => text!("Circle"),
+            Self::Point => text!("Point"),
+            Self::Text => text!("Text"),
+            Self::Rectangle => text!("Rectangle"),
+            Self::CenterRectangle => text!("Center rectangle"),
+            Self::ThreePointRectangle => text!("3-point rectangle"),
+            Self::Slot => text!("Slot"),
+            Self::Polygon => text!("Polygon"),
+            Self::ThreePointArc => text!("3-point arc"),
+            Self::CenterArc => text!("Center arc"),
+            Self::Spline => text!("Spline"),
+            Self::Trim => text!("Trim"),
+            Self::Extend => text!("Extend"),
+            Self::Offset => text!("Offset"),
+            Self::Fillet => text!("Fillet"),
+            Self::Chamfer => text!("Chamfer"),
+            Self::Mirror => text!("Mirror"),
         }
+    }
+
+    pub fn label(self) -> &'static str {
+        self.text().en
     }
 }
 

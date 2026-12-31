@@ -125,7 +125,7 @@ inspect() {
 }
 
 # ---------------------------------------------------------------------------
-# Classification: occt | planegcs | system | unexpected.
+# Classification: occt | planegcs | msvc-runtime | system | unexpected.
 # ---------------------------------------------------------------------------
 
 # Answers into CLASS rather than onto stdout. A closure of this size has a few
@@ -171,6 +171,11 @@ classify() {
             case "$base" in
                 api-ms-win-* | API-MS-WIN-* | ext-ms-* | EXT-MS-*)
                     CLASS=system; return ;;
+                # By name, before asking where it resolved. A runner has these
+                # in System32 because somebody installed them; Windows itself
+                # does not ship them.
+                msvcp140*.dll | vcruntime140*.dll | concrt140*.dll | vccorlib140*.dll)
+                    CLASS=msvc-runtime; return ;;
             esac
             # The second character of the first set is an escaped backslash,
             # which is what a Windows path separator is; shellcheck reads it as
@@ -375,7 +380,10 @@ edges_windows() {
             /following dependencies/ { want = 1; next }
             /^ *Summary/ { want = 0 }
             want && tolower($0) ~ /\.dll[ \t]*$/ {
-                gsub(/^[ \t]+|[ \t]+$/, ""); print
+                gsub(/^[ \t]+|[ \t]+$/, "")
+                # Two spellings of one runtime file would be two members.
+                if (tolower($0) ~ /^(msvcp|vcruntime|concrt|vccorlib)140/) $0 = tolower($0)
+                print
             }
         ' > "$work/node-deps"
 

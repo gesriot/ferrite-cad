@@ -149,25 +149,31 @@ impl Button {
         Self::Midpoint,
         Self::PointOnCurve,
     ];
-    pub fn label(self) -> &'static str {
+    pub fn text(self) -> ferritecad_ui::Text {
+        use crate::language::text;
         match self {
-            Self::Coincident => "Coincident",
-            Self::Horizontal => "Horizontal",
-            Self::Vertical => "Vertical",
-            Self::Parallel => "Parallel",
-            Self::Perpendicular => "Perpendicular",
-            Self::Equal => "Equal",
-            Self::Collinear => "Collinear",
-            Self::Fix => "Fix",
-            Self::Distance => "Distance",
-            Self::Radius => "Radius",
-            Self::Diameter => "Diameter",
-            Self::Angle => "Angle",
-            Self::Tangent => "Tangent",
-            Self::Symmetric => "Symmetric",
-            Self::Midpoint => "Midpoint",
-            Self::PointOnCurve => "Point on curve",
+            Self::Coincident => text!("Coincident"),
+            Self::Horizontal => text!("Horizontal"),
+            Self::Vertical => text!("Vertical"),
+            Self::Parallel => text!("Parallel"),
+            Self::Perpendicular => text!("Perpendicular"),
+            Self::Equal => text!("Equal"),
+            Self::Collinear => text!("Collinear"),
+            Self::Fix => text!("Fix"),
+            Self::Distance => text!("Distance"),
+            Self::Radius => text!("Radius"),
+            Self::Diameter => text!("Diameter"),
+            Self::Angle => text!("Angle"),
+            Self::Tangent => text!("Tangent"),
+            Self::Symmetric => text!("Symmetric"),
+            Self::Midpoint => text!("Midpoint"),
+            Self::PointOnCurve => text!("Point on curve"),
         }
+    }
+
+    #[cfg(test)]
+    pub fn label(self) -> &'static str {
+        self.text().en
     }
     pub fn rule(
         self,

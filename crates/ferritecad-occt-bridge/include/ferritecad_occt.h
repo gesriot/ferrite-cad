@@ -471,7 +471,7 @@ FcOcctStatus fc_occt_section(FcOcctSession *session, const FcOcctDrawingPart *pa
     size_t axis, double offset, double *area, FcOcctLineFn emit, void *output,
     FcOcctCancelFn cancel, void *token, FcOcctError *error) FC_OCCT_NOEXCEPT;
 FcOcctStatus fc_occt_drawing(FcOcctSession *session, const FcOcctDrawingPart *parts,
-    size_t count, uint8_t *omitted, const int32_t *views, size_t view_count, double scale,
+    size_t count, uint8_t *omitted, const uint64_t *walls, size_t wall_count, const int32_t *views, size_t view_count, double scale,
     uint8_t sheet, FcOcctProgressFn progress, FcOcctLineFn emit, void *output, FcOcctCancelFn cancel,
     void *token, FcOcctError *error) FC_OCCT_NOEXCEPT;
 
@@ -797,9 +797,11 @@ FcOcctStatus fc_occt_fillet_all(FcOcctSession *session, uint64_t shape,
                                 void *cancel_context, uint64_t *out_shape,
                                 FcOcctError *out_error) FC_OCCT_NOEXCEPT;
 
-/* Checks the measured solid count, opening membership and volume loss of one member. */
+/* Checks the measured solid count, opening membership and volume loss of one member.
+ * A loss below 1e-7 of the volume before is integration noise. */
 FcOcctStatus fc_occt_check_shell_member(size_t solid_count, int32_t opening_kept,
-    int32_t require_loss, double removed_volume, FcOcctError *error) FC_OCCT_NOEXCEPT;
+    int32_t require_loss, double volume_before, double removed_volume,
+    FcOcctError *error) FC_OCCT_NOEXCEPT;
 
 /*
  * Grow a wall of positive thickness in millimetres. A nonzero outward
@@ -822,6 +824,24 @@ FcOcctStatus fc_occt_delete_faces(FcOcctSession *session, uint64_t shape,
 /* Ten doubles: entry centre, inward axis, diameter, length, bore and through flags. */
 FcOcctStatus fc_occt_thread_cylinder(FcOcctSession *session, uint64_t shape, uint64_t face,
                                      double *geometry, FcOcctError *error) FC_OCCT_NOEXCEPT;
+/* Same target builds the lip. A different target cuts the matching groove. */
+FcOcctStatus fc_occt_snap(FcOcctSession *session, uint64_t base, uint64_t base_face,
+                          uint64_t target, uint64_t target_face, int32_t ledge,
+                          const double *dimensions, FcOcctCancelFn cancel, void *token,
+                          uint64_t *out_shape, double *removed, FcOcctError *error) FC_OCCT_NOEXCEPT;
+FcOcctStatus fc_occt_grid(FcOcctSession *session, uint64_t stock, uint64_t face,
+                          uint32_t sides, double size, double wall, double margin, double depth,
+                          FcOcctCancelFn cancel, void *token, uint64_t *out_shape,
+                          double *removed, FcOcctError *error) FC_OCCT_NOEXCEPT;
+FcOcctStatus fc_occt_joint(FcOcctSession *session, uint64_t base, uint64_t base_face,
+                          uint64_t target, uint64_t target_face,
+                          const double *dimensions, FcOcctCancelFn cancel, void *token,
+                          uint64_t *out_shape, double *removed, FcOcctError *error) FC_OCCT_NOEXCEPT;
+FcOcctStatus fc_occt_lip(FcOcctSession *session, uint64_t rim, uint64_t rim_face,
+                         uint64_t target, uint64_t target_face, double height, double thickness,
+                         double clearance, double draft, double fillet, FcOcctCancelFn cancel,
+                         void *token, uint64_t *out_shape, double *removed,
+                         FcOcctError *error) FC_OCCT_NOEXCEPT;
 FcOcctStatus fc_occt_thread(FcOcctSession *session, uint64_t shape, uint64_t face,
                             double size, double pitch, double length, double gap,
                             int32_t left, int32_t reverse, int32_t chamfer, int32_t cosmetic,

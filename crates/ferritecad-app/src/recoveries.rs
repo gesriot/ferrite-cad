@@ -94,17 +94,28 @@ impl Recoveries {
     }
 
     /// The words this frame shows. The list is empty while hidden.
+    #[cfg(test)]
     pub(crate) fn offers(&self) -> Vec<ferritecad_ui::RecoveryOffer<'_>> {
+        self.offers_in(ferritecad_ui::Language::English)
+    }
+
+    pub(crate) fn offers_in(
+        &self,
+        lang: ferritecad_ui::Language,
+    ) -> Vec<ferritecad_ui::RecoveryOffer<'_>> {
         if self.hidden {
             return Vec::new();
         }
         self.offers
             .iter()
             .map(|summary| {
-                let date = crate::dates::Date::new(summary.written_unix_ms, crate::dates::now());
+                let date =
+                    crate::dates::Date::new_in(summary.written_unix_ms, crate::dates::now(), lang);
+                let contents =
+                    crate::language::phrases::translate_contents(lang, &summary.contents);
                 ferritecad_ui::RecoveryOffer {
                     name: &summary.name,
-                    written: format!("{} · {}", date.short, summary.contents),
+                    written: format!("{} · {contents}", date.short),
                     exact: date.exact,
                 }
             })

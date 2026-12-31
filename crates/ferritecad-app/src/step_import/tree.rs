@@ -27,20 +27,23 @@ struct Part {
 }
 
 pub(super) fn findings(ui: &mut egui::Ui, step: &ImportedStep) {
+    let lang = ferritecad_ui::Language::from_ui(ui);
     if !step.diagnostics_at_import.is_empty() {
-        ui.collapsing(
-            format!("Reader notes ({})", step.diagnostics_at_import.len()),
-            |ui| {
-                egui::ScrollArea::vertical()
-                    .id_salt("reading notes")
-                    .max_height(96.)
-                    .show(ui, |ui| {
-                        for message in &step.diagnostics_at_import {
-                            ui.label(message.to_string());
-                        }
-                    });
-            },
-        );
+        egui::CollapsingHeader::new(crate::language::phrases::reader_notes(
+            lang,
+            step.diagnostics_at_import.len(),
+        ))
+        .id_salt("Reader notes")
+        .show(ui, |ui| {
+            egui::ScrollArea::vertical()
+                .id_salt("reading notes")
+                .max_height(96.)
+                .show(ui, |ui| {
+                    for message in &step.diagnostics_at_import {
+                        ui.label(message.to_string());
+                    }
+                });
+        });
     }
 }
 
@@ -110,10 +113,11 @@ impl Tree {
     }
 
     fn placements(&mut self, ui: &mut egui::Ui) -> Option<OccurrenceId> {
+        let lang = ferritecad_ui::Language::from_ui(ui);
         ui.add(
             egui::TextEdit::singleline(&mut self.search)
                 .desired_width(f32::INFINITY)
-                .hint_text("Find part…"),
+                .hint_text(crate::language::tr!(lang, "Find part…")),
         );
         let filter = self.search.to_lowercase();
         let rows: Vec<_> = self
@@ -123,7 +127,11 @@ impl Tree {
             .filter(|(_, part)| part.lower.contains(&filter))
             .collect();
         let count = rows.iter().filter(|(_, part)| part.available).count();
-        ui.small(format!("Parts: {} · Available: {count}", rows.len()));
+        ui.small(crate::language::phrases::step_parts_summary(
+            lang,
+            rows.len(),
+            count,
+        ));
         let height = ui.spacing().interact_size.y;
         let mut scroll = egui::ScrollArea::vertical()
             .id_salt("occurrences")
@@ -139,8 +147,12 @@ impl Tree {
         }
         scroll.show_rows(ui, height, rows.len(), |ui, visible| {
             for &(i, part) in &rows[visible] {
-                let state = if part.available { "" } else { "Body · " };
-                let label = format!("{}. {state}{}", i + 1, part.name);
+                let body_tag = crate::language::tr!(lang, "Body");
+                let label = if part.available {
+                    format!("{}. {}", i + 1, part.name)
+                } else {
+                    format!("{}. {body_tag} · {}", i + 1, part.name)
+                };
                 let selected = self.selected == Some(part.occurrence);
                 let button = egui::Button::selectable(selected, &label).truncate();
                 // Justified in a left layout, so that long and short names line up.
@@ -169,10 +181,14 @@ impl Tree {
         id: ObjectId,
         choice: Option<OccurrenceId>,
     ) -> Option<Form> {
+        let lang = ferritecad_ui::Language::from_ui(ui);
         let mut form = None;
         ui.horizontal_wrapped(|ui| {
             if ui
-                .add_enabled(choice.is_some(), egui::Button::new("Make body"))
+                .add_enabled(
+                    choice.is_some(),
+                    egui::Button::new(crate::language::tr!(lang, "Make body")),
+                )
                 .clicked()
                 && let Some(occ) = choice
             {
@@ -187,16 +203,23 @@ impl Tree {
             }
             let any = self.parts.iter().any(|p| p.available);
             if ui
-                .add_enabled(any, egui::Button::new("Make all bodies"))
-                .on_hover_text(
-                    "Convert every usable part in this file, including parts outside the search.",
+                .add_enabled(
+                    any,
+                    egui::Button::new(crate::language::tr!(lang, "Make all bodies")),
                 )
+                .on_hover_text(crate::language::tr!(
+                    lang,
+                    "Convert every usable part in this file, including parts outside the search."
+                ))
                 .clicked()
             {
                 form = Some(Form::new(Operation::Convert(id), self.version));
             }
         });
-        if ui.button("Replace source…").clicked() {
+        if ui
+            .button(crate::language::tr!(lang, "Replace source…"))
+            .clicked()
+        {
             form = Some(Form::new(Operation::Replace(id), self.version));
         }
         form
@@ -257,7 +280,8 @@ impl Editor {
     }
 
     pub(crate) fn model(&mut self, ui: &mut egui::Ui, source: Option<&Source>, enabled: bool) {
-        let mut button = egui::Button::new("Import STEP…");
+        let lang = ferritecad_ui::Language::from_ui(ui);
+        let mut button = egui::Button::new(crate::language::tr!(lang, "Import STEP…"));
         if source.is_none() {
             // The start page lists this under New and Open.
             button = button.min_size(egui::vec2(ui.available_width(), 32.));

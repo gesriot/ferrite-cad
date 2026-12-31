@@ -12,9 +12,13 @@ pub(crate) fn sync(
     prepared: &mut PreparedSnapshot,
     accepted: &mut Accepted,
     editor: &super::Editor,
+    visibility: &ferritecad_viewport::Visibility,
+    catalogue: &[ferritecad_scene::CatalogueEntry],
+    source: Option<&crate::sketch_facts::Source>,
 ) -> Result<()> {
     let filter = editor.filter();
-    if accepted.mode_filter != filter {
+    let changed = accepted.visibility(visibility.hidden_in(prepared.snapshot()), catalogue, source);
+    if changed || accepted.mode_filter != filter {
         let drawings = accepted.drawings_except(filter.flatten())?;
         renderer.replace_sketches(prepared, &drawings)?;
         accepted.mode_filter = filter;

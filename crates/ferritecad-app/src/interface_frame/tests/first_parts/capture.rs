@@ -6,6 +6,11 @@ pub(super) const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Bgra8Unorm;
 
 impl Lesson {
     pub(super) fn draw_frame(&mut self, size: (u32, u32)) -> wgpu::Texture {
+        self.draw_scaled(size, 1.)
+    }
+
+    /// `size` is in physical pixels.
+    pub(super) fn draw_scaled(&mut self, size: (u32, u32), scale: f32) -> wgpu::Texture {
         let r = &mut self.renderer;
         let f = &self.frame;
         let w = &f.window;
@@ -53,7 +58,7 @@ impl Lesson {
             w.input.region(),
         )
         .expect("draw model");
-        let primitives = ctx.tessellate(self.output.shapes.clone(), 1.);
+        let primitives = ctx.tessellate(self.output.shapes.clone(), scale);
         paint(
             &mut self.interface,
             r.device(),
@@ -61,7 +66,7 @@ impl Lesson {
             &view,
             &egui_wgpu::ScreenDescriptor {
                 size_in_pixels: [width, height],
-                pixels_per_point: 1.,
+                pixels_per_point: scale,
             },
             &primitives,
             &mut self.output.textures_delta,

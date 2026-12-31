@@ -17,15 +17,34 @@ This does not change the historical measurements.
 
 ## Current static OCCT layout
 
-On a local Apple silicon release build from the pinned OCCT 8.0.1 sources,
-[`tools/runtime-closure.sh`](../tools/runtime-closure.sh) finds no separate
-OCCT toolkit in either product binary's loader graph. Each binary loads one
-PlaneGCS library (612 800 bytes at the build prefix), plus system libraries.
-There are no unaccounted-for dependencies. The CLI is 33 685 728 bytes and the
-viewer 45 485 152 bytes before staging. The staged bundle and OCCT licence
-texts contain seven files totalling 79 350 758 bytes; there is no `libTK*`
-file. The CLI rebuilt the plate fixture after both native build directories
-were hidden.
+On an Apple silicon release build with pinned OCCT 8.0.2,
+[`tools/runtime-closure.sh`](../tools/runtime-closure.sh) found one shipped
+library per executable, the same `libplanegcs.dylib` (612 800 bytes before
+staging). The CLI was 48 574 224 bytes and the viewer 62 165 872 bytes.
+The staged application and OCCT licence texts contained eight files
+totalling 110 818 457 bytes, including the application icon.
+
+The macOS linker drops unused dynamic libraries from each image. This reduced
+direct imports from seven to three for the CLI and from 17 to 13 for the
+viewer. The native checks of both the staged and extracted bundle inspect
+`otool -L` after rewriting the load commands. Both binaries must import
+`@rpath/libplanegcs.dylib`. The CLI's only other imports are `libSystem` and
+`libc++`. The viewer retains AppKit and Metal and drops the direct imports of
+IOKit, QuartzCore, ApplicationServices and libiconv. Frameworks can still
+load their own dependencies.
+
+On an M4, `DYLD_PRINT_INITIALIZERS=1` reported 471 initializers for
+`ferritecad --help` before this change and 67 after. The table gives elapsed
+milliseconds from process creation through exit (median and 10th–90th
+percentiles) and median peak RSS in MiB. Each command ran 30 times per
+release build in interleaved random order after three warm-ups. Both
+rebuilds used `--cold`. The one-minute load average was 9.54 on ten cores.
+
+| Command | Before (ms) | After (ms) | Peak RSS before | Peak RSS after |
+| --- | ---: | ---: | ---: | ---: |
+| `--help` | 8.40 (8.20–8.60) | 4.97 (4.82–5.18) | 10.69 | 6.00 |
+| Rebuild a 40 × 30 × 20 mm box | 9.74 (9.53–9.92) | 6.25 (6.10–6.39) | 17.88 | 13.23 |
+| Rebuild a 240 × 40 × 10 mm plate with 20 through holes | 22.56 (22.18–22.81) | 19.06 (18.54–19.32) | 26.37 | 21.81 |
 
 The [three-platform runtime layout run](https://github.com/gesriot/ferrite-cad/actions/runs/46437413302)
 measured the release binaries and packages at commit `b881582d`:
@@ -292,11 +311,31 @@ exists `codesign` reads the directory as a bundle and a signature sealing no
 resources stops verifying. Both files are delivered files with an owner, a
 digest in the package manifest and a place in the extracted archive.
 
-**Windows.** `bin/`, with the executables and the PlaneGCS DLL beside them, which is the
-only layout the loader resolves without an environment variable. There is no run
-path on this platform. `planegcs.lib` is linker metadata and is not part of the
+**Windows.** `bin/`, with the executables, the PlaneGCS DLL and the Visual C++ runtime
+beside them, which is the only layout the loader resolves without an environment
+variable. There is no run path on this platform. `planegcs.lib` is linker metadata and is not part of the
 runtime layout: it holds no planegcs implementation and must not be shipped as
 if it were one.
+
+The Windows SDK resource compiler embeds the same application artwork at
+16, 24, 32, 48, 64, 128 and 256 pixels in each staged executable. Both use
+the workspace version from `Cargo.toml` through the native inventory. The
+archive check reads the icon group, PNG dimensions and version information
+back from both extracted executables. The viewer also supplies its window
+and taskbar icons directly to Windows.
+
+A new Windows 11 has no Visual C++ runtime, so the package carries the four
+DLLs its programs import: `msvcp140.dll`, `msvcp140_2.dll`, `vcruntime140.dll`
+and `vcruntime140_1.dll`, 1.2 MB in all. They come unmodified from Microsoft's
+package pinned in `tools/msvc-runtime/pin.env`. The fetch refuses a runtime
+older than the toolset that links the product. Linking the runtime statically
+would avoid the files and would mean building Open CASCADE and PlaneGCS again
+for that model, with a separate heap in each module.
+
+The archive check reads the import table of every extracted program and
+library. Each name has to be in the package or in
+`tools/native/windows-system.txt`, the libraries of a new Windows 11. The
+check does not ask the runner, which has the runtime installed.
 
 ## How the check refuses to pass for the wrong reason
 

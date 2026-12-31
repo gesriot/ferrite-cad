@@ -71,10 +71,11 @@ impl App {
                                 self.sessions
                                     .export_source()
                                     .is_some_and(|s| s.version() == source.version)
-                                    && self.creates.sketch.viewport.begin_base(
+                                    && self.creates.sketch.viewport.begin_base_in(
                                         doc,
                                         source,
                                         crate::sketch_mode::BasePlane::Xy,
+                                        ferritecad_ui::Language::of(&live.egui),
                                     )
                             })));
                 if !ready || !self.creates.sketch.viewport.read_outline(path) {

@@ -238,6 +238,14 @@ fn change_json(change: &EditChange) -> Value {
             json!({"kind":"set_hole_extent","object":object,
                 "extent":hole_dimensions(json!(extent))})
         }
+        EditChange::SetSnapStyle { object, style } => {
+            json!({"kind":"set_snap_style","object":object,"style":style})
+        }
+        EditChange::SetGridOptions {
+            object,
+            cell,
+            through,
+        } => json!({"kind":"set_grid_options","object":object,"cell":cell,"through":through}),
         EditChange::SetThread { object, spec } => {
             json!({"kind":"set_thread","object":object,"spec":spec})
         }
@@ -679,6 +687,65 @@ fn feature_json(feature: &ferritecad_document::FeatureAddition) -> Value {
         F::DeleteFaces { faces } => json!({
             "kind":"delete_faces","faces":references_json(faces)
         }),
+        F::Hook {
+            faces,
+            style,
+            dimensions: d,
+        } => json!({"kind":"hook","faces":references_json(faces),"style":style,"dimensions":{
+            "x":{"expression":d.x.source},
+            "y":{"expression":d.y.source},
+            "direction":{"expression":d.direction.source},
+            "length":{"expression":d.length.source},
+            "thickness":{"expression":d.thickness.source},
+            "width":{"expression":d.width.source},
+            "reach":{"expression":d.reach.source},
+            "entry":{"expression":d.entry.source},
+            "release":{"expression":d.release.source},
+            "clearance":{"expression":d.clearance.source},
+            "count":{"expression":d.count.source},
+            "pitch":{"expression":d.pitch.source}
+        }}),
+        F::Catch { faces, hook } => {
+            json!({"kind":"catch","faces":references_json(faces),"hook":hook})
+        }
+        F::Grid {
+            faces,
+            cell,
+            through,
+            dimensions: d,
+        } => {
+            json!({"kind":"grid","faces":references_json(faces),"cell":cell,"through":through,"dimensions":{
+                "size":{"expression":d.size.source},
+                "wall":{"expression":d.wall.source},
+                "margin":{"expression":d.margin.source},
+                "depth":{"expression":d.depth.source}
+            }})
+        }
+        F::Fingers {
+            faces,
+            dimensions: d,
+        } => json!({"kind":"fingers","faces":references_json(faces),"dimensions":{
+            "count":{"expression":d.count.source},
+            "width":{"expression":d.width.source},
+            "clearance":{"expression":d.clearance.source},
+            "radius":{"expression":d.radius.source}
+        }}),
+        F::Sockets { faces, fingers } => {
+            json!({"kind":"sockets","faces":references_json(faces),"fingers":fingers})
+        }
+        F::Lip {
+            faces,
+            dimensions: d,
+        } => json!({
+            "kind":"lip","faces":references_json(faces),"dimensions":{
+                "height":{"expression":d.height.source}, "thickness":{"expression":d.thickness.source},
+                "clearance":{"expression":d.clearance.source},"draft":{"expression":d.draft.source},
+                "fillet":{"expression":d.fillet.source}
+            }
+        }),
+        F::Groove { faces, lip } => {
+            json!({"kind":"groove","faces":references_json(faces),"lip":lip})
+        }
         F::Thread { faces, spec } => {
             json!({"kind":"thread","faces":references_json(faces),"spec":spec})
         }

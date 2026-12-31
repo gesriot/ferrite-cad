@@ -326,6 +326,13 @@ fn describe(
         ObjectPayload::Sweep(s) => sweep_detail(s),
         ObjectPayload::Helix(h) => helix_detail(h, meta),
         ObjectPayload::Loft(loft) => loft_detail(loft),
+        ObjectPayload::Hook(h) => hook_detail(h, objects),
+        ObjectPayload::Catch(c) => format!("matching hook {}", c.hook),
+        ObjectPayload::Grid(g) => grid_detail(g),
+        ObjectPayload::Fingers(h) => fingers_detail(h),
+        ObjectPayload::Sockets(c) => format!("matching fingers {}", c.fingers),
+        ObjectPayload::Lip(l) => lip_detail(l, meta),
+        ObjectPayload::Groove(g) => format!("matching lip {}", g.lip),
         ObjectPayload::Thread(t) => t.spec.to_string(),
         ObjectPayload::DeleteFaces(d) => face_count(d.faces.len()),
         ObjectPayload::MoveFaces(d) => motion_detail(d, meta),
@@ -643,6 +650,22 @@ pub(super) fn rib_detail(
     )
 }
 
+pub(super) fn lip_detail(
+    l: &ferritecad_document::Lip,
+    meta: &ferritecad_document::DocumentMeta,
+) -> String {
+    let units = ferritecad_document::SketchUnits::from(meta);
+    let [h, w, gap, draft, radius] = l.dimensions.values();
+    format!(
+        "height {}, thickness {}, clearance {}, draft {}, top radius {}",
+        units.length(h),
+        units.length(w),
+        units.length(gap),
+        units.angle(draft),
+        units.length(radius)
+    )
+}
+
 pub(super) fn boss_detail(
     h: &ferritecad_document::Boss,
     meta: &ferritecad_document::DocumentMeta,
@@ -664,4 +687,33 @@ pub(super) fn boss_detail(
         units.angle(h.draft.value()),
         units.length(h.fillet.value())
     )
+}
+
+pub(super) fn hook_detail(h: &ferritecad_document::Hook, objects: &[ObjectRecord]) -> String {
+    format!(
+        "{:?}, count {}, length {} mm, clearance {} mm – {}",
+        h.style,
+        h.dimensions.count.value(),
+        h.dimensions.length.value(),
+        h.dimensions.clearance.value(),
+        h.dimensions.strain_note(h.material(objects))
+    )
+}
+
+pub(super) fn grid_detail(g: &ferritecad_document::Grid) -> String {
+    let [size, wall, margin, depth] = g.dimensions.values();
+    let extent = if g.through {
+        "through".into()
+    } else {
+        format!("{depth} mm deep")
+    };
+    format!(
+        "{:?}, {size} mm opening, {wall} mm wall, {margin} mm margin, {extent}",
+        g.cell
+    )
+}
+
+pub(super) fn fingers_detail(h: &ferritecad_document::Fingers) -> String {
+    let [n, w, c, r] = h.dimensions.values();
+    format!("count {n}, width {w} mm, clearance {c} mm, cutter radius {r} mm")
 }

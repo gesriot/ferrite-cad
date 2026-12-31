@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! A small editor in Details. The committed model owns every reported number.
+use crate::language::{Language, phrases, tr};
 use crate::sketch_facts::Source;
 use ferritecad_document::{DocumentVersion, EditChange, Material};
 use ferritecad_jobs::EditRequest;
@@ -59,20 +60,31 @@ impl Draft {
         unit: Unit,
         saved: Option<&Material>,
     ) -> Option<Option<Material>> {
+        let lang = Language::from_ui(ui);
         let (symbol, scale) = Material::density_unit(unit);
+        let preset_label = |name: &str| match name {
+            "Aluminium" => tr!(lang, "Aluminium"),
+            "Steel" => tr!(lang, "Steel"),
+            "Copper" => tr!(lang, "Copper"),
+            "Brass" => tr!(lang, "Brass"),
+            _ => tr!(lang, "Custom"),
+        };
         egui::ComboBox::from_id_salt("material")
-            .selected_text(self.preset.map_or("Custom", |i| PRESETS[i].0))
+            .selected_text(
+                self.preset
+                    .map_or(tr!(lang, "Custom"), |i| preset_label(PRESETS[i].0)),
+            )
             .show_ui(ui, |ui| {
                 for (i, (name, density)) in PRESETS.into_iter().enumerate() {
                     if ui
-                        .selectable_value(&mut self.preset, Some(i), name)
+                        .selectable_value(&mut self.preset, Some(i), preset_label(name))
                         .clicked()
                     {
                         self.name = name.to_owned();
                         self.density = (density / scale).to_string();
                     }
                 }
-                ui.selectable_value(&mut self.preset, None, "Custom");
+                ui.selectable_value(&mut self.preset, None, tr!(lang, "Custom"));
             });
         let value = if let Some(i) = self.preset {
             let (name, density) = PRESETS[i];
@@ -82,9 +94,9 @@ impl Draft {
             }
             Ok(material)
         } else {
-            ui.label("Name");
+            ui.label(tr!(lang, "Name"));
             ui.text_edit_singleline(&mut self.name);
-            ui.label(format!("Density ({symbol})"));
+            ui.label(phrases::density_label(lang, symbol));
             ui.add(ferritecad_ui::number(egui::TextEdit::singleline(
                 &mut self.density,
             )));
@@ -112,14 +124,14 @@ impl Draft {
             if ui
                 .add_enabled(
                     value.as_ref().is_ok_and(|m| Some(m) != saved),
-                    egui::Button::new("Apply material"),
+                    egui::Button::new(tr!(lang, "Apply material")),
                 )
                 .clicked()
             {
                 result = Some(value.ok());
             }
             if ui
-                .add_enabled(saved.is_some(), egui::Button::new("Clear"))
+                .add_enabled(saved.is_some(), egui::Button::new(tr!(lang, "Clear")))
                 .clicked()
             {
                 result = Some(None);
@@ -138,6 +150,7 @@ impl Editor {
         object: ObjectId,
         idle: bool,
     ) {
+        let lang = Language::from_ui(ui);
         let Some(row) = source.mass.bodies.iter().find(|r| r.body == object) else {
             return;
         };
@@ -152,33 +165,35 @@ impl Editor {
         }
         let draft = self.draft.as_mut().expect("selected body");
         ui.add_enabled_ui(idle && source.refusal.is_none(), |ui| {
-            ui.collapsing("Material", |ui| {
-                if let Some(material) = draft.fields(ui, unit, saved) {
-                    self.pending = Some(EditRequest {
-                        source: path.into(),
-                        destination: Default::default(),
-                        expected: draft.version,
-                        changes: vec![EditChange::SetMaterial { object, material }],
-                    });
-                }
-            });
+            egui::CollapsingHeader::new(tr!(lang, "Material"))
+                .id_salt("Material")
+                .show(ui, |ui| {
+                    if let Some(material) = draft.fields(ui, unit, saved) {
+                        self.pending = Some(EditRequest {
+                            source: path.into(),
+                            destination: Default::default(),
+                            expected: draft.version,
+                            changes: vec![EditChange::SetMaterial { object, material }],
+                        });
+                    }
+                });
         });
         if let Some(material) = saved {
             ui.label(material.description(unit));
             if let Some(properties) = row.properties {
                 ui.label(properties.description(unit));
             } else {
-                ui.label("Mass unavailable for this result.");
+                ui.label(tr!(lang, "Mass unavailable for this result."));
             }
         } else {
-            ui.label("Choose a material to calculate mass.");
+            ui.label(tr!(lang, "Choose a material to calculate mass."));
         }
         if source.mass.bodies.len() > 1 {
-            ui.strong("Total");
+            ui.strong(tr!(lang, "Total"));
             if let Some(properties) = source.mass.total {
                 ui.label(properties.description(unit));
             } else {
-                ui.label("Each body needs a material and a valid result.");
+                ui.label(tr!(lang, "Each body needs a material and a valid result."));
             }
         }
     }

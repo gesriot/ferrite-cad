@@ -266,6 +266,11 @@ impl crate::sketch::Editor {
         context: bool,
         shift: bool,
     ) -> bool {
+        // Repeated wall clicks place a hook, even inside the double-click interval.
+        if !context && self.shells.placing_hook() {
+            self.chains.last = None;
+            return false;
+        }
         let form = self.picker().is_some();
         if self.active() && !form {
             // The first click can supply the input that opens an edge list.

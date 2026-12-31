@@ -127,6 +127,7 @@ readonly NATIVE_WORKFLOW='.github/workflows/runtime-layout.yml'
 readonly NATIVE_SCHEMA='tools/native/inventory.schema.json'
 readonly NATIVE_OCCT_PIN='tools/occt/pin.env'
 readonly NATIVE_PLANEGCS_PIN='tools/planegcs/pin.env'
+readonly NATIVE_MSVC_PIN='tools/msvc-runtime/pin.env'
 
 # The shape of the inventory document itself. Bumped when the layout changes
 # in a way a consumer would have to notice; the packager of §21A-2b2b reads it
@@ -174,6 +175,8 @@ native_load_pins() {
     . "$NATIVE_OCCT_PIN"
     # shellcheck source=tools/planegcs/pin.env
     . "$NATIVE_PLANEGCS_PIN"
+    # shellcheck source=tools/msvc-runtime/pin.env
+    . "$NATIVE_MSVC_PIN"
     local v
     for v in OCCT_TAG OCCT_VERSION OCCT_COMMIT OCCT_SHA256 OCCT_ARCHIVE_URL \
              FCAD_PLANEGCS_FREECAD_TAG FCAD_PLANEGCS_FREECAD_URL \
@@ -181,7 +184,9 @@ native_load_pins() {
              FCAD_PLANEGCS_EIGEN_VERSION FCAD_PLANEGCS_EIGEN_URL \
              FCAD_PLANEGCS_EIGEN_SHA256 \
              FCAD_PLANEGCS_BOOST_VERSION FCAD_PLANEGCS_BOOST_URL \
-             FCAD_PLANEGCS_BOOST_SHA256; do
+             FCAD_PLANEGCS_BOOST_SHA256 \
+             FCAD_MSVC_RUNTIME_VERSION FCAD_MSVC_RUNTIME_URL \
+             FCAD_MSVC_RUNTIME_SHA256; do
         [ -n "${!v:-}" ] || native_die "the pins do not set $v"
     done
 }

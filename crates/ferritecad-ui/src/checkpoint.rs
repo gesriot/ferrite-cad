@@ -4,6 +4,8 @@
 //! made, restored or deleted, and what doing so changes belong to the window and
 //! the library behind it.
 
+use crate::i18n::{Language, ui_tr};
+
 /// The section's heading.
 pub const CHECKPOINTS_HEADING: &str = "Checkpoints";
 /// Keeps the current model under the typed name.
@@ -53,46 +55,68 @@ pub fn checkpoint_panel(
     panel: CheckpointPanel<'_>,
     name: &mut String,
 ) -> CheckpointChoice {
+    let lang = Language::from_ui(ui);
     let mut choice = CheckpointChoice::Waiting;
-    egui::CollapsingHeader::new(format!("{CHECKPOINTS_HEADING} ({})", panel.rows.len()))
-        .id_salt(CHECKPOINTS_HEADING)
-        .show(ui, |ui| {
+    egui::CollapsingHeader::new(format!(
+        "{} ({})",
+        ui_tr!(lang, "Checkpoints"),
+        panel.rows.len()
+    ))
+    .id_salt(CHECKPOINTS_HEADING)
+    .show(ui, |ui| {
+        ui.horizontal_wrapped(|ui| {
+            ui.add(egui::TextEdit::singleline(name).hint_text(ui_tr!(lang, "Checkpoint name")));
+            if ui
+                .add_enabled(
+                    panel.create.is_ok(),
+                    egui::Button::new(ui_tr!(lang, "Create checkpoint")),
+                )
+                .clicked()
+            {
+                choice = CheckpointChoice::Create;
+            }
+        });
+        if let Err(reason) = panel.create {
+            ui.weak(reason);
+        }
+        for (index, row) in panel.rows.iter().enumerate() {
             ui.horizontal_wrapped(|ui| {
-                ui.add(egui::TextEdit::singleline(name).hint_text("Checkpoint name"));
+                let line = match (lang, row.current) {
+                    (Language::English, true) => {
+                        format!("{} – {} · on screen", row.name, row.created)
+                    }
+                    (Language::English, false) => format!("{} – {}", row.name, row.created),
+                    (Language::Russian, true) => {
+                        format!("{} – {} · на экране", row.name, row.created)
+                    }
+                    (Language::Russian, false) => format!("{} – {}", row.name, row.created),
+                };
+                ui.label(line).on_hover_text(row.exact);
                 if ui
-                    .add_enabled(panel.create.is_ok(), egui::Button::new(CREATE_CHECKPOINT))
+                    .add_enabled(
+                        panel.act.is_ok(),
+                        egui::Button::new(ui_tr!(lang, "Restore")),
+                    )
                     .clicked()
                 {
-                    choice = CheckpointChoice::Create;
+                    choice = CheckpointChoice::Restore(index);
+                }
+                if ui
+                    .add_enabled(
+                        panel.act.is_ok(),
+                        egui::Button::new(ui_tr!(lang, "Delete…")),
+                    )
+                    .clicked()
+                {
+                    choice = CheckpointChoice::Delete(index);
                 }
             });
-            if let Err(reason) = panel.create {
-                ui.weak(reason);
-            }
-            for (index, row) in panel.rows.iter().enumerate() {
-                ui.horizontal_wrapped(|ui| {
-                    let marker = if row.current { " · on screen" } else { "" };
-                    ui.label(format!("{} – {}{marker}", row.name, row.created))
-                        .on_hover_text(row.exact);
-                    if ui
-                        .add_enabled(panel.act.is_ok(), egui::Button::new(RESTORE_CHECKPOINT))
-                        .clicked()
-                    {
-                        choice = CheckpointChoice::Restore(index);
-                    }
-                    if ui
-                        .add_enabled(panel.act.is_ok(), egui::Button::new(DELETE_CHECKPOINT))
-                        .clicked()
-                    {
-                        choice = CheckpointChoice::Delete(index);
-                    }
-                });
-            }
-            if let (Err(reason), false) = (panel.act, panel.rows.is_empty()) {
-                ui.weak(reason);
-            }
-            ui.weak(panel.usage);
-        });
+        }
+        if let (Err(reason), false) = (panel.act, panel.rows.is_empty()) {
+            ui.weak(reason);
+        }
+        ui.weak(panel.usage);
+    });
     choice
 }
 

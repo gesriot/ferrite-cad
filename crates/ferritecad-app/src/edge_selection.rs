@@ -109,6 +109,7 @@ pub(crate) fn update(
             }
         }
     }
+    editor.shells.bind_stock(scene, scene.prepared.snapshot());
     editor.fillets.set_session(can_begin, apply[0]);
     editor.chamfers.set_session(can_begin, apply[1]);
     editor.fillets.set_add(add[0]);
@@ -148,6 +149,7 @@ impl crate::sketch::Editor {
     }
 }
 
+pub(crate) type Ray = ([f64; 3], [f64; 3]);
 type Choice = Result<PickedEntity, String>;
 
 /// A draft owns its input, including the keyboard cursor. The index belongs
@@ -162,12 +164,14 @@ pub(crate) struct Picker {
     pub(crate) vertex: bool,
     picture: Option<PickId>,
     suggestions: Option<Vec<Vec<ReferenceMeaning>>>,
-    outlines: BTreeMap<u32, Vec<[u32; 2]>>,
+    outlines: BTreeMap<(usize, u32), Vec<[u32; 2]>>,
+    face_owners: Option<BTreeMap<ReferenceMeaning, ObjectId>>,
     names: BTreeMap<ReferenceMeaning, Marked>,
     choices: [Vec<ReferenceMeaning>; 3],
     cursor: [usize; 3],
     /// Clicks since the last drawn frame, in order. A slow frame can bring several.
     pending: Vec<(Kind, Choice)>,
+    face_click: Option<(EntityReference, Ray)>,
     groups: Vec<(chains::Batch, Option<Marked>)>,
     pointer: Hovered,
     hot: Option<Marked>,
@@ -296,10 +300,12 @@ impl Picker {
             picture: None,
             suggestions: None,
             outlines: Default::default(),
+            face_owners: None,
             names: Default::default(),
             choices: Default::default(),
             cursor: [0; 3],
             pending: Vec::new(),
+            face_click: None,
             groups: Vec::new(),
             pointer: Hovered::Nothing,
             hot: None,
@@ -310,6 +316,13 @@ impl Picker {
         }
     }
 
+    pub(crate) fn across_bodies(mut self, enabled: bool) -> Self {
+        self.face_owners = enabled.then(BTreeMap::new);
+        self
+    }
+    pub(crate) fn face_owner(&self, face: ReferenceMeaning) -> Option<ObjectId> {
+        self.face_owners.as_ref()?.get(&face).copied()
+    }
     pub(crate) fn suggest_details(mut self, enabled: bool) -> Self {
         self.suggestions = enabled.then(Vec::new);
         self
@@ -353,7 +366,15 @@ impl Picker {
         scene: &crate::LiveScene<crate::PreparedSnapshot>,
         current: Option<DocumentVersion>,
     ) {
-        let snapshot = scene.prepared.snapshot();
+        self.bind_snapshot(scene, scene.prepared.snapshot(), current);
+    }
+
+    pub(crate) fn bind_snapshot<P>(
+        &mut self,
+        scene: &crate::LiveScene<P>,
+        snapshot: &RenderSnapshot,
+        current: Option<DocumentVersion>,
+    ) {
         self.pointer = scene.hovered;
         self.stale = current != Some(self.version)
             || scene.edit_source.as_ref().map(|s| s.version) != current;
@@ -368,6 +389,9 @@ impl Picker {
             }
             self.names.clear();
             self.outlines.clear();
+            if let Some(owners) = &mut self.face_owners {
+                owners.clear();
+            }
             self.choices.iter_mut().for_each(Vec::clear);
             self.picture = None;
         }
@@ -377,14 +401,17 @@ impl Picker {
         self.picture = picture;
         // Index each named entity once on opening the form, not for every motion.
         for (definition, entry) in scene.catalogue.iter().enumerate() {
-            if !matches!(entry.item, ferritecad_scene::SceneItem::Body(id) if id == self.body) {
+            let ferritecad_scene::SceneItem::Body(body) = entry.item else {
+                continue;
+            };
+            if self.face_owners.is_none() && body != self.body {
                 continue;
             }
             let Some(mesh) = snapshot.meshes().get(definition) else {
                 continue;
             };
             if self.primary == Kind::Face {
-                self.index_faces(snapshot, definition, &scene.faces);
+                self.index_body_faces(snapshot, definition, &scene.faces, body);
             } else {
                 self.index_edges(snapshot, definition, &scene.edges);
                 for i in 0..mesh.corner_count().unwrap_or_default() {
@@ -414,6 +441,22 @@ impl Picker {
         }
     }
 
+    pub(crate) fn index_body_faces(
+        &mut self,
+        snapshot: &RenderSnapshot,
+        definition: usize,
+        faces: &ferritecad_scene::FaceNames,
+        body: ObjectId,
+    ) {
+        let first = self.choices[Kind::Face as usize].len();
+        self.index_faces(snapshot, definition, faces);
+        if let Some(owners) = &mut self.face_owners {
+            for &name in &self.choices[Kind::Face as usize][first..] {
+                owners.insert(name, body);
+            }
+        }
+    }
+
     pub(crate) fn index_faces(
         &mut self,
         snapshot: &RenderSnapshot,
@@ -425,7 +468,7 @@ impl Picker {
         for pair in mesh.line_indices().as_chunks::<2>().0 {
             let face = mesh.faces_of_vertices()[pair[0] as usize];
             self.outlines
-                .entry(face)
+                .entry((definition, face))
                 .or_default()
                 .push([pair[0], pair[1]]);
         }
@@ -499,14 +542,39 @@ impl Picker {
         }
     }
 
-    /// Called only for a completed primary click, never by hover or redraw.
+    pub(crate) fn named_faces(
+        &self,
+    ) -> impl Iterator<Item = (ReferenceMeaning, ferritecad_viewport::FacePickId)> + '_ {
+        self.choices[Kind::Face as usize]
+            .iter()
+            .filter_map(|&key| Some((key, self.face(key)?)))
+    }
+
+    pub(crate) fn ray(&self, face: EntityReference) -> Option<Ray> {
+        self.face_click
+            .filter(|(f, _)| *f == face)
+            .map(|(_, ray)| ray)
+    }
+
+    #[cfg(test)]
     pub(crate) fn click(
         &mut self,
         scene: &crate::LiveScene<crate::PreparedSnapshot>,
         current: Option<DocumentVersion>,
         mark: Marked,
     ) {
-        let snapshot = scene.prepared.snapshot();
+        self.click_at(scene, scene.prepared.snapshot(), current, mark, None);
+    }
+
+    /// Bind the ray to this use of the name. Keyboard choices have no pixel.
+    pub(crate) fn click_at<P>(
+        &mut self,
+        scene: &crate::LiveScene<P>,
+        snapshot: &RenderSnapshot,
+        current: Option<DocumentVersion>,
+        mark: Marked,
+        ray: Option<Ray>,
+    ) {
         let shown = scene.edit_source.as_ref().map(|s| s.version);
         if self.view_only || self.blocked.is_some() {
             return;
@@ -540,6 +608,9 @@ impl Picker {
             let item = kind.pick(shown, current, Some(names))?;
             if self.names.get(&item.reference.meaning) != Some(&mark) {
                 return Err("Choose geometry on this body.".into());
+            }
+            if kind == Kind::Face {
+                self.face_click = ray.map(|r| (item.reference, r));
             }
             Ok(item)
         })();

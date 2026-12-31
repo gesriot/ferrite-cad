@@ -69,6 +69,8 @@ pub struct HoleRequest {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum NamingInput {
     Thread(crate::ThreadSection),
+    /// Profile face at a stable location inside a print feature.
+    Detail(u64),
     /// A meridian section at one sketch point.
     Boss {
         point: StableEntityId,
@@ -136,6 +138,13 @@ pub enum NamingOperation {
     /// An offset along the material normal of each selected face.
     MoveFaces,
     Thread,
+    Lip,
+    Hook,
+    Fingers,
+    Groove,
+    Catch,
+    Sockets,
+    Grid,
     Rib,
     Boss,
     /// Tapered faces about a neutral plane.
@@ -177,6 +186,13 @@ impl NamingOperation {
             Self::Rib => 19,
             Self::Boss => 20,
             Self::Thread => 21,
+            Self::Lip => 22,
+            Self::Hook => 24,
+            Self::Fingers => 27,
+            Self::Groove => 23,
+            Self::Catch => 25,
+            Self::Sockets => 28,
+            Self::Grid => 26,
         }
     }
 
@@ -205,6 +221,13 @@ impl NamingOperation {
             Self::Rib,
             Self::Boss,
             Self::Thread,
+            Self::Lip,
+            Self::Hook,
+            Self::Fingers,
+            Self::Groove,
+            Self::Catch,
+            Self::Sockets,
+            Self::Grid,
         ]
         .into_iter()
         .find(|operation| operation.tag() == tag)

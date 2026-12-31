@@ -8,10 +8,15 @@ use std::fs;
 mod capture;
 mod drawing;
 mod geometry;
+mod joint;
+mod lip;
 mod pipe;
+mod printed;
 mod random_hands;
 mod repeat;
+mod russian;
 mod sizes;
+mod snap;
 
 const SIZE: (u32, u32) = (1792, 960);
 
@@ -89,6 +94,22 @@ impl Lesson {
         confirmation: Option<&commands::Confirmation>,
     ) -> workspace::Answers {
         let w = &mut self.frame.window;
+        w.scene.sketches.visibility(
+            w.scene.visibility.hidden_in(&self.frame.snapshot),
+            &w.scene.catalogue,
+            w.scene.edit_source.as_ref(),
+        );
+        if let Some(picker) = w.creates.sketch.shells.picker() {
+            picker.bind_snapshot(
+                &w.scene,
+                &self.frame.snapshot,
+                w.sessions.export_source().map(|s| s.version()),
+            );
+            w.creates
+                .sketch
+                .shells
+                .bind_stock(&w.scene, &self.frame.snapshot);
+        }
         let loads = Loads::default();
         w.creates
             .set_can_create(can_create(&w.creates, &loads, &self.exports, &w.sessions));
@@ -325,6 +346,21 @@ impl Lesson {
                 matches!(w.scene.selection, Selection::Face(_)),
                 "face at {world:?}: {hit:?}"
             );
+            if let Some(picker) = w.creates.sketch.shells.picker() {
+                picker.click_at(
+                    &w.scene,
+                    snapshot,
+                    w.sessions.export_source().map(|s| s.version()),
+                    w.scene.selection.marked(),
+                    w.input.camera().pixel_ray([x.into(), y.into()]),
+                );
+                return;
+            }
+            if let Some(target) = &mut w.creates.sketch.target {
+                target.picture();
+                w.tabs.model_navigation(w.sessions.tab()).picture = true;
+                return;
+            }
             let source = w.scene.edit_source.as_ref().expect("source");
             let nav = w.tabs.model_navigation(w.sessions.tab());
             nav.picture = true;

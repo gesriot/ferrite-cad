@@ -348,6 +348,8 @@ unsafe extern "C" {
         parts: *const DrawingPart,
         count: usize,
         omitted: *mut u8,
+        walls: *const u64,
+        wall_count: usize,
         views: *const i32,
         view_count: usize,
         scale: f64,
@@ -850,6 +852,7 @@ unsafe extern "C" {
         solid_count: usize,
         opening_kept: i32,
         require_loss: i32,
+        volume_before: f64,
         removed_volume: f64,
         error: *mut RawError,
     ) -> i32;
@@ -870,6 +873,65 @@ unsafe extern "C" {
         shape: u64,
         face: u64,
         geometry: *mut f64,
+        error: *mut RawError,
+    ) -> i32;
+    fn fc_occt_snap(
+        session: *mut RawSession,
+        base: u64,
+        base_face: u64,
+        target: u64,
+        target_face: u64,
+        ledge: i32,
+        dimensions: *const f64,
+        cancel: Option<CancelFn>,
+        cancel_context: *mut c_void,
+        out_shape: *mut u64,
+        removed: *mut f64,
+        error: *mut RawError,
+    ) -> i32;
+    fn fc_occt_grid(
+        session: *mut RawSession,
+        stock: u64,
+        face: u64,
+        sides: u32,
+        size: f64,
+        wall: f64,
+        margin: f64,
+        depth: f64,
+        cancel: Option<CancelFn>,
+        cancel_context: *mut c_void,
+        out_shape: *mut u64,
+        removed: *mut f64,
+        error: *mut RawError,
+    ) -> i32;
+    fn fc_occt_joint(
+        session: *mut RawSession,
+        base: u64,
+        base_face: u64,
+        target: u64,
+        target_face: u64,
+        dimensions: *const f64,
+        cancel: Option<CancelFn>,
+        cancel_context: *mut c_void,
+        out_shape: *mut u64,
+        removed: *mut f64,
+        error: *mut RawError,
+    ) -> i32;
+    fn fc_occt_lip(
+        session: *mut RawSession,
+        rim: u64,
+        rim_face: u64,
+        target: u64,
+        target_face: u64,
+        height: f64,
+        thickness: f64,
+        clearance: f64,
+        draft: f64,
+        fillet: f64,
+        cancel: Option<CancelFn>,
+        cancel_context: *mut c_void,
+        out_shape: *mut u64,
+        removed: *mut f64,
         error: *mut RawError,
     ) -> i32;
     fn fc_occt_thread(
@@ -2285,6 +2347,7 @@ impl Session {
         views: &[ferritecad_kernel::DrawingView],
         scale: f64,
         sheet: bool,
+        walls: &[[u64; 2]],
         context: &ferritecad_kernel::OperationContext,
     ) -> Result<ferritecad_kernel::DrawingLines> {
         use ferritecad_kernel::{DrawingLine, DrawingView, LineKind};
@@ -2375,6 +2438,8 @@ impl Session {
                 parts.as_ptr(),
                 parts.len(),
                 omitted.as_mut_ptr(),
+                walls.as_ptr().cast(),
+                walls.len(),
                 codes.as_ptr(),
                 codes.len(),
                 scale,
@@ -2840,6 +2905,128 @@ impl Session {
             through: through != 0.,
         })
     }
+    pub(crate) fn lip(
+        &mut self,
+        rim: u64,
+        target: u64,
+        r: &ferritecad_kernel::LipRequest,
+        cancel: &CancelToken,
+    ) -> Result<(u64, f64)> {
+        let mut error = RawError::empty();
+        let (mut out, mut removed) = (0, 0.);
+        // SAFETY: the token and all output slots outlive the synchronous builder.
+        let status = unsafe {
+            fc_occt_lip(
+                self.raw,
+                rim,
+                r.rim.index(),
+                target,
+                r.lid.unwrap_or(r.rim).index(),
+                r.height,
+                r.thickness,
+                r.clearance,
+                r.draft,
+                r.fillet,
+                Some(cancel_trampoline),
+                cancel as *const CancelToken as *mut c_void,
+                &mut out,
+                &mut removed,
+                &mut error,
+            )
+        };
+        interpret(status, &error, "Could not build the lip and groove")?;
+        Ok((out, removed))
+    }
+
+    pub(crate) fn snap(
+        &mut self,
+        base: u64,
+        target: u64,
+        r: &ferritecad_kernel::SnapRequest,
+        cancel: &CancelToken,
+    ) -> Result<(u64, f64)> {
+        let mut error = RawError::empty();
+        let (mut out, mut removed) = (0, 0.);
+        // SAFETY: the token and all output slots outlive the synchronous builder.
+        let status = unsafe {
+            fc_occt_snap(
+                self.raw,
+                base,
+                r.base.index(),
+                target,
+                r.wall.unwrap_or(r.base).index(),
+                i32::from(r.ledge),
+                r.dimensions.as_ptr(),
+                Some(cancel_trampoline),
+                cancel as *const CancelToken as *mut c_void,
+                &mut out,
+                &mut removed,
+                &mut error,
+            )
+        };
+        interpret(status, &error, "Could not build the snap fit")?;
+        Ok((out, removed))
+    }
+
+    pub(crate) fn joint(
+        &mut self,
+        base: u64,
+        target: u64,
+        r: &ferritecad_kernel::JointRequest,
+        cancel: &CancelToken,
+    ) -> Result<(u64, f64)> {
+        let mut error = RawError::empty();
+        let (mut out, mut removed) = (0, 0.);
+        // SAFETY: the token and all output slots outlive the synchronous builder.
+        let status = unsafe {
+            fc_occt_joint(
+                self.raw,
+                base,
+                r.base.index(),
+                target,
+                r.wall.unwrap_or(r.base).index(),
+                r.dimensions.as_ptr(),
+                Some(cancel_trampoline),
+                cancel as *const CancelToken as *mut c_void,
+                &mut out,
+                &mut removed,
+                &mut error,
+            )
+        };
+        interpret(status, &error, "Could not build the finger joint")?;
+        Ok((out, removed))
+    }
+
+    pub(crate) fn grid(
+        &mut self,
+        stock: u64,
+        r: &ferritecad_kernel::GridRequest,
+        cancel: &CancelToken,
+    ) -> Result<(u64, f64)> {
+        let mut error = RawError::empty();
+        let (mut out, mut removed) = (0, 0.);
+        // SAFETY: the token and all output slots outlive the synchronous builder.
+        let status = unsafe {
+            fc_occt_grid(
+                self.raw,
+                stock,
+                r.face.index(),
+                r.sides,
+                r.size,
+                r.wall,
+                r.margin,
+                r.depth.unwrap_or(0.),
+                Some(cancel_trampoline),
+                cancel as *const CancelToken as *mut c_void,
+                &mut out,
+                &mut removed,
+                &mut error,
+            )
+        };
+        interpret(status, &error, "Could not build the grid")?;
+        Ok((out, removed))
+    }
+
     pub(crate) fn thread(
         &mut self,
         shape: u64,
@@ -3275,7 +3462,7 @@ mod tests {
         for (kept, expected) in [(0, STATUS_OK), (1, STATUS_KERNEL)] {
             let mut error = RawError::empty();
             // SAFETY: this validation takes scalar facts and one writable error record.
-            let status = unsafe { fc_occt_check_shell_member(1, kept, 1, 128., &mut error) };
+            let status = unsafe { fc_occt_check_shell_member(1, kept, 1, 1000., 128., &mut error) };
             assert_eq!(status, expected);
             if kept == 1 {
                 assert_eq!(
@@ -3287,7 +3474,7 @@ mod tests {
     }
 
     #[test]
-    fn shell_member_rejects_split_results_and_nonpositive_or_nonfinite_volume_loss() {
+    fn shell_member_rejects_split_results_and_a_volume_loss_that_is_not_real() {
         for (solids, loss, text) in [
             (0, 1., "hollowing a solid must produce exactly one solid"),
             (2, 1., "hollowing a solid must produce exactly one solid"),
@@ -3303,13 +3490,19 @@ mod tests {
             ),
             (
                 1,
+                5e-13,
+                "hollowing did not reduce the volume of the selected solid",
+            ),
+            (
+                1,
                 f64::NAN,
                 "hollowing did not reduce the volume of the selected solid",
             ),
         ] {
             let mut error = RawError::empty();
             // SAFETY: all inputs are scalars and the error record is writable.
-            let status = unsafe { fc_occt_check_shell_member(solids, 0, 1, loss, &mut error) };
+            let status =
+                unsafe { fc_occt_check_shell_member(solids, 0, 1, 1000., loss, &mut error) };
             assert_eq!(status, STATUS_KERNEL);
             assert_eq!(error.text(), text);
         }

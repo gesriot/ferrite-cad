@@ -23,7 +23,12 @@ use std::{
     path::{Path, PathBuf},
 };
 
+mod fitting;
+mod grid;
+mod joint;
+mod lip;
 mod pull;
+mod snap;
 mod thread;
 
 #[derive(Debug)]
@@ -44,6 +49,13 @@ enum Settings {
         direction: ShellDirection,
     },
     Draft(Pull),
+    Lip(Box<lip::Form>),
+    Snap(Box<snap::Form>),
+    Catch(String),
+    Joint(Box<joint::Form>),
+    Sockets(String),
+    Grid(Box<grid::Form>),
+    Groove(String),
     Thread(Box<thread::Form>),
     Delete,
     Move,
@@ -51,7 +63,19 @@ enum Settings {
 
 impl Settings {
     fn direct(&self) -> bool {
-        matches!(self, Self::Delete | Self::Move | Self::Thread(_))
+        matches!(
+            self,
+            Self::Delete
+                | Self::Move
+                | Self::Thread(_)
+                | Self::Lip(_)
+                | Self::Groove(_)
+                | Self::Snap(_)
+                | Self::Catch(_)
+                | Self::Joint(_)
+                | Self::Sockets(_)
+                | Self::Grid(_)
+        )
     }
 
     fn is_draft(&self) -> bool {
@@ -60,6 +84,11 @@ impl Settings {
     fn unchanged(&self) -> bool {
         match self {
             Self::Shell { saved, direction } => saved == direction,
+            Self::Lip(l) => l.unchanged(),
+            Self::Snap(l) => l.unchanged(),
+            Self::Joint(l) => l.unchanged(),
+            Self::Grid(l) => l.unchanged(),
+            Self::Catch(_) | Self::Groove(_) | Self::Sockets(_) => true,
             Self::Thread(t) => t.unchanged(),
             Self::Draft(pull) => pull.unchanged(),
             Self::Delete | Self::Move => true,
@@ -68,6 +97,16 @@ impl Settings {
     fn draw(&mut self, ui: &mut egui::Ui, no_faces: bool) -> bool {
         let direction = match self {
             Self::Shell { direction, .. } => direction,
+            Self::Lip(l) => return l.draw(ui),
+            Self::Snap(l) => return l.draw(ui),
+            Self::Joint(l) => return l.draw(ui),
+            Self::Grid(l) => return l.draw(ui),
+            Self::Catch(name) | Self::Groove(name) | Self::Sockets(name) => {
+                ui.label(format!(
+                    "Edit {name} to change the dimensions and clearance."
+                ));
+                return false;
+            }
             Self::Thread(t) => return t.draw(ui),
             Self::Draft(pull) => return pull.draw(ui),
             Self::Delete | Self::Move => return false,
@@ -96,6 +135,7 @@ struct Form {
     faces: Vec<PickedEntity>,
     dimension: String,
     settings: Settings,
+    stock: Option<fitting::Stock>,
     picker: edge_selection::Picker,
     labels: edge_selection::Labels,
     dismissed: Option<String>,
@@ -103,6 +143,33 @@ struct Form {
 }
 
 impl Form {
+    fn fit(&mut self) {
+        let Some(stock) = &self.stock else { return };
+        let Some(first) = self.faces.first() else {
+            return;
+        };
+        let base = stock.faces.get(&first.reference.meaning).copied();
+        if let Settings::Snap(s) = &mut self.settings {
+            s.locate(
+                stock,
+                base,
+                &self.picker,
+                matches!(self.target, Target::Add(_)),
+            );
+            return;
+        }
+        let Some(face) = base else { return };
+        if !matches!(self.target, Target::Add(_)) {
+            return;
+        }
+        match &mut self.settings {
+            Settings::Joint(j) => j.fit(stock, face),
+            Settings::Lip(l) => l.fit(stock, face),
+            Settings::Grid(g) => g.fit(stock, face),
+            _ => {}
+        }
+    }
+
     fn faces(&self) -> Vec<EntityReference> {
         self.faces.iter().map(|face| face.reference).collect()
     }
@@ -114,9 +181,31 @@ impl Form {
         if matches!(self.settings, Settings::Thread(_)) && self.faces.len() != 1 {
             return Err(CadError::input("Select one cylindrical wall."));
         }
+        if matches!(
+            self.settings,
+            Settings::Lip(_)
+                | Settings::Groove(_)
+                | Settings::Snap(_)
+                | Settings::Catch(_)
+                | Settings::Joint(_)
+                | Settings::Sockets(_)
+                | Settings::Grid(_)
+        ) && self.faces.len() != 1
+        {
+            return Err(CadError::input("Choose one flat face."));
+        }
         let value = || self.inputs.value(&self.dimension, self.unit(), None);
         match &self.target {
             Target::Add(target) => match &self.settings {
+                Settings::Lip(l) => l.pair(target, self.new_feature, self.faces()),
+                Settings::Snap(l) => l.pair(target, self.new_feature, self.faces()),
+                Settings::Joint(l) => l.pair(target, self.new_feature, self.faces()),
+                Settings::Grid(g) => {
+                    target.addition_for(self.new_feature, g.feature(self.faces())?, "Grid")
+                }
+                Settings::Catch(_) | Settings::Groove(_) | Settings::Sockets(_) => {
+                    unreachable!("added with the driving feature")
+                }
                 Settings::Thread(t) => target.addition_for(
                     self.new_feature,
                     FeatureAddition::Thread {
@@ -183,6 +272,28 @@ impl Form {
                 if let Settings::Draft(pull) = &self.settings {
                     pull.append_changes(*object, &mut changes)?;
                 }
+                if let Settings::Lip(l) = &self.settings {
+                    l.edit(*object, &mut changes)?;
+                    return Ok(changes);
+                }
+                if let Settings::Snap(l) = &self.settings {
+                    l.edit(*object, &mut changes)?;
+                    return Ok(changes);
+                }
+                if let Settings::Joint(l) = &self.settings {
+                    l.edit(*object, &mut changes)?;
+                    return Ok(changes);
+                }
+                if let Settings::Grid(l) = &self.settings {
+                    l.edit(*object, &mut changes)?;
+                    return Ok(changes);
+                }
+                if matches!(
+                    self.settings,
+                    Settings::Catch(_) | Settings::Groove(_) | Settings::Sockets(_)
+                ) {
+                    return Ok(changes);
+                }
                 if let Settings::Thread(t) = &self.settings {
                     if !t.unchanged() {
                         changes.push(EditChange::SetThread {
@@ -243,18 +354,73 @@ pub(crate) struct Editor {
 }
 
 impl Editor {
-    pub(crate) fn size(&mut self) -> Option<crate::size_handles::Field<'_>> {
+    pub(crate) fn placing_hook(&self) -> bool {
+        self.form.as_ref().is_some_and(|f| {
+            matches!(f.settings, Settings::Snap(_)) && matches!(f.target, Target::Add(_))
+        })
+    }
+
+    pub(crate) fn row(&self) -> Option<snap::Row> {
+        let Settings::Snap(form) = &self.form.as_ref()?.settings else {
+            return None;
+        };
+        form.row()
+    }
+
+    pub(crate) fn size(&mut self, slot: usize) -> Option<crate::size_handles::Field<'_>> {
         use crate::size_handles::{Anchor, Field};
         let f = self.form.as_mut()?;
+        if slot != 0 && !matches!(f.settings, Settings::Snap(_)) {
+            return None;
+        }
         let face = f
             .faces
             .get(f.page)
             .or_else(|| f.faces.last())
             .and_then(|item| f.picker.face(item.reference.meaning));
-        let (label, anchor) = match f.settings {
+        let unit = f.unit();
+        let (label, anchor) = match &mut f.settings {
+            Settings::Lip(l) => {
+                return Some(Field::length(
+                    "Height",
+                    &mut l.height,
+                    Anchor::Face(face?, 1.),
+                    &mut f.refusal,
+                ));
+            }
+            Settings::Snap(l) => {
+                if l.row().is_some() {
+                    return l.handle(slot, &mut f.refusal);
+                }
+                if slot != 0 {
+                    return None;
+                }
+                return Some(Field::length(
+                    "Length",
+                    &mut l.length,
+                    Anchor::Face(face?, 1.),
+                    &mut f.refusal,
+                ));
+            }
+            Settings::Joint(l) => {
+                return Some(Field::length(
+                    "Clearance",
+                    &mut l.clearance,
+                    Anchor::Face(face?, 1.),
+                    &mut f.refusal,
+                ));
+            }
+            Settings::Grid(l) if !l.through => {
+                return Some(Field::length(
+                    "Depth",
+                    &mut l.depth,
+                    Anchor::Face(face?, -1.),
+                    &mut f.refusal,
+                ));
+            }
             Settings::Move => ("Offset", Anchor::Offset(face?)),
             Settings::Shell { direction, .. } => {
-                let sign = if direction == ShellDirection::Inward {
+                let sign = if *direction == ShellDirection::Inward {
                     -1.
                 } else {
                     1.
@@ -273,7 +439,7 @@ impl Editor {
         Some(Field {
             label,
             anchor,
-            unit: f.unit(),
+            unit,
             text: &mut f.dimension,
             saved: match &f.target {
                 Target::Edit { dimension, .. } => dimension.expression(),
@@ -311,6 +477,10 @@ impl Editor {
             (
                 ObjectPayload::Body(_),
                 ModelEdit::Thread
+                | ModelEdit::Lip
+                | ModelEdit::Snap
+                | ModelEdit::Joint
+                | ModelEdit::Grid
                 | ModelEdit::Shell
                 | ModelEdit::Draft
                 | ModelEdit::MoveFaces
@@ -324,7 +494,15 @@ impl Editor {
                 else {
                     return false;
                 };
-                let settings = if edit == ModelEdit::Thread {
+                let settings = if edit == ModelEdit::Lip {
+                    Settings::Lip(lip::Form::new(source, None))
+                } else if edit == ModelEdit::Snap {
+                    Settings::Snap(snap::Form::new(source, id, None))
+                } else if edit == ModelEdit::Joint {
+                    Settings::Joint(joint::Form::new(source, None))
+                } else if edit == ModelEdit::Grid {
+                    Settings::Grid(grid::Form::new(source, None))
+                } else if edit == ModelEdit::Thread {
                     Settings::Thread(thread::Form::new(source, None))
                 } else if edit == ModelEdit::DeleteFaces {
                     Settings::Delete
@@ -350,6 +528,45 @@ impl Editor {
             }
             _ => {
                 let (saved, expression, settings) = match (&object.payload, edit) {
+                    (ObjectPayload::Hook(h), ModelEdit::EditHook) => (
+                        &h.faces,
+                        None,
+                        Settings::Snap(snap::Form::new(
+                            source,
+                            source.body_of(id).unwrap_or(id),
+                            Some((id, h.style)),
+                        )),
+                    ),
+                    (ObjectPayload::Catch(c), ModelEdit::EditCatch) => (
+                        &c.faces,
+                        None,
+                        Settings::Catch(source.object_name(c.hook).to_owned()),
+                    ),
+                    (ObjectPayload::Grid(g), ModelEdit::EditGrid) => (
+                        &g.faces,
+                        None,
+                        Settings::Grid(grid::Form::new(source, Some((id, g)))),
+                    ),
+                    (ObjectPayload::Fingers(h), ModelEdit::EditFingers) => (
+                        &h.faces,
+                        None,
+                        Settings::Joint(joint::Form::new(source, Some(id))),
+                    ),
+                    (ObjectPayload::Sockets(c), ModelEdit::EditSockets) => (
+                        &c.faces,
+                        None,
+                        Settings::Sockets(source.object_name(c.fingers).to_owned()),
+                    ),
+                    (ObjectPayload::Lip(l), ModelEdit::EditLip) => (
+                        &l.faces,
+                        None,
+                        Settings::Lip(lip::Form::new(source, Some(id))),
+                    ),
+                    (ObjectPayload::Groove(g), ModelEdit::EditGroove) => (
+                        &g.faces,
+                        None,
+                        Settings::Groove(source.object_name(g.lip).to_owned()),
+                    ),
                     (ObjectPayload::Thread(t), ModelEdit::EditThread) => (
                         &t.faces,
                         None,
@@ -408,6 +625,12 @@ impl Editor {
             inputs: source.inputs(),
             page: 0,
             picker: edge_selection::Picker::new(source.version, body, Kind::Face)
+                .across_bodies(
+                    matches!(
+                        settings,
+                        Settings::Snap(_) | Settings::Lip(_) | Settings::Joint(_)
+                    ) && matches!(target, Target::Add(_)),
+                )
                 .suggest_details(matches!(settings, Settings::Delete | Settings::Move))
                 .editing(source, matches!(target, Target::Edit { .. }).then_some(id)),
             edit_name: match &target {
@@ -423,7 +646,7 @@ impl Editor {
             faces,
             dimension,
             settings,
-
+            stock: None,
             refusal: None,
         });
         true
@@ -453,6 +676,17 @@ impl Editor {
             (Settings::Shell { .. }, false) => ("Edit Shell", "Thickness"),
             (Settings::Draft(_), true) => ("Draft", "Angle"),
             (Settings::Draft(_), false) => ("Edit Draft", "Angle"),
+            (Settings::Snap(_), true) => ("Snap fit", ""),
+            (Settings::Snap(_), false) => ("Edit Hook", ""),
+            (Settings::Catch(_), _) => ("Edit Catch", ""),
+            (Settings::Grid(_), true) => ("Grid", ""),
+            (Settings::Grid(_), false) => ("Edit Grid", ""),
+            (Settings::Joint(_), true) => ("Finger joint", ""),
+            (Settings::Joint(_), false) => ("Edit Fingers", ""),
+            (Settings::Sockets(_), _) => ("Edit Sockets", ""),
+            (Settings::Lip(_), true) => ("Lip and groove", ""),
+            (Settings::Lip(_), false) => ("Edit Lip", ""),
+            (Settings::Groove(_), _) => ("Edit Groove", ""),
             (Settings::Thread(_), true) => ("Thread", ""),
             (Settings::Thread(_), false) => ("Edit Thread", ""),
             (Settings::Delete, true) => ("Delete faces", ""),
@@ -466,7 +700,22 @@ impl Editor {
                 ui.label(name);
             }
             form.picker.status(ui);
-            let changed = if form.settings.direct() {
+            let pair = match &mut form.settings {
+                Settings::Lip(l) if adding => Some((&mut l.selection, lip::Pair::Lip)),
+                Settings::Snap(s) if adding => Some((&mut s.selection, lip::Pair::Snap)),
+                Settings::Joint(s) if adding => Some((&mut s.selection, lip::Pair::Joint)),
+                _ => None,
+            };
+            let changed = if let Some((selection, joint)) = pair {
+                selection.pick(
+                    joint,
+                    ui,
+                    &mut form.picker,
+                    &mut form.faces,
+                    &form.labels,
+                    &mut form.refusal,
+                )
+            } else if form.settings.direct() {
                 form.picker.direct(
                     ui,
                     &mut form.faces,
@@ -490,6 +739,9 @@ impl Editor {
                     })
                     .inner
             };
+            if changed {
+                form.fit();
+            }
             if let Settings::Thread(t) = &mut form.settings {
                 t.select(&form.faces);
             }
@@ -519,6 +771,16 @@ impl Editor {
             &changes,
             self.can_apply
                 && !form.unchanged()
+                && (!matches!(
+                    form.settings,
+                    Settings::Lip(_)
+                        | Settings::Groove(_)
+                        | Settings::Snap(_)
+                        | Settings::Catch(_)
+                        | Settings::Joint(_)
+                        | Settings::Sockets(_)
+                        | Settings::Grid(_)
+                ) || changes.is_ok())
                 && (!form.settings.direct() || !form.faces.is_empty()),
             |ui| {
                 let problem = form.refusal.as_deref();
@@ -574,6 +836,9 @@ impl Editor {
     }
 }
 
+#[cfg(test)]
+#[path = "../../ferritecad-fixtures/tests/support/lip_model.rs"]
+pub(crate) mod lip_model;
 #[cfg(test)]
 #[path = "../../ferritecad-fixtures/tests/support/shell_model.rs"]
 pub(crate) mod shell_model;

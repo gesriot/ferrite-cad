@@ -91,6 +91,24 @@ impl Driver {
                 1.,
             )
             .expect("model pick");
+        if let Some(picker) = sketch.shells.picker() {
+            let current = w.sessions.export_source().map(|s| s.version());
+            picker.click_at(
+                &w.scene,
+                snapshot,
+                current,
+                selection_at(
+                    hit,
+                    snapshot,
+                    &w.scene.faces,
+                    &w.scene.edges,
+                    &w.scene.vertices,
+                )
+                .marked(),
+                w.input.camera().pixel_ray([x.into(), y.into()]),
+            );
+            return;
+        }
         if sketch.pipe.active() {
             sketch.pipe.click(
                 &w.scene,
@@ -113,6 +131,10 @@ impl Driver {
         );
         let nav = w.tabs.model_navigation(w.sessions.tab());
         nav.picture = true;
+        if let Some(target) = &mut sketch.target {
+            target.picture();
+            return;
+        }
         if let Some(source) = &w.scene.edit_source
             && let Ok(Some(row)) =
                 commands::picked_row(source, &w.scene.selection, &w.scene.catalogue, snapshot)
@@ -272,7 +294,7 @@ impl Driver {
                     }
                 }
             }
-            "2v" | "3v" | "5v" => self.command(&op[..1]),
+            "2v" | "3v" | "4v" | "5v" => self.command(&op[..1]),
             "save" | "copy" => self.save(op == "copy"),
             "open" | "reopen" => self.open(op == "reopen"),
             "close" => self.close(self.lesson.frame.window.sessions.tab()),

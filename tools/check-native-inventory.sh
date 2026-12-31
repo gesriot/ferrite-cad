@@ -251,19 +251,23 @@ if [ -z "$staging" ]; then
     pin_says 'native+planegcs@' '.version' "$FCAD_PLANEGCS_FREECAD_TAG"
     pin_says 'native+planegcs@' '.source.sha256' "$FCAD_PLANEGCS_ARCHIVE_SHA256"
     pin_says 'native+planegcs@' '.source.url' "$FCAD_PLANEGCS_FREECAD_URL"
+    pin_says 'native+msvc-runtime@' '.version' "$FCAD_MSVC_RUNTIME_VERSION"
+    pin_says 'native+msvc-runtime@' '.source.sha256' "$FCAD_MSVC_RUNTIME_SHA256"
+    pin_says 'native+msvc-runtime@' '.source.url' "$FCAD_MSVC_RUNTIME_URL"
     pin_says 'native+eigen@' '.version' "$FCAD_PLANEGCS_EIGEN_VERSION"
     pin_says 'native+eigen@' '.source.sha256' "$FCAD_PLANEGCS_EIGEN_SHA256"
     pin_says 'native+boost@' '.version' "$FCAD_PLANEGCS_BOOST_VERSION"
     pin_says 'native+boost@' '.source.sha256' "$FCAD_PLANEGCS_BOOST_SHA256"
 
     # A digest that belongs to another component is the failure this catches:
-    # every digest in the document has to be one of the four the pins hold, and
-    # each of the four has to be used once.
+    # every digest in the document has to be one of the five the pins hold, and
+    # each of the five has to be used once.
     check
     jq -r '[(.components // [])[] | .source.sha256 // empty] | .[]' "$inventory" \
         | native_strip_cr | LC_ALL=C sort -u > "$work/digests-used.txt"
     printf '%s\n' "$OCCT_SHA256" "$FCAD_PLANEGCS_ARCHIVE_SHA256" \
         "$FCAD_PLANEGCS_EIGEN_SHA256" "$FCAD_PLANEGCS_BOOST_SHA256" \
+        "$FCAD_MSVC_RUNTIME_SHA256" \
         | LC_ALL=C sort -u > "$work/digests-pinned.txt"
     if ! cmp -s "$work/digests-used.txt" "$work/digests-pinned.txt"; then
         fail 'the source digests in the inventory are not exactly the ones the pins hold:'
@@ -744,6 +748,8 @@ if [ -n "$staging" ]; then
             "$inventory" | native_strip_cr)"
         planegcs_id="$(jq -r '(.components // [])[] | select(.id | startswith("native+planegcs@")) | .id' \
             "$inventory" | native_strip_cr)"
+        msvc_id="$(jq -r '(.components // [])[] | select(.id | startswith("native+msvc-runtime@")) | .id' \
+            "$inventory" | native_strip_cr)"
 
         check
         if awk '$1 == "dep" && $4 == "occt" { found = 1 } END { exit !found }' \
@@ -769,6 +775,7 @@ if [ -n "$staging" ]; then
             fi
             case "$class" in
                 planegcs) expect="$planegcs_id" ;;
+                msvc-runtime) expect="$msvc_id" ;;
                 system)
                     fail "$triple: $base is a system library and the delivery must not carry it"
                     continue ;;
@@ -790,21 +797,26 @@ if [ -n "$staging" ]; then
             fi
         done < "$work/classified.tsv"
 
-        # PlaneGCS loaded-by, in both directions, against the same reports.
+        # Loaded-by, in both directions, against the same reports. Only
+        # Windows delivers a C++ runtime.
         check
-        for pair in "viewer:ferritecad-viewer" "cli:ferritecad"; do
-            label="${pair%%:*}"; binary="${pair#*:}"
-            declared="$(jq -r --arg i "$planegcs_id" --arg b "$binary" \
+        for pair in "viewer:ferritecad-viewer:planegcs:$planegcs_id" \
+                    "cli:ferritecad:planegcs:$planegcs_id" \
+                    "viewer:ferritecad-viewer:msvc-runtime:$msvc_id" \
+                    "cli:ferritecad:msvc-runtime:$msvc_id"; do
+            IFS=: read -r label binary class owner <<< "$pair"
+            [ "$class" = planegcs ] || [ "$platform" = windows ] || continue
+            declared="$(jq -r --arg i "$owner" --arg b "$binary" \
                 '(.components // [])[] | select(.id == $i) | .loadedBy | index($b) | tostring' \
                 "$inventory" | native_strip_cr)"
             measured=no
-            awk -v l="$label" '$1 == "dep" && $2 == l && $4 == "planegcs" { found = 1 }
+            awk -v l="$label" -v c="$class" '$1 == "dep" && $2 == l && $4 == c { found = 1 }
                  END { exit found ? 0 : 1 }' "${closures[@]}" && measured=yes
             if [ "$measured" = yes ] && [ "$declared" = null ]; then
-                fail "$triple: the closure shows $binary loading planegcs and the inventory does not say so"
+                fail "$triple: the closure shows $binary loading $class and the inventory does not say so"
             fi
             if [ "$measured" = no ] && [ "$declared" != null ]; then
-                fail "$triple: the inventory says $binary loads planegcs and the closure of $label does not"
+                fail "$triple: the inventory says $binary loads $class and the closure of $label does not"
             fi
         done
     fi

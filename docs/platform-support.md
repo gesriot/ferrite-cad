@@ -35,6 +35,14 @@ The target lists in package manifests, notices, SBOMs and the release set
 already name only `aarch64-apple-darwin`. This decision does not remove an
 existing Intel artifact or change dependency versions.
 
+## Windows package
+
+1. Unpack the archive. Keep the files in `bin` together.
+2. Start `ferritecad-viewer.exe`. Windows 11 needs nothing else installed.
+3. The programs are not signed yet. If SmartScreen shows "Windows protected
+   your PC", check that the archive came from this project, then choose
+   **More info** and **Run anyway**.
+
 ## Separate release work
 
 The minimum supported macOS version is **not yet established**. Apple Silicon

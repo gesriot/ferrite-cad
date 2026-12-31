@@ -301,6 +301,65 @@ impl Candidate {
 
     fn check_geometry_sources(&self) -> Result<()> {
         for row in self.objects.values() {
+            if let ObjectPayload::Groove(g) = &row.payload {
+                if !matches!(
+                    self.objects.get(&g.lip).map(|o| &o.payload),
+                    Some(ObjectPayload::Lip(_))
+                ) {
+                    return Err(CadError::input("Select a lip as the source of the groove."));
+                }
+                let mut next = Some(g.previous);
+                let mut seen = BTreeSet::new();
+                while let Some(id) = next.filter(|id| seen.insert(*id)) {
+                    if id == g.lip {
+                        return Err(CadError::input("Choose a different body for the groove."));
+                    }
+                    next = self
+                        .objects
+                        .get(&id)
+                        .and_then(|r| r.payload.previous_feature());
+                }
+            }
+            if let ObjectPayload::Catch(g) = &row.payload {
+                if !matches!(
+                    self.objects.get(&g.hook).map(|o| &o.payload),
+                    Some(ObjectPayload::Hook(_))
+                ) {
+                    return Err(CadError::input("Select a hook as the source of the catch."));
+                }
+                let mut next = Some(g.previous);
+                let mut seen = BTreeSet::new();
+                while let Some(id) = next.filter(|id| seen.insert(*id)) {
+                    if id == g.hook {
+                        return Err(CadError::input("Choose a different body for the catch."));
+                    }
+                    next = self
+                        .objects
+                        .get(&id)
+                        .and_then(|r| r.payload.previous_feature());
+                }
+            }
+            if let ObjectPayload::Sockets(g) = &row.payload {
+                if !matches!(
+                    self.objects.get(&g.fingers).map(|o| &o.payload),
+                    Some(ObjectPayload::Fingers(_))
+                ) {
+                    return Err(CadError::input(
+                        "Select the fingers that define the sockets.",
+                    ));
+                }
+                let mut next = Some(g.previous);
+                let mut seen = BTreeSet::new();
+                while let Some(id) = next.filter(|id| seen.insert(*id)) {
+                    if id == g.fingers {
+                        return Err(CadError::input("Choose a different body for the sockets."));
+                    }
+                    next = self
+                        .objects
+                        .get(&id)
+                        .and_then(|r| r.payload.previous_feature());
+                }
+            }
             if matches!(
                 &row.payload,
                 ObjectPayload::DatumPlane(_)
@@ -599,6 +658,13 @@ impl Candidate {
                         | ObjectPayload::Hole(_)
                         | ObjectPayload::MoveFaces(_)
                         | ObjectPayload::Thread(_)
+                        | ObjectPayload::Lip(_)
+                        | ObjectPayload::Hook(_)
+                        | ObjectPayload::Fingers(_)
+                        | ObjectPayload::Grid(_)
+                        | ObjectPayload::Groove(_)
+                        | ObjectPayload::Catch(_)
+                        | ObjectPayload::Sockets(_)
                         | ObjectPayload::DeleteFaces(_)
                         | ObjectPayload::Draft(_)
                         | ObjectPayload::Loft(_)

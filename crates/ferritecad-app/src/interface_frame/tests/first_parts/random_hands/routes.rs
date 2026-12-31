@@ -321,7 +321,7 @@ pub(super) const FEATURES: &[(&str, &str, &str)] = &[
     (
         "axis",
         "Plate",
-        "!Point…;Apply;!Point…;+Z (mm);=20;Apply;!Axis…;@Point 1;@Point 2;Apply",
+        "!Plane…;Point;Apply;!Plane…;Point;+Z (mm);=20;Apply;!Plane…;Axis;@Point 1;@Point 2;Apply",
     ),
     (
         "scale",
@@ -344,4 +344,21 @@ pub(super) const FEATURES: &[(&str, &str, &str)] = &[
         "!Cylinder…;Enter;#6,-8,10;!Thread…;Left-handed;Designation only;Apply;undo;redo",
     ),
     ("arrow", "Plate", "@Extrude1;Enter;arrow 5;Apply;undo;redo"),
+    (
+        "snap",
+        "",
+        "!Snap…;5v;a;#-6,0,0;3v;a;#0,4,10;#0,-6,9;Ledge;Window;Apply;undo;redo",
+    ),
+    ("honeycomb", "", "!Grid…;5v;a;#30,20,10;Apply;undo;redo"),
+    (
+        "joint",
+        "",
+        "!Joint…;4v;a;#0,0,1.5;+Count;=3;Apply;undo;redo",
+    ),
+    (
+        "grid",
+        "",
+        "!Grid…;5v;a;#30,20,10;Square;Circle;Triangle;Through;Apply;undo;redo",
+    ),
+    ("lip", "", "!Lip…;5v;a;#0,-18.5,0;Apply;undo;redo"),
 ];

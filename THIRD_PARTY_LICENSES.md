@@ -169,6 +169,21 @@ still work remaining before packaging; unresolved macOS licence evidence is a
 recorded risk and no longer blocks that work. The Rust notice inventories exist
 and are described below.
 
+## Microsoft Visual C++ runtime
+
+- **Licence:** Microsoft Software License Terms for Visual Studio 2026,
+  distributable code. The
+  [list of files](https://learn.microsoft.com/visualstudio/releases/2026/redistribution)
+  names the `VC\redist` directory they come from.
+- **Used for:** the C and C++ runtime of the Windows executables and
+  `planegcs.dll`. Linux and macOS packages do not carry it.
+- **Files:** `msvcp140.dll`, `msvcp140_2.dll`, `vcruntime140.dll` and
+  `vcruntime140_1.dll`, unmodified and signed by Microsoft
+- **Version:** 14.52.37029, package SHA-256
+  `40d09d7e3ee369b84c7fb47cb76e773c54f2614e24d72fbcbf38a3821f67f86b`,
+  pinned in `tools/msvc-runtime/pin.env`
+- **Replacing it:** put newer files of the same names beside the executables
+
 ## Rust dependencies
 
 Two separate things, and neither substitutes for the other.

@@ -2,6 +2,7 @@
 //! Hold only a keystroke or query between frames. Resolve against the visible
 //! document on each pass so a stale search result can never open a form.
 use super::Command;
+use crate::language::{Language, tr};
 use egui::{Context, Id, Key, Modal, TextEdit, Ui};
 
 #[derive(Clone)]
@@ -65,11 +66,13 @@ pub(super) fn help(ctx: &Context, groups: &[(&str, Vec<(&str, &str)>)]) {
     if !ctx.data(|d| matches!(d.get_temp::<Popup>(popup()), Some(Popup::Help))) {
         return;
     }
+    let lang = Language::of(ctx);
     let modal = Modal::new(popup()).show(ctx, |ui| {
         ui.set_width(380.);
-        ui.heading("Keyboard shortcuts");
+        ui.heading(tr!(lang, "Keyboard shortcuts"));
         egui::ScrollArea::vertical()
-            .max_height(430.)
+            // The heading, the button and the frame stay inside the window.
+            .max_height((ctx.content_rect().height() - 90.).clamp(0., 430.))
             .show(ui, |ui| {
                 for &(title, ref commands) in groups {
                     ui.separator();
@@ -85,7 +88,7 @@ pub(super) fn help(ctx: &Context, groups: &[(&str, Vec<(&str, &str)>)]) {
                     });
                 }
             });
-        ui.button("Close").clicked()
+        ui.button(tr!(lang, "Close")).clicked()
     });
     if modal.inner || modal.should_close() {
         dismiss(ctx);
@@ -100,23 +103,30 @@ pub(crate) fn search<T: Copy>(
     let Some(Popup::Search(mut query)) = ctx.data(|d| d.get_temp(popup())) else {
         return None;
     };
+    let lang = Language::of(ctx);
     let mut selected = None;
     let modal = Modal::new(popup()).show(ctx, |ui| {
         ui.set_width(400.);
-        ui.heading("Find a command");
+        ui.heading(tr!(lang, "Find a command"));
         let enter = ui.input(|i| i.key_pressed(Key::Enter));
         let input = ui.add(
             TextEdit::singleline(&mut query)
-                .hint_text("Type a command name")
+                .hint_text(tr!(lang, "Type a command name"))
                 .desired_width(f32::INFINITY),
         );
         let needle = query.trim().to_lowercase();
         let mut rows: Vec<_> = entries
-            .filter(|(_, c, _)| c.name.to_lowercase().contains(&needle))
+            .filter(|(_, c, _)| {
+                c.name.get(lang).to_lowercase().contains(&needle)
+                    || c.name.en.to_lowercase().contains(&needle)
+            })
             .collect();
-        rows.sort_by_key(|(_, c, _)| !c.name.to_lowercase().starts_with(&needle));
+        rows.sort_by_key(|(_, c, _)| {
+            !(c.name.get(lang).to_lowercase().starts_with(&needle)
+                || c.name.en.to_lowercase().starts_with(&needle))
+        });
         if rows.is_empty() {
-            ui.label("No matching commands.");
+            ui.label(tr!(lang, "No matching commands."));
         }
         egui::ScrollArea::vertical()
             .max_height(320.)
@@ -129,7 +139,7 @@ pub(crate) fn search<T: Copy>(
                         selected = Some(id);
                     }
                     if let Some(why) = reason {
-                        ui.indent(command.name, |ui| ui.weak(why));
+                        ui.indent(command.name.en, |ui| ui.weak(why));
                     }
                     if first && input.changed() {
                         button.scroll_to_me(Some(egui::Align::TOP));
@@ -139,7 +149,7 @@ pub(crate) fn search<T: Copy>(
         if selected.is_none() {
             input.request_focus();
         }
-        ui.button("Cancel").clicked()
+        ui.button(tr!(lang, "Cancel")).clicked()
     });
     if selected.is_some() || modal.inner || modal.should_close() {
         dismiss(ctx);
@@ -176,11 +186,12 @@ pub(crate) fn choices<T>(
         dismiss(ctx);
         return None;
     }
+    let lang = Language::of(ctx);
     let modal = Modal::new(id).show(ctx, |ui| {
         ui.set_width(300.);
         ui.heading(title);
         let selected = rows(ui);
-        (selected, ui.button("Cancel").clicked())
+        (selected, ui.button(tr!(lang, "Cancel")).clicked())
     });
     if modal.inner.0.is_some() || modal.inner.1 || modal.should_close() {
         dismiss(ctx);

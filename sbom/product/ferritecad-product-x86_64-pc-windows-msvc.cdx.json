@@ -588,6 +588,76 @@
       "version": "3.4.0"
     },
     {
+      "bom-ref": "native+msvc-runtime@14.52.37029",
+      "externalReferences": [
+        {
+          "comment": "the pinned source archive this component is built from. The digest is of that archive and is not the digest of any built library.",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "40d09d7e3ee369b84c7fb47cb76e773c54f2614e24d72fbcbf38a3821f67f86b"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://download.visualstudio.microsoft.com/download/pr/aad09a18-fd5d-45d3-91e5-9fc87e932d9f/40d09d7e3ee369b84c7fb47cb76e773c54f2614e24d72fbcbf38a3821f67f86b/Microsoft.VC.14.52.CRT.Redist.X64.base.vsix"
+        }
+      ],
+      "name": "Microsoft Visual C++ runtime",
+      "properties": [
+        {
+          "name": "ferritecad:sbom:file-model",
+          "value": "one-component-with-file-inventory"
+        },
+        {
+          "name": "ferritecad:sbom:loaded-by",
+          "value": "ferritecad"
+        },
+        {
+          "name": "ferritecad:sbom:loaded-by",
+          "value": "ferritecad-viewer"
+        },
+        {
+          "name": "ferritecad:sbom:role",
+          "value": "runtime-native"
+        },
+        {
+          "name": "ferritecad:sbom:source-kind",
+          "value": "binary-package"
+        },
+        {
+          "name": "ferritecad:sbom:source-note",
+          "value": "unmodified release DLLs from the package named here, distributed under the Visual Studio 2026 licence terms for distributable code"
+        },
+        {
+          "name": "ferritecad:sbom:source-pin",
+          "value": "tools/msvc-runtime/pin.env"
+        },
+        {
+          "name": "ferritecad:sbom:staged-file",
+          "value": "msvcp140.dll"
+        },
+        {
+          "name": "ferritecad:sbom:staged-file",
+          "value": "msvcp140_2.dll"
+        },
+        {
+          "name": "ferritecad:sbom:staged-file",
+          "value": "vcruntime140.dll"
+        },
+        {
+          "name": "ferritecad:sbom:staged-file",
+          "value": "vcruntime140_1.dll"
+        },
+        {
+          "name": "ferritecad:sbom:staged-runtime-file",
+          "value": "true"
+        }
+      ],
+      "scope": "required",
+      "type": "library",
+      "version": "14.52.37029"
+    },
+    {
       "bom-ref": "native+occt@8.0.2",
       "externalReferences": [
         {
@@ -6755,6 +6825,10 @@
     },
     {
       "dependsOn": [],
+      "ref": "native+msvc-runtime@14.52.37029"
+    },
+    {
+      "dependsOn": [],
       "ref": "native+occt@8.0.2"
     },
     {
@@ -6782,6 +6856,7 @@
         "asset+path+crates/ferritecad-viewport-gpu/src/grid.wgsl",
         "asset+path+crates/ferritecad-viewport-gpu/src/shader.wgsl",
         "asset+path+crates/ferritecad-viewport-gpu/src/sketch.wgsl",
+        "native+msvc-runtime@14.52.37029",
         "native+occt@8.0.2",
         "native+planegcs@1.0.1",
         "path+crates/ferritecad-document#ferritecad-document@0.0.1",
@@ -6810,6 +6885,7 @@
       "dependsOn": [
         "asset+crate+epaint_default_fonts@0.36.1#fonts/Ubuntu-Light.ttf",
         "asset+path+crates/ferritecad-document/fonts/Ubuntu-Light.ttf",
+        "native+msvc-runtime@14.52.37029",
         "native+occt@8.0.2",
         "native+planegcs@1.0.1",
         "path+crates/ferritecad-document#ferritecad-document@0.0.1",
@@ -8036,7 +8112,7 @@
       },
       {
         "name": "ferritecad:sbom:merged-from",
-        "value": "sbom/native/native-assets-inventory.json@sha256:c85485b359d8300c8b8096e5acf223a802025ea84fb28dc57a207377e18b8c07"
+        "value": "sbom/native/native-assets-inventory.json@sha256:314b25d938cfd45965fe188f8e2dd20cae9eb4381a6475c7acbf084947e471aa"
       },
       {
         "name": "ferritecad:sbom:merged-from",

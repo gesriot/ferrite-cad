@@ -2,6 +2,7 @@
 use super::{Command, Group, Icon, Tile, keys, strip};
 use crate::{
     commands::{Chosen, bar},
+    language::{Language, Text, phrases, text, tr},
     workspace::View,
 };
 use egui::Ui;
@@ -38,15 +39,16 @@ impl Tabs {
 #[derive(Clone, Copy)]
 struct Action {
     command: Command,
-    denied: Option<&'static str>,
+    denied: Option<Text>,
     apply: fn(&mut panel::Chosen),
 }
 
 impl Action {
     fn draw(self, ui: &mut Ui, tile: Tile, chosen: &mut Chosen) {
+        let lang = Language::from_ui(ui);
         if self
             .command
-            .button(ui, tile, self.denied, false, None)
+            .button(ui, tile, self.denied.map(|d| d.get(lang)), false, None)
             .clicked()
         {
             (self.apply)(&mut chosen.window);
@@ -59,8 +61,8 @@ impl Action {
 
 fn files(a: Activity<'_>) -> [Action; 12] {
     use Icon::*;
-    let busy = "Finish the current operation or dialog first.";
-    let export = "Open a document and finish the current operation before exporting.";
+    let busy = text!("Finish the current operation or dialog first.");
+    let export = text!("Open a document and finish the current operation before exporting.");
     let action = |name, icon, help, key, enabled: bool, reason, apply| Action {
         command: Command::new(name, icon, help, key),
         denied: (!enabled).then_some(reason),
@@ -68,108 +70,113 @@ fn files(a: Activity<'_>) -> [Action; 12] {
     };
     [
         action(
-            panel::NEW_DOCUMENT,
+            text!("New…"),
             New,
-            "Create a document.",
+            text!("Create a document."),
             "Primary+N",
             a.can_create_document,
             busy,
             |c| c.new_document = true,
         ),
         action(
-            "Open…",
+            text!("Open…"),
             Open,
-            "Open a document in a tab.",
+            text!("Open a document in a tab."),
             "Primary+O",
             a.can_open,
             busy,
             |c| c.open = true,
         ),
         action(
-            panel::SAVE,
+            text!("Save"),
             Save,
-            "Write the accepted changes to disk.",
+            text!("Write the accepted changes to disk."),
             "Primary+S",
             a.can_save,
-            "An idle document with unsaved changes is required.",
+            text!("An idle document with unsaved changes is required."),
             |c| c.save = true,
         ),
         action(
-            panel::UNDO_DOCUMENT,
+            text!("Undo"),
             Undo,
-            "Take back the last accepted change.",
+            text!("Take back the last accepted change."),
             "Primary+Z",
             a.can_undo_document,
-            "Finish editing and make a change to undo.",
+            text!("Finish editing and make a change to undo."),
             |c| c.undo_document = true,
         ),
         action(
-            panel::REDO_DOCUMENT,
+            text!("Redo"),
             Redo,
-            "Restore the last change you undid.",
+            text!("Restore the last change you undid."),
             "Primary+Shift+Z",
             a.can_redo_document,
-            "Finish editing and undo a change first.",
+            text!("Finish editing and undo a change first."),
             |c| c.redo_document = true,
         ),
         action(
-            panel::SAVE_AS,
+            text!("Save As…"),
             SaveAs,
-            "Write the accepted model to a new file.",
+            text!("Write the accepted model to a new file."),
             "Primary+Shift+S",
             a.can_save_as,
-            "Open a document and finish the current operation.",
+            text!("Open a document and finish the current operation."),
             |c| c.save_as = true,
         ),
         action(
-            "Export STEP…",
+            text!("Export STEP…"),
             Step,
-            "Save the accepted model as STEP.",
+            text!("Save the accepted model as STEP."),
             "",
             a.can_export,
             export,
             |c| c.export_step = true,
         ),
         action(
-            panel::EXPORT_FBX,
+            text!("Export FBX…"),
             Fbx,
-            "Save the accepted model as FBX.",
+            text!("Save the accepted model as FBX."),
             "",
             a.can_export,
             export,
             |c| c.export = true,
         ),
         action(
-            "Export 3MF…",
+            text!("Export 3MF…"),
             Stl,
-            "Prepare selected solids and STEP components for printing.",
+            text!("Prepare selected solids and STEP components for printing."),
             "",
             a.can_export,
             export,
             |c| c.stl = panel::StlChoice::BeginThreeMf,
         ),
         action(
-            "Export STL…",
+            text!("Export STL…"),
             Stl,
-            "Prepare a solid for STL export.",
+            text!("Prepare a solid for STL export."),
             "",
             a.can_export_stl,
-            "Open a document with a solid and finish the current operation.",
+            text!("Open a document with a solid and finish the current operation."),
             |c| c.stl = panel::StlChoice::Begin,
         ),
         Action {
-            command: Command::new(DXF, Dxf, "Save a sketch or a planar face as DXF.", ""),
+            command: Command::new(
+                text!("Export DXF…"),
+                Dxf,
+                text!("Save a sketch or a planar face as DXF."),
+                "",
+            ),
             denied: match a.dxf_sources.len() {
                 _ if !a.can_export => Some(export),
-                0 => Some("Select a planar face or draw a sketch first."),
+                0 => Some(text!("Select a planar face or draw a sketch first.")),
                 _ => None,
             },
             apply: |c| c.export_dxf = Some(0),
         },
         action(
-            "Drawing…",
+            text!("Drawing…"),
             Drawing,
-            "Preview drawing views and save the sheet as SVG.",
+            text!("Preview drawing views and save the sheet as SVG."),
             "",
             a.can_export,
             export,
@@ -182,7 +189,8 @@ const DXF: &str = "Export DXF…";
 
 /// One outline is exported at once. Several are listed by name.
 fn dxf_menu(ui: &mut Ui, a: Activity<'_>, chosen: &mut Chosen) {
-    ui.menu_button("Export DXF", |ui| {
+    let lang = Language::from_ui(ui);
+    ui.menu_button(tr!(lang, "Export DXF"), |ui| {
         if let Some(i) = dxf_choices(ui, a) {
             chosen.window.export_dxf = Some(i);
             ui.close();
@@ -206,10 +214,11 @@ fn dxf_choices(ui: &mut Ui, a: Activity<'_>) -> Option<usize> {
 }
 
 fn choose_dxf(ctx: &egui::Context, a: Activity<'_>, chosen: &mut Chosen) {
+    let lang = Language::of(ctx);
     if let Some(index) = keys::choices(
         ctx,
         egui::Id::new(DXF),
-        "Choose a DXF outline",
+        tr!(lang, "Choose a DXF outline"),
         a.can_export && !a.dxf_sources.is_empty(),
         |ui| dxf_choices(ui, a),
     ) {
@@ -218,7 +227,7 @@ fn choose_dxf(ctx: &egui::Context, a: Activity<'_>, chosen: &mut Chosen) {
 }
 
 fn searched_file(ctx: &egui::Context, action: Action, a: Activity<'_>, chosen: &mut Chosen) {
-    if action.command.name == DXF && a.dxf_sources.len() > 1 {
+    if action.command.name.en == DXF && a.dxf_sources.len() > 1 {
         keys::choose(ctx, egui::Id::new(DXF));
     } else {
         (action.apply)(&mut chosen.window);
@@ -231,15 +240,21 @@ fn documents(
     has_sizes: bool,
     mut selector: impl FnMut(&mut Ui),
 ) -> TabChoice {
+    let lang = Language::from_ui(ui);
     let mut choice = TabChoice::Waiting;
     let enabled = strip.available.is_ok();
     let reason = match strip.available {
-        Err(TabBlock::Operation(reason)) => reason,
-        Err(TabBlock::Gesture) => "Finish the current gesture first.",
-        Ok(()) => "",
+        Err(TabBlock::Operation(reason)) => phrases::translate_status(lang, reason),
+        Err(TabBlock::Gesture) => tr!(lang, "Finish the current gesture first.").into(),
+        Ok(()) => "".into(),
     };
     let mut tab = |ui: &mut Ui, label: &panel::TabLabel<'_>, width: f32| {
-        let name = panel::tab_title(label);
+        let shown_name = phrases::display_tab_name(lang, label.name);
+        let displayed = panel::TabLabel {
+            name: &shown_name,
+            ..*label
+        };
+        let name = panel::tab_title(&displayed);
         let button = egui::Button::selectable(label.active, &name).truncate();
         let response = ui
             .add_enabled_ui(enabled || label.active, |ui| {
@@ -253,7 +268,7 @@ fn documents(
                     ui.weak(label.description);
                 }
             })
-            .on_disabled_hover_text(reason)
+            .on_disabled_hover_text(reason.as_ref())
             .clicked()
             && !label.active
         {
@@ -264,8 +279,8 @@ fn documents(
         }
         if ui
             .add_enabled(enabled, egui::Button::new(panel::CLOSE_TAB).small())
-            .on_disabled_hover_text(reason)
-            .on_hover_text(format!("Close {}", label.name))
+            .on_disabled_hover_text(reason.as_ref())
+            .on_hover_text(phrases::close_tab(lang, &shown_name))
             .clicked()
         {
             choice = TabChoice::Close(label.key);
@@ -292,13 +307,13 @@ fn documents(
         tab(ui, label, width);
     }
     if overflow {
-        ui.menu_button("All", |ui| {
+        ui.menu_button(tr!(lang, "All"), |ui| {
             for label in strip.tabs {
                 ui.horizontal(|ui| tab(ui, label, 240.));
             }
         })
         .response
-        .on_hover_text("Show all document tabs");
+        .on_hover_text(tr!(lang, "Show all document tabs"));
     }
     choice
 }
@@ -307,100 +322,122 @@ fn views() -> &'static [Group<Command>] {
     use Icon::*;
     const GROUPS: &[Group<Command>] = &[
         Group(
-            "Frame",
+            text!("Frame"),
             &[
                 Command::new(
-                    "Frame",
+                    crate::language::Text::new("Frame", "В кадр"),
                     Frame,
-                    "Fit the selected item in the viewport.",
+                    text!("Fit the selected item in the viewport."),
                     panel::FRAME_KEY,
                 ),
                 Command::new(
-                    "Fit all",
+                    text!("Fit all"),
                     Fit,
-                    "Fit all visible geometry in the viewport.",
+                    text!("Fit all visible geometry in the viewport."),
                     panel::FRAME_ALL_KEY,
                 ),
             ],
         ),
         Group(
-            "Orientation",
+            text!("Orientation"),
             &[
                 Command::new(
-                    "Iso",
+                    text!("Iso"),
                     Iso,
-                    "Look along the isometric direction.",
+                    text!("Look along the isometric direction."),
                     "7 / Home / Primary+7",
                 ),
                 Command::new(
-                    "Front",
+                    text!("Front"),
                     Front,
-                    "Look at the front of the model.",
+                    text!("Look at the front of the model."),
                     "1 / Primary+1",
                 ),
                 Command::new(
-                    "Back",
+                    text!("Back"),
                     Back,
-                    "Look at the back of the model.",
+                    text!("Look at the back of the model."),
                     "2 / Primary+2",
                 ),
                 Command::new(
-                    "Left",
+                    text!("Left"),
                     Left,
-                    "Look at the model from the left.",
+                    text!("Look at the model from the left."),
                     "3 / Primary+3",
                 ),
                 Command::new(
-                    "Right",
+                    text!("Right"),
                     Right,
-                    "Look at the model from the right.",
+                    text!("Look at the model from the right."),
                     "4 / Primary+4",
                 ),
-                Command::new("Top", Top, "Look down on the model.", "5 / Primary+5"),
-                Command::new("Bottom", Bottom, "Look up at the model.", "6 / Primary+6"),
+                Command::new(
+                    text!("Top"),
+                    Top,
+                    text!("Look down on the model."),
+                    "5 / Primary+5",
+                ),
+                Command::new(
+                    text!("Bottom"),
+                    Bottom,
+                    text!("Look up at the model."),
+                    "6 / Primary+6",
+                ),
             ],
         ),
         Group(
-            "Camera",
+            text!("Camera"),
             &[Command::new(
-                "Projection",
+                text!("Projection"),
                 Projection,
-                "Switch between perspective and orthographic projection.",
+                text!("Switch between perspective and orthographic projection."),
                 panel::PROJECTION_KEY,
             )],
         ),
         Group(
-            "Visibility",
+            text!("Visibility"),
             &[
-                Command::new("Hide", Hide, "Hide the selected item.", panel::HIDE_KEY),
                 Command::new(
-                    "Isolate",
+                    text!("Hide"),
+                    Hide,
+                    text!("Hide the selected item."),
+                    panel::HIDE_KEY,
+                ),
+                Command::new(
+                    text!("Isolate"),
                     Isolate,
-                    "Hide everything except the selected item.",
+                    text!("Hide everything except the selected item."),
                     panel::ISOLATE_KEY,
                 ),
                 Command::new(
-                    "Show all",
+                    text!("Show all"),
                     Show,
-                    "Reveal every hidden item.",
+                    text!("Reveal every hidden item."),
                     panel::SHOW_ALL_KEY,
                 ),
-                Command::new("Restore", Restore, "Undo the last visibility change.", ""),
+                Command::new(
+                    text!("Restore"),
+                    Restore,
+                    text!("Undo the last visibility change."),
+                    "",
+                ),
             ],
         ),
     ];
     GROUPS
 }
 
-fn view_reason(c: Command, a: Activity<'_>) -> Option<&'static str> {
+fn view_reason(c: Command, a: Activity<'_>, lang: Language) -> Option<&'static str> {
     use Icon::*;
     match c.icon {
-        Frame if !a.can_frame_selection => Some("Select geometry with a visible extent."),
-        Fit if !a.can_frame_scene => Some("Show geometry to frame."),
-        Hide if !a.can_hide => Some("Select a visible item."),
-        Isolate if !a.can_isolate => Some("Select one of two or more visible items."),
-        Show if !a.can_show_all => Some("Hide an item first."),
-        Restore if !a.can_undo_visibility => Some("Change visibility first."),
+        Frame if !a.can_frame_selection => {
+            Some(tr!(lang, "Select geometry with a visible extent."))
+        }
+        Fit if !a.can_frame_scene => Some(tr!(lang, "Show geometry to frame.")),
+        Hide if !a.can_hide => Some(tr!(lang, "Select a visible item.")),
+        Isolate if !a.can_isolate => Some(tr!(lang, "Select one of two or more visible items.")),
+        Show if !a.can_show_all => Some(tr!(lang, "Hide an item first.")),
+        Restore if !a.can_undo_visibility => Some(tr!(lang, "Change visibility first.")),
         _ => None,
     }
 }
@@ -418,7 +455,7 @@ fn apply_view(c: Command, chosen: &mut Chosen) {
         _ => {
             chosen.view = panel::VIEWS
                 .iter()
-                .find(|(_, name, _)| *name == c.name)
+                .find(|(_, name, _)| *name == c.name.en)
                 .map(|v| v.0)
         }
     }
@@ -426,27 +463,29 @@ fn apply_view(c: Command, chosen: &mut Chosen) {
 
 fn view_commands(ui: &mut Ui, a: Activity<'_>, chosen: &mut Chosen) {
     use Icon::*;
+    let lang = Language::from_ui(ui);
     let (mut row, _) =
         ui.allocate_exact_size(egui::vec2(ui.available_width(), 48.), egui::Sense::hover());
-    row.max.x -= 90.;
+    let right_width = 128.;
+    row.max.x -= right_width;
     strip(
         &mut ui.new_child(egui::UiBuilder::new().max_rect(row)),
         0,
         views(),
         |mut c| {
             if c.icon == Projection {
-                c.name = "Orthographic";
+                c.name = text!("Orthographic");
             }
             c
         },
         |ui, c, tile| {
-            let reason = view_reason(c, a);
+            let reason = view_reason(c, a, lang);
             let mut c = c;
             if c.icon == Projection {
                 c.name = if a.orthographic {
-                    "Orthographic"
+                    text!("Orthographic")
                 } else {
-                    "Perspective"
+                    text!("Perspective")
                 };
             }
             if c.button(ui, tile, reason, false, None).clicked() {
@@ -457,43 +496,50 @@ fn view_commands(ui: &mut Ui, a: Activity<'_>, chosen: &mut Chosen) {
             }
         },
     );
-    let mut menu = ui.new_child(egui::UiBuilder::new().max_rect(egui::Rect::from_min_size(
-        row.right_top() + egui::vec2(8., 10.),
-        egui::vec2(80., 28.),
+    let mut menus = ui.new_child(egui::UiBuilder::new().max_rect(egui::Rect::from_min_size(
+        row.right_top() + egui::vec2(8., 2.),
+        egui::vec2(right_width - 8., 44.),
     )));
-    crate::theme::menu(&mut menu);
+    menus.spacing_mut().item_spacing.y = 2.;
+    crate::theme::menu(&mut menus);
+    crate::language::menu(&mut menus);
 }
 
 fn inspections() -> &'static [Group<Command>] {
     use Icon::*;
     const GROUPS: &[Group<Command>] = &[
         Group(
-            "Inspect",
+            text!("Inspect"),
             &[
                 Command::new(
-                    "Measure",
+                    text!("Measure"),
                     Measure,
-                    "Read the current selection or measure between two items.",
+                    text!("Read the current selection or measure between two items."),
                     "Shift+click",
                 ),
                 Command::new(
-                    "Section",
+                    text!("Section"),
                     Section,
-                    "Toggle a section through the model.",
+                    text!("Toggle a section through the model."),
                     "X",
                 ),
             ],
         ),
         Group(
-            "Body",
+            text!("Body"),
             &[
                 Command::new(
-                    "Mass",
+                    text!("Mass"),
                     Mass,
-                    "Show material and mass properties for the selected body.",
+                    text!("Show material and mass properties for the selected body."),
                     "",
                 ),
-                Command::new("Size", Size, "Show body dimensions, volume and area.", ""),
+                Command::new(
+                    text!("Size"),
+                    Size,
+                    text!("Show body dimensions, volume and area."),
+                    "",
+                ),
             ],
         ),
     ];
@@ -523,18 +569,19 @@ fn inspected_body<'a>(
         .and_then(|(s, id)| s.mass.bodies.iter().find(|b| b.body == id).map(|b| (s, b)))
 }
 
-fn inspection_reason(icon: Icon, view: &View<'_>) -> Option<&'static str> {
+fn inspection_reason(icon: Icon, view: &View<'_>, lang: Language) -> Option<&'static str> {
     let nav = view.sections.model.as_ref().map(|(_, n)| &**n);
     match icon {
-        _ if view.scene.document.is_none() => Some("Open a document first."),
-        Icon::Mass if inspected_body(view).is_none() => {
-            Some("Select a body in the model tree or its geometry.")
-        }
+        _ if view.scene.document.is_none() => Some(tr!(lang, "Open a document first.")),
+        Icon::Mass if inspected_body(view).is_none() => Some(tr!(
+            lang,
+            "Select a body in the model tree or its geometry."
+        )),
         Icon::Size
             if inspected_body(view).is_none()
                 || nav.is_none_or(|n| n.picture || n.dimension.is_some()) =>
         {
-            Some("Select a body in the model tree.")
+            Some(tr!(lang, "Select a body in the model tree."))
         }
         _ => None,
     }
@@ -548,9 +595,10 @@ fn inspect(
     requested: Option<Icon>,
 ) {
     use Icon::*;
+    let lang = Language::from_ui(ui);
     let nav = view.sections.model.as_ref().map(|(_, n)| &**n);
     let body = inspected_body(view);
-    let name = body.map(|(s, b)| format!("Body {}", s.object_name(b.body)));
+    let name = body.map(|(s, b)| phrases::body_target(lang, s.object_name(b.body)));
     let readout = nav.and_then(|n| n.readout.as_deref());
     strip(
         ui,
@@ -558,7 +606,7 @@ fn inspect(
         inspections(),
         |c| c,
         |ui, c, tile| {
-            let reason = inspection_reason(c.icon, view);
+            let reason = inspection_reason(c.icon, view, lang);
             let activate = requested == Some(c.icon) && reason.is_none();
             let r = c.button(
                 ui,
@@ -579,8 +627,10 @@ fn inspect(
                 menu = menu.open_memory(egui::SetOpenCommand::Bool(true));
             }
             menu.show(|ui| {
-                ui.strong(c.name);
-                if c.icon != Measure && let Some(name) = &name {
+                ui.strong(c.name.get(lang));
+                if c.icon != Measure
+                    && let Some(name) = &name
+                {
                     ui.label(name);
                 }
                 match c.icon {
@@ -592,15 +642,20 @@ fn inspect(
                                 if let Some(properties) = body.properties {
                                     ui.label(properties.description(unit));
                                 } else {
-                                    ui.label("Mass unavailable for this result.");
+                                    ui.label(tr!(lang, "Mass unavailable for this result."));
                                 }
                             } else {
-                                ui.label("Choose a material in Details to calculate mass.");
+                                ui.label(tr!(
+                                    lang,
+                                    "Choose a material in Details to calculate mass."
+                                ));
                             }
                         }
                     }
                     Size => {
-                        ui.label(readout.unwrap_or("Select a body to see its dimensions."));
+                        ui.label(readout.unwrap_or_else(|| {
+                            tr!(lang, "Select a body to see its dimensions.")
+                        }));
                     }
                     _ => {
                         if let Some(nav) = nav {
@@ -608,13 +663,18 @@ fn inspect(
                                 if let Some((label, value)) = &m.primary {
                                     ui.label(format!("{label}  {value}"));
                                 }
-                                ui.label(format!("Minimum  {}", m.minimum));
+                                ui.label(format!("{}  {}", tr!(lang, "Minimum"), m.minimum));
                                 ui.label(&m.delta);
-                            } else if let Some(text) = nav.measurement_status.as_deref().or(readout) {
+                            } else if let Some(text) =
+                                nav.measurement_status.as_deref().or(readout)
+                            {
                                 ui.label(text);
                             }
                         }
-                        ui.label("Select an item, then Shift+click a second item to measure between them.");
+                        ui.label(tr!(
+                            lang,
+                            "Select an item, then Shift+click a second item to measure between them."
+                        ));
                     }
                 }
             });
@@ -629,21 +689,22 @@ pub(crate) fn top<'a>(
     section: bool,
     sketch_strip: &mut Option<Ui>,
 ) -> Option<bar::Press<'a>> {
+    let lang = Language::from_ui(ui);
     let a = view.activity;
     ui.spacing_mut().item_spacing = egui::vec2(3., 0.);
     ui.horizontal(|ui| {
         let actions = files(a);
-        ui.menu_button("File", |ui| {
+        ui.menu_button(tr!(lang, "File"), |ui| {
             ui.set_width(340.);
             for action in &actions[5..] {
-                if action.command.name == DXF && a.can_export && a.dxf_sources.len() > 1 {
+                if action.command.name.en == DXF && a.can_export && a.dxf_sources.len() > 1 {
                     dxf_menu(ui, a, chosen);
                 } else {
                     action.draw(ui, Tile::Menu, chosen);
                 }
             }
             ui.separator();
-            if ui.button("Keyboard shortcuts    ?").clicked() {
+            if ui.button(tr!(lang, "Keyboard shortcuts    ?")).clicked() {
                 keys::send(ui.ctx(), '?');
                 ui.close();
             }
@@ -689,40 +750,49 @@ pub(crate) fn top<'a>(
     }
     let editing = view.sections.sketch.viewport.active();
     if keys::open(ui.ctx()) && !keys::searching(ui.ctx()) {
-        let binding = |c: Command| (c.key, c.name);
+        let binding = |c: Command| (c.key, c.name.get(lang));
         let mut file: Vec<_> = files(a).iter().map(|a| binding(a.command)).collect();
-        file.push(("Primary+W", "Close tab"));
+        file.push(("Primary+W", tr!(lang, "Close tab")));
         keys::help(
             ui.ctx(),
             &[
                 (
-                    "Commands",
+                    tr!(lang, "Commands"),
                     vec![
-                        ("S", "Find a command"),
-                        ("?", "Keyboard shortcuts"),
-                        ("Space", "Repeat model command on current selection"),
+                        ("S", tr!(lang, "Find a command")),
+                        ("?", tr!(lang, "Keyboard shortcuts")),
+                        (
+                            "Space",
+                            tr!(lang, "Repeat model command on current selection"),
+                        ),
                     ],
                 ),
                 (
-                    "Model",
+                    tr!(lang, "Model"),
                     bar::tools().map(|tool| binding(tool.command())).collect(),
                 ),
-                ("Sketch", crate::sketch_mode::shortcuts().collect()),
                 (
-                    "Operations",
-                    vec![("Enter", "Apply operation"), ("Esc", "Cancel operation")],
+                    tr!(lang, "Sketch"),
+                    crate::sketch_mode::shortcuts_in(lang).collect(),
                 ),
                 (
-                    "View",
+                    tr!(lang, "Operations"),
+                    vec![
+                        ("Enter", tr!(lang, "Apply operation")),
+                        ("Esc", tr!(lang, "Cancel operation")),
+                    ],
+                ),
+                (
+                    tr!(lang, "View"),
                     views()
                         .iter()
                         .flat_map(|g| g.1)
                         .copied()
                         .map(binding)
-                        .chain([("X", "Toggle section")])
+                        .chain([("X", tr!(lang, "Toggle section"))])
                         .collect(),
                 ),
-                ("File", file),
+                (tr!(lang, "File"), file),
             ],
         );
     }
@@ -733,9 +803,10 @@ pub(crate) fn top<'a>(
             &view.scene,
             view.sections.model.as_ref().map(|(_, nav)| &**nav),
             view.sections.model_available,
-        );
+        )
+        .with_language(lang);
         if let Some(c) = keys::take(ui.ctx()) {
-            if c == 'x' && inspection_reason(Icon::Section, view).is_none() {
+            if c == 'x' && inspection_reason(Icon::Section, view, lang).is_none() {
                 chosen.section = true;
             } else if let Some(tool) = bar::tools().find(|t| t.command().matches_key(c)) {
                 requested = context.launch(ui, tool);
@@ -761,21 +832,27 @@ pub(crate) fn top<'a>(
                 Inspect(Icon),
             }
             let model = bar::tools().map(|t| (Target::Model(t), t.command(), context.reason(t)));
-            let file = files(a)
-                .into_iter()
-                .map(|a| (Target::File(a), a.command, a.denied.map(str::to_owned)));
+            let file = files(a).into_iter().map(|a| {
+                (
+                    Target::File(a),
+                    a.command,
+                    a.denied.map(|d| d.get(lang).to_owned()),
+                )
+            });
             let inspect = inspections().iter().flat_map(|g| g.1).copied().map(|c| {
                 (
                     Target::Inspect(c.icon),
                     c,
-                    inspection_reason(c.icon, view).map(str::to_owned),
+                    inspection_reason(c.icon, view, lang).map(str::to_owned),
                 )
             });
-            let view = views()
-                .iter()
-                .flat_map(|g| g.1)
-                .copied()
-                .map(|c| (Target::View(c), c, view_reason(c, a).map(str::to_owned)));
+            let view = views().iter().flat_map(|g| g.1).copied().map(|c| {
+                (
+                    Target::View(c),
+                    c,
+                    view_reason(c, a, lang).map(str::to_owned),
+                )
+            });
             match keys::search(ui, model.chain(file).chain(view).chain(inspect)) {
                 Some(Target::Model(tool)) => requested = context.launch(ui, tool),
                 Some(Target::File(action)) => searched_file(ui.ctx(), action, a, chosen),
@@ -806,20 +883,37 @@ pub(crate) fn top<'a>(
     // In a wide window put the tab selector beside the groups, on the second
     // line. Leave the same viewport for an empty window and its first model.
     let wide = ui.available_width() >= 1380.;
-    let height = if wide { 48. } else { 66. };
+    let strip_height = if lang == Language::Russian && *active == Tab::Model {
+        56.
+    } else {
+        48.
+    };
+    let height = if wide {
+        strip_height
+    } else {
+        strip_height + 18.
+    };
     let (mut row, _) = ui.allocate_exact_size(
         egui::vec2(ui.available_width(), height),
         egui::Sense::hover(),
     );
     if view.scene.document.is_none() {
         let mut start = ui.new_child(egui::UiBuilder::new().max_rect(row));
-        start.menu_button("View", crate::theme::menu);
+        start.menu_button(tr!(lang, "View"), |ui| {
+            crate::theme::menu(ui);
+            crate::language::menu(ui);
+        });
         return requested;
     }
+    let tab_width = if editing.is_some() && lang == Language::Russian {
+        224.
+    } else {
+        210.
+    };
     let tabs = if wide {
         let start = row.left_center() - egui::vec2(0., 9.);
-        row.min.x += 210.;
-        egui::Rect::from_min_size(start, egui::vec2(208., 18.))
+        row.min.x += tab_width;
+        egui::Rect::from_min_size(start, egui::vec2(tab_width - 2., 18.))
     } else {
         let start = row.min;
         row.min.y += 18.;
@@ -828,10 +922,10 @@ pub(crate) fn top<'a>(
     let mut selector = ui.new_child(egui::UiBuilder::new().max_rect(tabs));
     selector.horizontal(|ui| {
         for (tab, label) in [
-            (Tab::Model, "Model"),
-            (Tab::Sketch, "Sketch"),
-            (Tab::Inspect, "Inspect"),
-            (Tab::View, "View"),
+            (Tab::Model, tr!(lang, "Model")),
+            (Tab::Sketch, tr!(lang, "Sketch")),
+            (Tab::Inspect, tr!(lang, "Inspect")),
+            (Tab::View, tr!(lang, "View")),
         ] {
             if tab == Tab::Sketch && editing.is_none() {
                 continue;
@@ -853,6 +947,7 @@ pub(crate) fn top<'a>(
                 view.sections.model.as_ref().map(|(_, nav)| &**nav),
                 view.sections.model_available,
             )
+            .with_language(lang)
             .bar(ui)
             .or(requested);
         }
@@ -900,9 +995,9 @@ mod tests {
         });
         let mut chosen = panel::Chosen::default();
         for (blocked, ready) in files(Activity::default()).into_iter().zip(all) {
-            assert!(blocked.denied.is_some_and(|s| !s.is_empty()));
+            assert!(blocked.denied.is_some_and(|s| !s.en.is_empty()));
             assert!(ready.denied.is_none());
-            assert!(!ready.command.help.is_empty());
+            assert!(!ready.command.help.en.is_empty());
             (ready.apply)(&mut chosen);
         }
         assert!(chosen.open && chosen.new_document && chosen.save && chosen.save_as);
@@ -921,7 +1016,7 @@ mod tests {
         };
         let action = files(a)
             .into_iter()
-            .find(|f| f.command.name == DXF)
+            .find(|f| f.command.name.en == DXF)
             .expect("DXF");
         assert!(action.denied.is_none());
         let mut chosen = Chosen::default();
@@ -965,7 +1060,7 @@ mod tests {
                         ui,
                         files(a)
                             .into_iter()
-                            .map(|f| (f, f.command, f.denied.map(str::to_owned))),
+                            .map(|f| (f, f.command, f.denied.map(|d| d.en.to_owned()))),
                     ) {
                         searched_file(ui.ctx(), action, a, &mut chosen);
                     }
@@ -998,9 +1093,9 @@ mod tests {
     fn icon_only_buttons_report_their_name_on_activation() {
         let ctx = Context::default();
         let command = Command::new(
-            "Fit all",
+            text!("Fit all"),
             Icon::Fit,
-            "Fit visible geometry.",
+            text!("Fit all visible geometry in the viewport."),
             panel::FRAME_ALL_KEY,
         );
         let frame = |events| {
@@ -1012,7 +1107,7 @@ mod tests {
                 },
                 |ui| {
                     center = command
-                        .button(ui, Tile::Strip(22., false), None, false, None)
+                        .button(ui, Tile::Strip(22., false, false), None, false, None)
                         .rect
                         .center();
                 },
@@ -1024,7 +1119,7 @@ mod tests {
         let (_, out) = frame(clicks(at));
         assert!(out.platform_output.events.iter().any(|e| {
             let info = e.widget_info();
-            info.typ == egui::WidgetType::Button && info.label.as_deref() == Some(command.name)
+            info.typ == egui::WidgetType::Button && info.label.as_deref() == Some(command.name.en)
         }));
     }
 

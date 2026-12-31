@@ -814,3 +814,164 @@ fn clear_forms_12_edit_wall_and_switch_between_step_and_whole_part() {
             .any(|c| matches!(c,EditChange::SetRollback{feature:Some(x),..} if *x == id(20)))
     );
 }
+
+#[test]
+fn lip_preview_and_edit_keep_the_clearance_on_the_driving_feature() -> Result<()> {
+    use super::lip_model::{id as part, profile, stock};
+    use ferritecad_kernel::NamingInput;
+    if !native() {
+        return Ok(());
+    }
+    let dir = tempfile::tempdir()?;
+    let source = dir.path().join("round.fcad");
+    let doc = stock(&source, profile(0, 3., 6.)?)?;
+    let mut k = OcctKernel::new()?;
+    let model = ferritecad_eval::rebuild_cold(&doc, &mut k, &OperationContext::default())?;
+    let mut cap = |n| {
+        ferritecad_fixtures::datum_planes::sweep_face(
+            &model,
+            &mut k,
+            part(n),
+            NamingInput::Cap { end: false },
+        )
+    };
+    let faces = [cap(4)?, cap(7)?];
+    model.release_all(&mut k);
+    doc.close()?;
+    let mut w = open(&source, Drawn::Native);
+    enter(&mut w, part(3), ModelEdit::Lip);
+    let scene = w.picture(&path(&w)).expect("picture");
+    let picker = w.creates.sketch.shells.picker().expect("picker");
+    for (i, item) in scene.catalogue.iter().enumerate() {
+        if let ferritecad_scene::SceneItem::Body(body) = item.item {
+            picker.index_body_faces(&scene.snapshot, i, &scene.faces, body);
+        }
+    }
+    let mut ui = Ui::new(&mut w);
+    pick(&mut w, &mut ui, faces[0]);
+    assert!(ui.preview.is_none());
+    pick(&mut w, &mut ui, faces[1]);
+    let original = version(&w);
+    let preview = crate::sessions::preview::tests::compute(&mut w, &mut ui).expect("pair preview");
+    assert_eq!(preview.meshes().len(), 2);
+    assert_eq!(version(&w), original);
+    let req = request(&mut w, &mut ui, "Apply");
+    let changes = req.changes.clone();
+    assert_eq!(changes.len(), 2);
+    let lip = changes[0].object();
+    let groove = changes[1].object();
+    assert!(apply(&mut w, req), "{}", w.sessions.status);
+    crate::feature_parity::compare(
+        &mut w,
+        &source,
+        &changes,
+        groove,
+        10,
+        62. * 42. * 5. - 33. * PI * 1.4 * 1.7,
+    )?;
+    enter(&mut w, lip, ModelEdit::EditLip);
+    ui.type_value(&mut w, "0.2", "0.35");
+    let req = request(&mut w, &mut ui, "Apply");
+    assert_eq!(
+        req.changes,
+        [EditChange::constant(
+            lip,
+            ExpressionSlot::LipClearance,
+            0.35
+        )?]
+    );
+    assert!(apply(&mut w, req), "{}", w.sessions.status);
+    enter(&mut w, groove, ModelEdit::EditGroove);
+    assert!(
+        text(&ui.settle(&mut w))
+            .iter()
+            .any(|t| t.contains("dimensions and clearance"))
+    );
+    Ok(())
+}
+
+#[test]
+fn snap_style_and_clearance_change_both_preview_meshes_and_allow_high_strain() -> Result<()> {
+    use ferritecad_fixtures::snap::{faces, id as part, stock};
+    if !native() {
+        return Ok(());
+    }
+    let dir = tempfile::tempdir()?;
+    let source = dir.path().join("snap.fcad");
+    let mut doc = Document::create(&source)?;
+    stock(&mut doc, 3., 20.)?;
+    doc.write_changes(&[EditChange::SetMaterial {
+        object: part(2),
+        material: Some(ferritecad_document::Material::new("PC/ABS", 1150.)?),
+    }])?;
+    let mut k = OcctKernel::new()?;
+    let [base, wall] = faces(&doc, &mut k)?;
+    doc.close()?;
+    let mut w = Window::new(Drawn::Native, None);
+    let (scene, tab) =
+        crate::sessions::open_for_view(w.private.path(), &source, &OperationContext::default())?;
+    let model = tab.current().path().to_owned();
+    let mut accepted = None;
+    w.present_with(
+        &model,
+        Ok(scene),
+        crate::sessions::Bind::Open(Box::new(tab)),
+        |s, _| {
+            accepted = Some(s);
+            Ok(())
+        },
+    )?;
+    enter(&mut w, part(2), ModelEdit::Snap);
+    let snapshot = accepted.expect("accepted picture");
+    let v = Some(version(&w));
+    w.creates
+        .sketch
+        .shells
+        .picker()
+        .expect("face picker")
+        .bind_snapshot(&w.scene, &snapshot, v);
+    w.creates.sketch.shells.bind_stock(&w.scene, &snapshot);
+    let mut ui = Ui::new(&mut w);
+    pick(&mut w, &mut ui, base);
+    assert!(ui.preview.is_none());
+    pick(&mut w, &mut ui, wall);
+    assert!(
+        text(&ui.settle(&mut w))
+            .iter()
+            .any(|s| s.contains("PC/ABS") && !s.contains("Warning"))
+    );
+    ui.type_value(&mut w, "1.5", "3");
+    assert!(
+        text(&ui.settle(&mut w))
+            .iter()
+            .any(|s| s.contains("Warning") && s.contains("PC/ABS"))
+    );
+    let preview = crate::sessions::preview::tests::compute(&mut w, &mut ui).expect("pair");
+    assert_eq!(preview.meshes().len(), 2);
+    let req = request(&mut w, &mut ui, "Apply");
+    let hook = req.changes[0].object();
+    let catch = req.changes[1].object();
+    assert!(apply(&mut w, req), "{}", w.sessions.status);
+    enter(&mut w, hook, ModelEdit::EditHook);
+    ui.press(&mut w, "Ledge", true);
+    ui.type_value(&mut w, "0.2", "0.35");
+    let req = request(&mut w, &mut ui, "Apply");
+    assert_eq!(
+        req.changes,
+        [
+            EditChange::SetSnapStyle {
+                object: hook,
+                style: ferritecad_document::SnapStyle::Ledge
+            },
+            EditChange::constant(hook, ExpressionSlot::SnapClearance, 0.35)?
+        ]
+    );
+    assert!(apply(&mut w, req), "{}", w.sessions.status);
+    enter(&mut w, catch, ModelEdit::EditCatch);
+    assert!(
+        text(&ui.settle(&mut w))
+            .iter()
+            .any(|s| s.contains("dimensions and clearance"))
+    );
+    Ok(())
+}

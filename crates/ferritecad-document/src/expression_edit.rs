@@ -79,6 +79,31 @@ pub enum ExpressionSlot {
     MoveAngle,
     /// Offset of the selected faces along their outward normals.
     MoveFacesDistance,
+    SnapX,
+    SnapY,
+    SnapDirection,
+    SnapLength,
+    SnapThickness,
+    SnapWidth,
+    SnapReach,
+    SnapEntry,
+    SnapRelease,
+    SnapClearance,
+    SnapCount,
+    SnapPitch,
+    GridSize,
+    GridWall,
+    GridMargin,
+    GridDepth,
+    JointCount,
+    JointWidth,
+    JointClearance,
+    JointRadius,
+    LipHeight,
+    LipThickness,
+    LipClearance,
+    LipDraft,
+    LipFillet,
     ShellThickness,
     RevolveAngle,
     TextHeight {
@@ -130,9 +155,15 @@ impl ExpressionSlot {
             | Self::ScaleZ
             | Self::PatternRowCount
             | Self::PatternCount
+            | Self::SnapCount
+            | Self::JointCount
             | Self::HelixTurns => Dimension::Scalar,
             Self::RibDraft
             | Self::BossDraft
+            | Self::SnapDirection
+            | Self::SnapEntry
+            | Self::SnapRelease
+            | Self::LipDraft
             | Self::HoleTipAngle
             | Self::HoleHeadAngle
             | Self::MoveAngle
@@ -199,6 +230,31 @@ impl std::fmt::Display for ExpressionSlot {
             Self::MoveAngle => ("move_angle", None),
             Self::DraftAngle => ("draft_angle", None),
             Self::MoveFacesDistance => ("move_faces_distance", None),
+            Self::SnapX => ("snap_x", None),
+            Self::SnapY => ("snap_y", None),
+            Self::SnapDirection => ("snap_direction", None),
+            Self::SnapLength => ("snap_length", None),
+            Self::SnapThickness => ("snap_thickness", None),
+            Self::SnapWidth => ("snap_width", None),
+            Self::SnapReach => ("snap_reach", None),
+            Self::SnapEntry => ("snap_entry", None),
+            Self::SnapRelease => ("snap_release", None),
+            Self::SnapClearance => ("snap_clearance", None),
+            Self::SnapCount => ("snap_count", None),
+            Self::SnapPitch => ("snap_pitch", None),
+            Self::GridSize => ("grid_size", None),
+            Self::GridWall => ("grid_wall", None),
+            Self::GridMargin => ("grid_margin", None),
+            Self::GridDepth => ("grid_depth", None),
+            Self::JointCount => ("joint_count", None),
+            Self::JointWidth => ("joint_width", None),
+            Self::JointClearance => ("joint_clearance", None),
+            Self::JointRadius => ("joint_radius", None),
+            Self::LipHeight => ("lip_height", None),
+            Self::LipThickness => ("lip_thickness", None),
+            Self::LipClearance => ("lip_clearance", None),
+            Self::LipDraft => ("lip_draft", None),
+            Self::LipFillet => ("lip_fillet", None),
             Self::ShellThickness => ("shell_thickness", None),
             Self::RevolveAngle => ("revolve_angle", None),
             Self::TextHeight { curve } => ("text_height", Some(curve)),
@@ -446,6 +502,15 @@ pub enum EditChange {
     SetHoleExtent {
         object: ObjectId,
         extent: crate::HoleExtent,
+    },
+    SetSnapStyle {
+        object: ObjectId,
+        style: crate::SnapStyle,
+    },
+    SetGridOptions {
+        object: ObjectId,
+        cell: crate::CellShape,
+        through: bool,
     },
     /// Change the thread specification on the same cylindrical face.
     SetThread {
@@ -726,6 +791,37 @@ pub enum FeatureAddition {
         source: crate::PatternSource,
         transform: crate::PatternTransform,
     },
+    Hook {
+        faces: Vec<crate::EntityReference>,
+        style: crate::SnapStyle,
+        dimensions: Box<crate::SnapDimensions>,
+    },
+    Catch {
+        faces: Vec<crate::EntityReference>,
+        hook: ObjectId,
+    },
+    Grid {
+        faces: Vec<crate::EntityReference>,
+        cell: crate::CellShape,
+        through: bool,
+        dimensions: Box<crate::GridDimensions>,
+    },
+    Fingers {
+        faces: Vec<crate::EntityReference>,
+        dimensions: Box<crate::JointDimensions>,
+    },
+    Sockets {
+        faces: Vec<crate::EntityReference>,
+        fingers: ObjectId,
+    },
+    Lip {
+        faces: Vec<crate::EntityReference>,
+        dimensions: Box<crate::LipDimensions>,
+    },
+    Groove {
+        faces: Vec<crate::EntityReference>,
+        lip: ObjectId,
+    },
     Thread {
         faces: Vec<crate::EntityReference>,
         spec: crate::ThreadSpec,
@@ -967,6 +1063,57 @@ impl FeatureAddition {
                 source: source.clone(),
                 transform: transform.clone(),
             }),
+            Self::Hook {
+                faces,
+                dimensions,
+                style,
+            } => ObjectPayload::Hook(Box::new(crate::Hook {
+                previous: previous.ok_or_else(|| CadError::input("Hook needs a mounting face."))?,
+                faces: faces.clone(),
+                style: *style,
+                dimensions: *dimensions.clone(),
+            })),
+            Self::Catch { faces, hook } => ObjectPayload::Catch(crate::Catch {
+                previous: previous.ok_or_else(|| CadError::input("Catch needs a wall."))?,
+                faces: faces.clone(),
+                hook: *hook,
+            }),
+            Self::Grid {
+                faces,
+                cell,
+                through,
+                dimensions,
+            } => ObjectPayload::Grid(Box::new(crate::Grid {
+                previous: previous.ok_or_else(|| CadError::input("Grid needs a solid."))?,
+                faces: faces.clone(),
+                cell: *cell,
+                through: *through,
+                dimensions: *dimensions.clone(),
+            })),
+            Self::Fingers { faces, dimensions } => {
+                ObjectPayload::Fingers(Box::new(crate::Fingers {
+                    previous: previous
+                        .ok_or_else(|| CadError::input("Choose a plate end for the fingers."))?,
+                    faces: faces.clone(),
+                    dimensions: *dimensions.clone(),
+                }))
+            }
+            Self::Sockets { faces, fingers } => ObjectPayload::Sockets(crate::Sockets {
+                previous: previous
+                    .ok_or_else(|| CadError::input("Choose the opposite plate end."))?,
+                faces: faces.clone(),
+                fingers: *fingers,
+            }),
+            Self::Lip { faces, dimensions } => ObjectPayload::Lip(crate::Lip {
+                previous: previous.ok_or_else(|| CadError::input("Lip needs a wall"))?,
+                faces: faces.clone(),
+                dimensions: *dimensions.clone(),
+            }),
+            Self::Groove { faces, lip } => ObjectPayload::Groove(crate::Groove {
+                previous: previous.ok_or_else(|| CadError::input("Groove needs a lid"))?,
+                faces: faces.clone(),
+                lip: *lip,
+            }),
             Self::Thread { faces, spec } => ObjectPayload::Thread(crate::Thread {
                 previous: previous.ok_or_else(|| CadError::input("Thread needs a predecessor"))?,
                 faces: faces.clone(),
@@ -1059,6 +1206,8 @@ impl EditChange {
             | Self::SetFilletVariable { .. }
             | Self::SetHoleExtent { .. }
             | Self::SetThread { .. }
+            | Self::SetSnapStyle { .. }
+            | Self::SetGridOptions { .. }
             | Self::SetHoleScrew { .. }
             | Self::SetHoleHead { .. }
             | Self::SetRib { .. }
@@ -1131,6 +1280,8 @@ impl EditChange {
             | Self::SetFilletVariable { object, .. }
             | Self::SetHoleExtent { object, .. }
             | Self::SetThread { object, .. }
+            | Self::SetSnapStyle { object, .. }
+            | Self::SetGridOptions { object, .. }
             | Self::SetHoleScrew { object, .. }
             | Self::SetHoleHead { object, .. }
             | Self::SetRib { object, .. }
@@ -1418,6 +1569,21 @@ impl EditChange {
                 shell.direction = *direction;
                 return Ok(());
             }
+            Self::SetSnapStyle { style, .. } => {
+                let ObjectPayload::Hook(h) = payload else {
+                    return Err(CadError::input("Select a hook to edit."));
+                };
+                h.style = *style;
+                return Ok(());
+            }
+            Self::SetGridOptions { cell, through, .. } => {
+                let ObjectPayload::Grid(g) = payload else {
+                    return Err(CadError::input("Select a grid to edit."));
+                };
+                g.cell = *cell;
+                g.through = *through;
+                return Ok(());
+            }
             Self::SetThread { spec, .. } => {
                 let ObjectPayload::Thread(t) = payload else {
                     return Err(CadError::input("Select a Thread to edit."));
@@ -1426,6 +1592,32 @@ impl EditChange {
                 return Ok(());
             }
             Self::SetFaces { faces, .. } => {
+                if let ObjectPayload::Hook(hook) = payload {
+                    hook.faces.clone_from(faces);
+                    return Ok(());
+                }
+                if let ObjectPayload::Catch(catch) = payload {
+                    catch.faces.clone_from(faces);
+                    return Ok(());
+                }
+                if let ObjectPayload::Grid(grid) = payload {
+                    grid.faces.clone_from(faces);
+                    return Ok(());
+                }
+                if let ObjectPayload::Fingers(fingers) = payload {
+                    fingers.faces.clone_from(faces);
+                    return Ok(());
+                }
+                if let ObjectPayload::Sockets(sockets) = payload {
+                    sockets.faces.clone_from(faces);
+                    return Ok(());
+                }
+                if let ObjectPayload::Lip(crate::Lip { faces: target, .. })
+                | ObjectPayload::Groove(crate::Groove { faces: target, .. }) = payload
+                {
+                    target.clone_from(faces);
+                    return Ok(());
+                }
                 if let ObjectPayload::Thread(t) = payload {
                     t.faces.clone_from(faces);
                     return Ok(());
@@ -1765,6 +1957,8 @@ impl EditChange {
             | Self::SetFilletVariable { .. }
             | Self::SetHoleExtent { .. }
             | Self::SetThread { .. }
+            | Self::SetSnapStyle { .. }
+            | Self::SetGridOptions { .. }
             | Self::SetHoleScrew { .. }
             | Self::SetHoleHead { .. }
             | Self::SetRib { .. }
@@ -1961,6 +2155,42 @@ crate::PatternTransform::AlongCurve(c) => {
             ObjectPayload::MoveFaces(crate::MoveFaces { distance_mm, .. }) => {
                 $visit(S::MoveFacesDistance, distance_mm)
             }
+            ObjectPayload::Hook(h) => {
+                $visit(S::SnapX, & $($mutable)? h.dimensions.x);
+                $visit(S::SnapY, & $($mutable)? h.dimensions.y);
+                $visit(S::SnapDirection, & $($mutable)? h.dimensions.direction);
+                $visit(S::SnapLength, & $($mutable)? h.dimensions.length);
+                $visit(S::SnapThickness, & $($mutable)? h.dimensions.thickness);
+                $visit(S::SnapWidth, & $($mutable)? h.dimensions.width);
+                $visit(S::SnapReach, & $($mutable)? h.dimensions.reach);
+                $visit(S::SnapEntry, & $($mutable)? h.dimensions.entry);
+                $visit(S::SnapRelease, & $($mutable)? h.dimensions.release);
+                $visit(S::SnapClearance, & $($mutable)? h.dimensions.clearance);
+                $visit(S::SnapCount, & $($mutable)? h.dimensions.count);
+                $visit(S::SnapPitch, & $($mutable)? h.dimensions.pitch);
+            }
+            ObjectPayload::Catch(_) => {}
+            ObjectPayload::Grid(g) => {
+                $visit(S::GridSize, & $($mutable)? g.dimensions.size);
+                $visit(S::GridWall, & $($mutable)? g.dimensions.wall);
+                $visit(S::GridMargin, & $($mutable)? g.dimensions.margin);
+                $visit(S::GridDepth, & $($mutable)? g.dimensions.depth);
+            }
+            ObjectPayload::Fingers(h) => {
+                $visit(S::JointCount, & $($mutable)? h.dimensions.count);
+                $visit(S::JointWidth, & $($mutable)? h.dimensions.width);
+                $visit(S::JointClearance, & $($mutable)? h.dimensions.clearance);
+                $visit(S::JointRadius, & $($mutable)? h.dimensions.radius);
+            }
+            ObjectPayload::Sockets(_) => {}
+            ObjectPayload::Lip(crate::Lip { dimensions: crate::LipDimensions { height, thickness, clearance, draft, fillet }, .. }) => {
+                $visit(S::LipHeight, height);
+                $visit(S::LipThickness, thickness);
+                $visit(S::LipClearance, clearance);
+                $visit(S::LipDraft, draft);
+                $visit(S::LipFillet, fillet);
+            }
+            ObjectPayload::Groove(_) => {}
             ObjectPayload::Thread(_) | ObjectPayload::DeleteFaces(_) => {}
             ObjectPayload::Draft(crate::Draft { angle, .. }) => $visit(S::DraftAngle, angle),
             ObjectPayload::Shell(crate::Shell { thickness_mm, .. }) => {
@@ -2418,6 +2648,8 @@ impl Document {
                     | EditChange::SetFilletVariable { .. }
                     | EditChange::SetHoleExtent { .. }
                     | EditChange::SetThread { .. }
+                    | EditChange::SetSnapStyle { .. }
+                    | EditChange::SetGridOptions { .. }
                     | EditChange::SetHoleScrew { .. }
                     | EditChange::SetHoleHead { .. }
                     | EditChange::SetRib { .. }

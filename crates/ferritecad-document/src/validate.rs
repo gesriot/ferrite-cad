@@ -714,6 +714,101 @@ fn check_semantic_references(
                 );
             }
         }
+        ObjectPayload::Lip(l) => check_sweep_predecessor(
+            object,
+            SolidOperation::Add,
+            Some(l.previous),
+            by_id,
+            edges,
+            report,
+        ),
+        ObjectPayload::Fingers(l) => check_sweep_predecessor(
+            object,
+            SolidOperation::Add,
+            Some(l.previous),
+            by_id,
+            edges,
+            report,
+        ),
+        ObjectPayload::Grid(l) => check_sweep_predecessor(
+            object,
+            SolidOperation::Cut,
+            Some(l.previous),
+            by_id,
+            edges,
+            report,
+        ),
+        ObjectPayload::Groove(g) => {
+            check_sweep_predecessor(
+                object,
+                SolidOperation::Cut,
+                Some(g.previous),
+                by_id,
+                edges,
+                report,
+            );
+            if !matches!(
+                by_id.get(&g.lip).map(|o| &o.payload),
+                Some(ObjectPayload::Lip(_))
+            ) || !edges.contains(&(object.id, g.lip, DependencyRole::Support))
+            {
+                report.error(
+                    "groove.lip",
+                    Some(object.id),
+                    "A groove requires its matching lip.".to_owned(),
+                );
+            }
+        }
+        ObjectPayload::Hook(l) => check_sweep_predecessor(
+            object,
+            SolidOperation::Add,
+            Some(l.previous),
+            by_id,
+            edges,
+            report,
+        ),
+        ObjectPayload::Catch(g) => {
+            check_sweep_predecessor(
+                object,
+                SolidOperation::Cut,
+                Some(g.previous),
+                by_id,
+                edges,
+                report,
+            );
+            if !matches!(
+                by_id.get(&g.hook).map(|o| &o.payload),
+                Some(ObjectPayload::Hook(_))
+            ) || !edges.contains(&(object.id, g.hook, DependencyRole::Support))
+            {
+                report.error(
+                    "catch.hook",
+                    Some(object.id),
+                    "A catch requires its matching hook.".to_owned(),
+                );
+            }
+        }
+        ObjectPayload::Sockets(g) => {
+            check_sweep_predecessor(
+                object,
+                SolidOperation::Cut,
+                Some(g.previous),
+                by_id,
+                edges,
+                report,
+            );
+            if !matches!(
+                by_id.get(&g.fingers).map(|o| &o.payload),
+                Some(ObjectPayload::Fingers(_))
+            ) || !edges.contains(&(object.id, g.fingers, DependencyRole::Support))
+            {
+                report.error(
+                    "sockets.fingers",
+                    Some(object.id),
+                    "Sockets require matching fingers.".to_owned(),
+                );
+            }
+        }
         ObjectPayload::Thread(edit) => check_sweep_predecessor(
             object,
             crate::SolidOperation::Cut,
@@ -926,6 +1021,13 @@ fn check_feature_history(objects: &[crate::document::ObjectRecord], report: &mut
             | ObjectPayload::Pattern(_)
             | ObjectPayload::MoveFaces(_)
             | ObjectPayload::Thread(_)
+            | ObjectPayload::Lip(_)
+            | ObjectPayload::Hook(_)
+            | ObjectPayload::Fingers(_)
+            | ObjectPayload::Grid(_)
+            | ObjectPayload::Groove(_)
+            | ObjectPayload::Catch(_)
+            | ObjectPayload::Sockets(_)
             | ObjectPayload::DeleteFaces(_)
             | ObjectPayload::Draft(_)
             | ObjectPayload::Shell(_)
@@ -1004,6 +1106,13 @@ fn check_feature_history(objects: &[crate::document::ObjectRecord], report: &mut
             | ObjectPayload::Pattern(_)
             | ObjectPayload::MoveFaces(_)
             | ObjectPayload::Thread(_)
+            | ObjectPayload::Lip(_)
+            | ObjectPayload::Hook(_)
+            | ObjectPayload::Fingers(_)
+            | ObjectPayload::Grid(_)
+            | ObjectPayload::Groove(_)
+            | ObjectPayload::Catch(_)
+            | ObjectPayload::Sockets(_)
             | ObjectPayload::DeleteFaces(_)
             | ObjectPayload::Draft(_)
             | ObjectPayload::Shell(_)
@@ -1034,6 +1143,35 @@ fn check_feature_history(objects: &[crate::document::ObjectRecord], report: &mut
             }
             history_owners.insert(feature, object.id);
             current = predecessors.get(&feature).copied().flatten();
+        }
+    }
+    for row in objects {
+        if let ObjectPayload::Groove(g) = &row.payload
+            && history_owners.get(&row.id) == history_owners.get(&g.lip)
+        {
+            report.error(
+                "groove.body",
+                Some(row.id),
+                "Choose a different body for the groove.".to_owned(),
+            );
+        }
+        if let ObjectPayload::Catch(g) = &row.payload
+            && history_owners.get(&row.id) == history_owners.get(&g.hook)
+        {
+            report.error(
+                "catch.body",
+                Some(row.id),
+                "Choose a different body for the catch.".to_owned(),
+            );
+        }
+        if let ObjectPayload::Sockets(g) = &row.payload
+            && history_owners.get(&row.id) == history_owners.get(&g.fingers)
+        {
+            report.error(
+                "sockets.body",
+                Some(row.id),
+                "Choose a different body for the sockets.".to_owned(),
+            );
         }
     }
 }

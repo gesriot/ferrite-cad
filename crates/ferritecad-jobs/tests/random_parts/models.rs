@@ -290,6 +290,71 @@ pub(super) fn make(
         "scale" => scale(d, r),
         "curve" => pattern(d, r),
         "outline" => outline(d, r),
+        "snap" => {
+            use ferritecad_fixtures::snap;
+            snap::stock(d, r.range(2., 4.), r.range(19., 24.))?;
+            let style = if r.index(2) == 0 {
+                SnapStyle::Window
+            } else {
+                SnapStyle::Ledge
+            };
+            let dims = SnapDimensions {
+                thickness: number(r.range(1., 2.)),
+                width: number(r.range(3., 6.)),
+                length: number(r.range(8., 12.)),
+                reach: number(r.range(0.7, 1.3)),
+                clearance: number(r.range(0.1, 0.3)),
+                ..snap::dimensions()
+            };
+            let [_, _, _, l, t, w, p, a, b, ..] = dims.values();
+            d.write_changes(&snap::pair(snap::faces(d, k)?, style, dims))?;
+            Ok(2400. + w * (l * t + (t + p / 2.) * p * (1. / a.tan() + 1. / b.tan())))
+        }
+        "joint" => {
+            use ferritecad_fixtures::joint;
+            let span = r.range(35., 48.);
+            let t = r.range(2., 4.);
+            joint::stock(d, t, span)?;
+            let dims = JointDimensions {
+                count: number(2. + r.index(4) as f64),
+                radius: number(r.range(0., 0.8)),
+                clearance: number(r.range(0.1, 0.3)),
+                ..joint::dimensions()
+            };
+            d.write_changes(&joint::pair(joint::faces(d, k)?, dims))?;
+            Ok(span * t * (20. + t / 2.))
+        }
+        "grid" => {
+            let size = r.range(2., 4.);
+            let wall = r.range(0.8, 1.2);
+            let nx = 3 + r.index(3);
+            let ny = 3 + r.index(3);
+            let pitch = size + wall;
+            let t = r.range(3., 6.);
+            let depth = r.range(1., 2.);
+            let through = r.index(2) == 1;
+            let max = [nx, ny].map(|n| pitch * (n as f64 - 0.5));
+            model::base(d, rectangle(id(1), [-pitch / 2.; 2], max)?, t)?;
+            let b = rebuild_cold(d, k, &Default::default())?;
+            let face = sweep_face(&b, k, id(3), NamingInput::Cap { end: true })?;
+            b.release_all(k);
+            d.write_changes(&[model::add(
+                6,
+                FeatureAddition::Grid {
+                    faces: vec![face],
+                    cell: CellShape::Square,
+                    through,
+                    dimensions: Box::new(GridDimensions {
+                        size: number(size),
+                        wall: number(wall),
+                        margin: number(wall / 3.),
+                        depth: number(depth),
+                    }),
+                },
+            )])?;
+            Ok((nx * ny) as f64
+                * (t * pitch * pitch - size * size * if through { t } else { depth }))
+        }
         _ => unreachable!(),
     }
 }

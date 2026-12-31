@@ -88,6 +88,8 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetFilletVariable { .. }
                 | EditChange::SetHoleExtent { .. }
                 | EditChange::SetThread { .. }
+                | EditChange::SetSnapStyle { .. }
+                | EditChange::SetGridOptions { .. }
                 | EditChange::SetHoleScrew { .. }
                 | EditChange::SetHoleHead { .. }
                 | EditChange::SetRib { .. }
@@ -195,6 +197,8 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetFilletVariable { .. }
                 | EditChange::SetHoleExtent { .. }
                 | EditChange::SetThread { .. }
+                | EditChange::SetSnapStyle { .. }
+                | EditChange::SetGridOptions { .. }
                 | EditChange::SetHoleScrew { .. }
                 | EditChange::SetHoleHead { .. }
                 | EditChange::SetRib { .. }
@@ -288,6 +292,8 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetFilletVariable { .. }
                 | EditChange::SetHoleExtent { .. }
                 | EditChange::SetThread { .. }
+                | EditChange::SetSnapStyle { .. }
+                | EditChange::SetGridOptions { .. }
                 | EditChange::SetHoleScrew { .. }
                 | EditChange::SetHoleHead { .. }
                 | EditChange::SetRib { .. }
@@ -381,6 +387,8 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetFilletVariable { .. }
                 | EditChange::SetHoleExtent { .. }
                 | EditChange::SetThread { .. }
+                | EditChange::SetSnapStyle { .. }
+                | EditChange::SetGridOptions { .. }
                 | EditChange::SetHoleScrew { .. }
                 | EditChange::SetHoleHead { .. }
                 | EditChange::SetRib { .. }
@@ -463,6 +471,8 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetFilletVariable { .. }
                 | EditChange::SetHoleExtent { .. }
                 | EditChange::SetThread { .. }
+                | EditChange::SetSnapStyle { .. }
+                | EditChange::SetGridOptions { .. }
                 | EditChange::SetHoleScrew { .. }
                 | EditChange::SetHoleHead { .. }
                 | EditChange::SetRib { .. }

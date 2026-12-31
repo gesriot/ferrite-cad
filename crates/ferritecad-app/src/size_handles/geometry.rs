@@ -15,7 +15,10 @@ pub(super) fn middle((lo, hi): ([f32; 3], [f32; 3])) -> Point {
     std::array::from_fn(|i| f64::from(lo[i] + hi[i]) * 0.5)
 }
 
-fn vertices(snapshot: &RenderSnapshot, index: usize) -> Option<impl Fn(u32) -> [f32; 3] + '_> {
+pub(crate) fn vertices(
+    snapshot: &RenderSnapshot,
+    index: usize,
+) -> Option<impl Fn(u32) -> [f32; 3] + '_> {
     let t = &snapshot
         .draws()
         .iter()
@@ -78,7 +81,7 @@ impl Anchor {
         let drawing = |id| scene.sketches?.presentation(scene.edit_source?, id);
         let visible = |i| visible.shows(i, snapshot);
         match self {
-            Move(..) | Pipe(_) | LocalBend(_) | Station(..) => None,
+            Move(..) | Snap(_) | Pipe(_) | LocalBend(_) | Station(..) => None,
             Face(face, _) | Offset(face) => {
                 let sign = if let Face(_, s) = self { s } else { 1. };
                 visible(snapshot.definition_of_face(face)?).then_some(())?;

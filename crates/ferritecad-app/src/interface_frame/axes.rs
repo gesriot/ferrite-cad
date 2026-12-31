@@ -141,20 +141,24 @@ pub(super) fn controls(
     };
     let centre = bounds.center();
     let tips = arms(directions(input.camera())).map(|d| centre + d);
+    let lang = ferritecad_ui::Language::from_ui(ui);
     let mut clicked = None;
-    for (i, (at, name)) in label_positions(tips, centre)
+    for (i, (at, (id, name))) in label_positions(tips, centre)
         .into_iter()
         .chain([centre])
         .zip([
-            "View along X",
-            "View along Y",
-            "View along Z",
-            "Isometric view",
+            ("View along X", crate::language::tr!(lang, "View along X")),
+            ("View along Y", crate::language::tr!(lang, "View along Y")),
+            ("View along Z", crate::language::tr!(lang, "View along Z")),
+            (
+                "Isometric view",
+                crate::language::tr!(lang, "Isometric view"),
+            ),
         ])
         .enumerate()
     {
         let rect = Rect::from_center_size(at, Vec2::splat(20.));
-        let button = super::control(ui, rect, name);
+        let button = super::control(ui, rect, id, name);
         if button.clicked() {
             clicked = Some(i);
         }
@@ -173,7 +177,7 @@ pub(super) fn controls(
         let at = clip.right_bottom() - vec2(12., 10.);
         let painter = ui.painter().with_clip_rect(clip);
         let text = painter.layout_no_wrap(
-            format!("Grid  {step} {unit}"),
+            crate::language::phrases::grid_step(lang, step, unit),
             FontId::proportional(12.),
             ui.visuals().text_color(),
         );

@@ -36,6 +36,7 @@ pub use edit_request::edit_request_json;
 
 pub mod datum_planes;
 pub mod feature_changes;
+pub mod joint;
 pub mod live_model;
 pub mod up_to_end;
 
@@ -724,6 +725,8 @@ pub fn added_constraints(
             | ferritecad_document::EditChange::SetFilletVariable { .. }
             | ferritecad_document::EditChange::SetHoleExtent { .. }
             | ferritecad_document::EditChange::SetThread { .. }
+            | ferritecad_document::EditChange::SetSnapStyle { .. }
+            | ferritecad_document::EditChange::SetGridOptions { .. }
             | ferritecad_document::EditChange::SetHoleScrew { .. }
             | ferritecad_document::EditChange::SetHoleHead { .. }
             | ferritecad_document::EditChange::SetRib { .. }
@@ -793,3 +796,4 @@ pub fn ordered_labels(one: StableEntityId, other: StableEntityId) -> [StableEnti
 }
 
 pub mod result_sets;
+pub mod snap;

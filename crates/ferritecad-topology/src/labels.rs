@@ -162,6 +162,7 @@ impl Words<'_> {
                 format!("{} of {}", if *end { "Top" } else { "Bottom" }, object(*id))
             }
             Node::Thread(id, part) => format!("{part:?} of {}", object(*id)),
+            Node::Detail(id, part) => format!("Section {part} of {}", object(*id)),
             Node::Boss(id, point, part) => {
                 format!("{part:?} of {} at {}", object(*id), self.curve(point))
             }
@@ -249,6 +250,7 @@ impl Words<'_> {
                                 | Node::Curve(..)
                                 | Node::Hole(..)
                                 | Node::Thread(..)
+                                | Node::Detail(..)
                                 | Node::Boss(..)
                         ) =>
                     {

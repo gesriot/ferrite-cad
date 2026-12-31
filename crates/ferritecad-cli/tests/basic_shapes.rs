@@ -20,6 +20,31 @@ fn cli(args: &[&str], path: &Path, success: bool) -> serde_json::Value {
     json["result"].clone()
 }
 
+fn stl_volume(bytes: &[u8]) -> f64 {
+    let (facets, rest) = bytes[84..].as_chunks::<50>();
+    assert!(rest.is_empty() && !facets.is_empty());
+    let sixfold: f64 = facets
+        .iter()
+        .map(|facet| {
+            let [a, b, c] = [12, 24, 36].map(|corner| {
+                [0, 4, 8].map(|i| {
+                    let at = corner + i;
+                    f64::from(f32::from_le_bytes([
+                        facet[at],
+                        facet[at + 1],
+                        facet[at + 2],
+                        facet[at + 3],
+                    ]))
+                })
+            });
+            a[0] * (b[1] * c[2] - b[2] * c[1])
+                + a[1] * (b[2] * c[0] - b[0] * c[2])
+                + a[2] * (b[0] * c[1] - b[1] * c[0])
+        })
+        .sum();
+    sixfold / 6.
+}
+
 #[test]
 fn basic_shapes_have_analytic_volume_and_never_overwrite_an_output() {
     if !ferritecad_fixtures::native_dependencies(&[
@@ -49,6 +74,21 @@ fn basic_shapes_have_analytic_volume_and_never_overwrite_an_output() {
         assert!(
             (volume - expected).abs() < expected * 1e-7,
             "{name} volume {volume} vs {expected}"
+        );
+        // Both formats refuse a triangle with no area. A pole or an apex is
+        // meshed as several nodes at one point.
+        let stl = path.with_extension("stl");
+        let source = path.to_str().expect("path");
+        cli(&["export-stl", source, "--output"], &stl, true);
+        cli(
+            &["export-3mf", source, "--output"],
+            &path.with_extension("3mf"),
+            true,
+        );
+        let printed = stl_volume(&std::fs::read(stl).expect("STL"));
+        assert!(
+            (printed - expected).abs() < expected * 1e-2,
+            "{name} prints {printed} vs {expected}"
         );
         let bytes = std::fs::read(&path).expect("saved");
         cli(&args, &path, false);
