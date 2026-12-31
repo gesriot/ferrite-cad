@@ -1316,6 +1316,28 @@ fn assembly_1_box_lid_four_external_screws_update_and_exports() {
     assert!(fbx_text.contains("Lid 1"));
     assert!(fbx_text.contains("Screw 4"));
 
+    // The whole assembly has no drawing yet, and its parts at their own origins
+    // are not one. A chosen body is drawn as before.
+    let sheet = dir.path().join("enclosure.svg");
+    let (asm, svg) = (updated_asm_path.to_str(), sheet.to_str());
+    let (asm, svg) = (asm.expect("path"), svg.expect("path"));
+    let (ok, _, stderr) = run_cli(&["export-drawing", asm, "--output", svg]);
+    assert!(
+        !ok && stderr.contains("Choose the bodies to draw"),
+        "{stderr}"
+    );
+    assert!(!sheet.exists());
+    let body = Document::open_read_only(&updated_asm_path)
+        .and_then(|d| d.objects())
+        .expect("objects")
+        .into_iter()
+        .find(|o| matches!(o.payload, ObjectPayload::Body(_)))
+        .expect("local body")
+        .id
+        .to_string();
+    let (ok, _, stderr) = run_cli(&["export-drawing", asm, "--body", &body, "--output", svg]);
+    assert!(ok && sheet.exists(), "{stderr}");
+
     // Scene snapshot check: 3 shared meshes, 6 draw placements!
     let scene = snapshot_of(
         &updated_asm_path,

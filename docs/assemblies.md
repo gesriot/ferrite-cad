@@ -71,6 +71,8 @@ All assembly changes run through [`ferritecad edit`](edit-transactions.md):
   definitions and placed occurrences.
 - `ferritecad export-3mf`, `ferritecad export-stl` and `ferritecad export-fbx`
   write solved instance placements, sharing meshes per component definition.
+- A drawing of the assembly is refused for now. Its bodies can be drawn one by one
+  with `--body`.
 
 Part documents without an assembly create neither `assembly` nor
 `assembly_sources` tables and remain byte-for-byte compatible with older builds.

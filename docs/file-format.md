@@ -297,5 +297,6 @@ and `reversed` for direction. See [up to next](extrude-and-revolve.md#up-to-next
 An optional assembly is stored in lazy tables `assembly` (one CBOR payload and
 32-byte BLAKE3 hash) and `assembly_sources` (embedded `.fcad` snapshots keyed
 by UUID with byte length and BLAKE3 hash). Documents without an assembly create
-neither table and keep the exact byte layout of part documents. See
-[ADR 0064](decisions/0064-assemblies.md).
+neither table and keep the exact byte layout of part documents. A build from
+before assemblies opens such a file as its parts and keeps both tables when it
+saves. See [ADR 0064](decisions/0064-assemblies.md).
