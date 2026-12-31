@@ -3,10 +3,14 @@ use crate::{DatumReference, EntityKind, Expression};
 use ferritecad_types::ObjectId;
 use serde::{Deserialize, Serialize};
 
-/// Rigid motion in model space. The angle follows the directed axis.
+/// Placement or scaling in model space. The angle follows the directed axis.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Motion {
+    Scale {
+        center: ScaleCenter,
+        factors: [Expression; 3],
+    },
     /// Displacement along the model axes in millimetres.
     Translate {
         x: Expression,
@@ -28,7 +32,11 @@ pub enum Motion {
 impl Motion {
     pub(crate) fn inputs(&self) -> Vec<(DatumReference, EntityKind)> {
         match self {
-            Self::Translate { .. } => Vec::new(),
+            Self::Scale {
+                center: ScaleCenter::Point { point },
+                ..
+            } => vec![(*point, EntityKind::Vertex)],
+            Self::Scale { .. } | Self::Translate { .. } => Vec::new(),
             Self::Rotate { axis, .. } => vec![(*axis, EntityKind::Edge)],
             Self::Align { from, to } => vec![(*from, EntityKind::Face), (*to, EntityKind::Face)],
         }
@@ -86,4 +94,43 @@ pub struct CopyBody {
     pub source: CopySource,
     /// Placement relative to the source.
     pub motion: Motion,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum ScaleCenter {
+    Origin,
+    Body,
+    Point { point: DatumReference },
+    Coordinates { xyz: ferritecad_types::Point3 },
+}
+
+/// A percentage describes final size. Shrinkage is the fraction lost after moulding.
+pub fn scale_factor(text: &str, shrinkage: bool) -> ferritecad_types::Result<Expression> {
+    let text = text.trim();
+    let (number, divisor) = match text.strip_suffix('%') {
+        Some(percent) => (percent.trim(), 100.),
+        None => (text, 1.),
+    };
+    if let Ok(value) = number.parse::<f64>() {
+        let fraction = value / divisor;
+        if shrinkage && !(0.0..1.0).contains(&fraction) {
+            return Err(ferritecad_types::CadError::input(
+                "Shrinkage must be between 0 and 100%, excluding 100%.",
+            ));
+        }
+        let factor = if shrinkage {
+            1. / (1. - fraction)
+        } else {
+            fraction
+        };
+        if factor > 0. && factor.is_finite() {
+            return Expression::constant(factor);
+        }
+    } else if divisor == 1. && !shrinkage {
+        return Expression::new(text, 0.);
+    }
+    Err(ferritecad_types::CadError::input(
+        "Enter a positive scale factor or percentage.",
+    ))
 }

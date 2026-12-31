@@ -849,3 +849,56 @@ fn deleting_a_consumed_pocket_rim_refuses_atomically_and_the_broken_file_can_be_
         }],
     ));
 }
+
+#[allow(dead_code)]
+#[path = "support/counting.rs"]
+mod counting;
+
+#[test]
+fn scale_about_material_centre_survives_live_undo_and_redo() -> ferritecad_types::Result<()> {
+    if !native() {
+        return Ok(());
+    }
+    let tmp = tempfile::tempdir()?;
+    let path = tmp.path().join("plate.fcad");
+    let mut doc = Document::create(&path)?;
+    let plate = ferritecad_fixtures::result_sets::plate(&mut doc)?;
+    doc.close()?;
+    let mut session = ferritecad_jobs::DocumentSession::open(&path)?;
+    let before = session.current().version();
+    let mut kernel = counting::Counting::wrap(ferritecad_occt::OcctKernel::new()?);
+    let change = EditChange::AddFeature {
+        object: ObjectId::new(),
+        body: plate.body,
+        name: Some("Scale".into()),
+        feature: FeatureAddition::MoveBody {
+            motion: Motion::Scale {
+                center: ScaleCenter::Body,
+                factors: [
+                    Expression::constant(1.5)?,
+                    Expression::constant(2.)?,
+                    Expression::constant(0.75)?,
+                ],
+            },
+        },
+    };
+    let step = live_step::prepare(
+        session.begin_step(),
+        vec![change],
+        before,
+        &mut kernel,
+        |_, _| unreachable!("no imports"),
+        &OperationContext::default(),
+    )?;
+    assert_eq!(kernel.calls.get().scale, 1);
+    session.commit_step(step)?;
+    let scaled = session.current().version();
+    let names = verify(session.current().path());
+    assert_ne!(before, scaled);
+    session.commit_move(session.begin_undo().expect("undo"))?;
+    assert_eq!(session.current().version(), before);
+    session.commit_move(session.begin_redo().expect("redo"))?;
+    assert_eq!(session.current().version(), scaled);
+    assert_eq!(verify(session.current().path()), names);
+    Ok(())
+}

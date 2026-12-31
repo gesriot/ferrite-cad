@@ -76,6 +76,22 @@ fn change_json(change: &EditChange) -> Value {
         } => json!({
             "kind":"set_expression", "object":object, "slot":slot, "expression":source,
         }),
+        EditChange::AddDatumAxis { object, name, axis } => {
+            json!({"kind":"add_datum_axis","object":object,"name":name,"axis":datum_axis(axis)})
+        }
+        EditChange::SetDatumAxis { object, axis } => {
+            json!({"kind":"set_datum_axis","object":object,"axis":datum_axis(axis)})
+        }
+        EditChange::AddDatumPoint {
+            object,
+            name,
+            point,
+        } => {
+            json!({"kind":"add_datum_point","object":object,"name":name,"point":datum_point(point)})
+        }
+        EditChange::SetDatumPoint { object, point } => {
+            json!({"kind":"set_datum_point","object":object,"point":datum_point(point)})
+        }
         EditChange::AddDatumPlane {
             object,
             name,
@@ -253,7 +269,7 @@ fn change_json(change: &EditChange) -> Value {
             "kind":"set_pattern_second","object":object,"second":second.as_deref().map(rows)
         }),
         EditChange::SetPatternGeometry { object, geometry } => {
-            json!({"kind":"set_pattern_geometry","object":object,"geometry":placement(*geometry)})
+            json!({"kind":"set_pattern_geometry","object":object,"geometry":placement(geometry.clone())})
         }
         EditChange::SetDraftPlane { object, plane } => json!({
             "kind":"set_draft_plane","object":object,"plane":plane
@@ -644,6 +660,7 @@ fn feature_json(feature: &ferritecad_document::FeatureAddition) -> Value {
                     placement(G::Circular { axis, reversed }),
                     Some((count, "angle", angle)),
                 ),
+                T::AlongCurve(ref c) => (curve_json_input(c), None),
                 T::Mirror { plane } => (placement(G::Mirror { plane }), None),
             };
             if let Some((count, key, value)) = slots {
@@ -766,6 +783,7 @@ fn placement(g: ferritecad_document::PatternGeometry) -> Value {
                 None
             },
         ),
+        G::AlongCurve(c) => return curve_json_input(&c),
         G::Mirror { plane } => return json!({"kind":"mirror","plane":plane}),
     };
     if let Some(edge) = r {
@@ -815,6 +833,13 @@ fn datum_plane(plane: &ferritecad_document::DatumPlane) -> Value {
 fn motion_json(m: &ferritecad_document::Motion) -> Value {
     use ferritecad_document::Motion;
     match m {
+        Motion::Scale { center, factors } => {
+            let mut c = json!(center);
+            if let ferritecad_document::ScaleCenter::Point { point } = center {
+                c["point"] = datum_input(*point);
+            }
+            json!({"kind":"scale","center":c,"factors":factors.each_ref().map(|k|json!({"expression":k.source}))})
+        }
         Motion::Translate { x, y, z } => json!({"kind":"translate","x":{"expression":x.source},
             "y":{"expression":y.source},"z":{"expression":z.source}}),
         Motion::Rotate { axis, angle } => json!({"kind":"rotate","axis":datum_input(*axis),
@@ -871,4 +896,38 @@ fn path_json(path: &ferritecad_document::SpacePath) -> Value {
             })).collect::<Vec<_>>()
         }),
     }
+}
+fn datum_axis(a: &ferritecad_document::DatumAxis) -> Value {
+    use ferritecad_document::DatumAxis as A;
+    let mut v = json!(a);
+    match *a {
+        A::Points { first, second } | A::Planes { first, second } => {
+            v["first"] = datum_input(first);
+            v["second"] = datum_input(second);
+        }
+        A::Cylinder { face } => v["face"] = datum_input(face),
+        A::Normal { point, plane } => {
+            v["point"] = datum_input(point);
+            v["plane"] = datum_input(plane);
+        }
+    }
+    v
+}
+fn datum_point(p: &ferritecad_document::DatumPoint) -> Value {
+    use ferritecad_document::DatumPoint as D;
+    match p {
+        D::Coordinates { xyz } => {
+            json!({"kind":"coordinates","xyz":xyz.each_ref().map(|n|json!({"expression":n.source}))})
+        }
+        D::Vertex { vertex } => json!({"kind":"vertex","vertex":datum_input(*vertex)}),
+        D::Center { circle } => json!({"kind":"center","circle":datum_input(*circle)}),
+        D::Intersection { axis, plane } => {
+            json!({"kind":"intersection","axis":datum_input(*axis),"plane":datum_input(*plane)})
+        }
+    }
+}
+fn curve_json_input(c: &ferritecad_document::CurvePattern) -> Value {
+    let expr = |v: &ferritecad_document::Expression| json!({"expression":v.source});
+    json!({"kind":"along_curve","path":datum_input(c.path),"tangent":c.tangent,"reversed":c.reversed,
+    "count":c.count.as_ref().map(expr),"spacing":c.spacing_mm.as_ref().map(expr),"offset":expr(&c.offset_mm),"skipped":c.skipped})
 }

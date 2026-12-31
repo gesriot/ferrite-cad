@@ -56,6 +56,13 @@ pub enum ExpressionSlot {
     /// Scalar turn count, possibly fractional.
     HelixTurns,
     PatternCount,
+    PatternOffset,
+    ScaleX,
+    ScaleY,
+    ScaleZ,
+    DatumX,
+    DatumY,
+    DatumZ,
     PatternSpacing,
     PatternRowCount,
     PatternRowSpacing,
@@ -118,7 +125,12 @@ pub enum ExpressionSlot {
 impl ExpressionSlot {
     pub fn dimension(self) -> Dimension {
         match self {
-            Self::PatternRowCount | Self::PatternCount | Self::HelixTurns => Dimension::Scalar,
+            Self::ScaleX
+            | Self::ScaleY
+            | Self::ScaleZ
+            | Self::PatternRowCount
+            | Self::PatternCount
+            | Self::HelixTurns => Dimension::Scalar,
             Self::RibDraft
             | Self::BossDraft
             | Self::HoleTipAngle
@@ -172,6 +184,13 @@ impl std::fmt::Display for ExpressionSlot {
             Self::PatternCount => ("pattern_count", None),
             Self::PatternRowCount => ("pattern_row_count", None),
             Self::PatternRowSpacing => ("pattern_row_spacing", None),
+            Self::PatternOffset => ("pattern_offset", None),
+            Self::ScaleX => ("scale_x", None),
+            Self::ScaleY => ("scale_y", None),
+            Self::ScaleZ => ("scale_z", None),
+            Self::DatumX => ("datum_x", None),
+            Self::DatumY => ("datum_y", None),
+            Self::DatumZ => ("datum_z", None),
             Self::PatternSpacing => ("pattern_spacing", None),
             Self::PatternAngle => ("pattern_angle", None),
             Self::MoveX => ("move_x", None),
@@ -308,6 +327,24 @@ pub enum EditChange {
     SetKeepSelection {
         object: ObjectId,
         selection: crate::KeepSelection,
+    },
+    AddDatumPoint {
+        object: ObjectId,
+        name: Option<String>,
+        point: crate::DatumPoint,
+    },
+    SetDatumPoint {
+        object: ObjectId,
+        point: crate::DatumPoint,
+    },
+    AddDatumAxis {
+        object: ObjectId,
+        name: Option<String>,
+        axis: crate::DatumAxis,
+    },
+    SetDatumAxis {
+        object: ObjectId,
+        axis: crate::DatumAxis,
     },
     AddDatumPlane {
         object: ObjectId,
@@ -994,7 +1031,11 @@ impl EditChange {
             | Self::SetCombineTools { .. }
             | Self::SetKeepTools { .. }
             | Self::SetKeepSelection { .. }
+            | Self::AddDatumPoint { .. }
+            | Self::AddDatumAxis { .. }
             | Self::AddDatumPlane { .. }
+            | Self::SetDatumPoint { .. }
+            | Self::SetDatumAxis { .. }
             | Self::SetDatumPlane { .. }
             | Self::SetDatumFace { .. }
             | Self::AddStep { .. }
@@ -1076,7 +1117,11 @@ impl EditChange {
             | Self::SetCombineTools { object, .. }
             | Self::SetKeepTools { object, .. }
             | Self::SetKeepSelection { object, .. }
+            | Self::AddDatumPoint { object, .. }
+            | Self::AddDatumAxis { object, .. }
             | Self::AddDatumPlane { object, .. }
+            | Self::SetDatumPoint { object, .. }
+            | Self::SetDatumAxis { object, .. }
             | Self::SetDatumPlane { object, .. }
             | Self::SetDatumFace { object, .. }
             | Self::AddStep { object, .. }
@@ -1160,6 +1205,20 @@ impl EditChange {
             return set_expression(payload, *slot, Expression::new(source, 0.)?, false);
         }
         match self {
+            Self::SetDatumPoint { point, .. } => {
+                let ObjectPayload::DatumPoint(saved) = payload else {
+                    return Err(CadError::input("the selected object is not a datum point"));
+                };
+                *saved = point.clone();
+                return Ok(());
+            }
+            Self::SetDatumAxis { axis, .. } => {
+                let ObjectPayload::DatumAxis(saved) = payload else {
+                    return Err(CadError::input("the selected object is not a datum axis"));
+                };
+                *saved = axis.clone();
+                return Ok(());
+            }
             Self::SetDatumPlane { plane, .. } => {
                 let ObjectPayload::DatumPlane(saved) = payload else {
                     return Err(CadError::input("the selected object is not a datum plane"));
@@ -1336,7 +1395,7 @@ impl EditChange {
                 let ObjectPayload::Pattern(p) = payload else {
                     return Err(CadError::input("only a pattern has pattern geometry"));
                 };
-                return p.replace_geometry(*geometry);
+                return p.replace_geometry(geometry.clone());
             }
             Self::SetDraftPlane { plane, .. } => {
                 let ObjectPayload::Draft(d) = payload else {
@@ -1522,6 +1581,8 @@ impl EditChange {
             | Self::SetSuppressed { .. }
             | Self::SetRollback { .. }
             | Self::SetExpressionText { .. }
+            | Self::AddDatumPoint { .. }
+            | Self::AddDatumAxis { .. }
             | Self::AddDatumPlane { .. }
             | Self::AddStep { .. }
             | Self::ReplaceStep { .. }
@@ -1677,6 +1738,8 @@ impl EditChange {
             | Self::RemoveObject { .. }
             | Self::SetSuppressed { .. }
             | Self::SetRollback { .. }
+            | Self::AddDatumPoint { .. }
+            | Self::AddDatumAxis { .. }
             | Self::AddDatumPlane { .. }
             | Self::AddStep { .. }
             | Self::ReplaceStep { .. }
@@ -1694,6 +1757,8 @@ impl EditChange {
             | Self::SetCombineTools { .. }
             | Self::SetKeepTools { .. }
             | Self::SetKeepSelection { .. }
+            | Self::SetDatumPoint { .. }
+            | Self::SetDatumAxis { .. }
             | Self::SetDatumPlane { .. }
             | Self::SetDatumFace { .. }
             | Self::SetEdges { .. }
@@ -1762,6 +1827,9 @@ macro_rules! visit_slots {
     ($payload:ident, $visit:ident $(, $mutable:ident)?) => {{
         use ExpressionSlot as S;
         match $payload {
+ObjectPayload::DatumPoint(crate::DatumPoint::Coordinates{xyz:[x,y,z]})=>{$visit(S::DatumX,x);$visit(S::DatumY,y);$visit(S::DatumZ,z);}
+ObjectPayload::DatumPoint(_)|ObjectPayload::DatumAxis(_)=>{}
+
             ObjectPayload::DatumPlane(
                 crate::DatumPlane::Tangent { angle, .. } | crate::DatumPlane::Angle { angle, .. },
             ) => $visit(S::DatumAngle, angle),
@@ -1846,6 +1914,11 @@ macro_rules! visit_slots {
                     $visit(S::PatternCount, count);
                     $visit(S::PatternAngle, angle);
                 }
+crate::PatternTransform::AlongCurve(c) => {
+                    $visit(S::PatternOffset, & $($mutable)? c.offset_mm);
+                    if let Some(n)= & $($mutable)? c.count { $visit(S::PatternCount, n); }
+                    if let Some(d)= & $($mutable)? c.spacing_mm { $visit(S::PatternSpacing, d); }
+                }
                 crate::PatternTransform::Mirror { .. } => {}
             },
             ObjectPayload::Pipe(crate::Pipe { section, path, .. }) => {
@@ -1872,6 +1945,11 @@ macro_rules! visit_slots {
             }
             ObjectPayload::MoveBody(crate::MoveBody { motion, .. })
             | ObjectPayload::CopyBody(crate::CopyBody { motion, .. }) => match motion {
+                crate::Motion::Scale { factors: [x, y, z], .. } => {
+                    $visit(S::ScaleX, x);
+                    $visit(S::ScaleY, y);
+                    $visit(S::ScaleZ, z);
+                }
                 crate::Motion::Translate { x, y, z } => {
                     $visit(S::MoveX, x);
                     $visit(S::MoveY, y);
@@ -2171,6 +2249,12 @@ impl Document {
                             }),
                         )?;
                     }
+                    EditChange::AddDatumPoint { name, point, .. } => {
+                        candidate.add(id, name, ObjectPayload::DatumPoint(point.clone()))?;
+                    }
+                    EditChange::AddDatumAxis { name, axis, .. } => {
+                        candidate.add(id, name, ObjectPayload::DatumAxis(axis.clone()))?;
+                    }
                     EditChange::AddDatumPlane { name, plane, .. } => {
                         candidate.add(id, name, ObjectPayload::DatumPlane(plane.clone()))?;
                     }
@@ -2314,6 +2398,8 @@ impl Document {
                     | EditChange::SetCombineTools { .. }
                     | EditChange::SetKeepTools { .. }
                     | EditChange::SetKeepSelection { .. }
+                    | EditChange::SetDatumPoint { .. }
+                    | EditChange::SetDatumAxis { .. }
                     | EditChange::SetDatumPlane { .. }
                     | EditChange::SetDatumFace { .. }
                     | EditChange::SetRegions { .. }

@@ -246,6 +246,7 @@ pub(super) fn pattern_measure(
     let (label, value, unit) = match &p.transform {
         T::Linear { spacing_mm, .. } => ("spacing", spacing_mm, meta.display_length_unit),
         T::Circular { angle, .. } => ("angle", angle, meta.display_angle_unit),
+        T::AlongCurve(c) => ("spacing", c.spacing_mm.as_ref()?, meta.display_length_unit),
         T::Mirror { .. } => return None,
     };
     Some((
@@ -259,6 +260,11 @@ pub(super) fn pattern_detail(
     p: &ferritecad_document::Pattern,
     meta: &ferritecad_document::DocumentMeta,
 ) -> String {
+    if let ferritecad_document::PatternTransform::AlongCurve(c) = &p.transform
+        && c.count.is_none()
+    {
+        return "spacing to end".to_owned();
+    }
     let mut words = format!("{} instances", p.count());
     if let Some((label, value, unit)) = pattern_measure(p, meta) {
         words.push_str(&format!(", {label} {value} {unit}"));
@@ -332,6 +338,7 @@ fn describe(
             let kind = match p.transform {
                 T::Linear { .. } => "linear",
                 T::Circular { .. } => "circular",
+                T::AlongCurve(_) => "along curve",
                 T::Mirror { .. } => "mirror",
             };
             format!(

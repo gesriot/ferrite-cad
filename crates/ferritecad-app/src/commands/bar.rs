@@ -45,6 +45,8 @@ tools! {
         NewSketch(ModelEdit::NewSketch.label(), Sketch, "Start a sketch on a plane or a selected planar face.", "K"),
         Sketch(ModelEdit::Sketch.label(), Edit, "Edit the geometry and dimensions of a sketch.", ""),
         Plane("Plane…", Plane, "Create a reference plane for a sketch or feature.", ""),
+        Axis("Axis…", Axis, "Construct an axis for rotations and patterns.", ""),
+        Point("Point…", DatumPoint, "Construct a point for paths and reference geometry.", ""),
     ],
     "Create" => [
         Extrude(ModelEdit::Extrude.label(), Extrude, "Extend a profile in a straight line.", "E"),
@@ -72,6 +74,7 @@ tools! {
     "Bodies" => [
         Combine("Combine…", Combine, "Join, subtract or intersect bodies.", ""),
         Move("Move…", Move, "Translate or rotate a body.", "M"),
+        Scale("Scale…", Scale, "Resize a body or compensate for shrinkage.", ""),
         Copy("Copy…", Copy, "Place a copy of a body or feature.", ""),
         Split("Split…", Split, "Divide a body with a plane.", ""),
         Keep("Keep solid pieces", Keep, "Keep all solids or the piece containing a selected face.", ""),
@@ -320,8 +323,8 @@ impl<'frame, 'a> Context<'frame, 'a> {
             }
             Parameters => Ok(Start::Table),
             Pipe => Ok(Start::Pipe),
-            Plane => Ok(Start::Plane),
-            Move | Copy | Split => {
+            Plane | Axis | Point => Ok(Start::Plane),
+            Move | Scale | Copy | Split => {
                 let id = self.body(source)?;
                 let link = (tool == Copy).then_some(match self.row {
                     Some((feature, Some(_), None)) => {
@@ -482,7 +485,7 @@ impl<'frame, 'a> Context<'frame, 'a> {
     pub(crate) fn bar(&self, ui: &mut egui::Ui) -> Option<Press<'a>> {
         let mut pressed = None;
         // A window of any width names the sketches, features and rounds.
-        ribbon::strip(ui, 3, GROUPS, Tool::command, |ui, tool, tile| {
+        ribbon::strip(ui, 2, GROUPS, Tool::command, |ui, tool, tile| {
             self.button(ui, tool, tile, &mut pressed);
         });
         pressed
@@ -541,8 +544,8 @@ impl<'frame, 'a> Context<'frame, 'a> {
             Split => Next::Split,
             Combine => Next::Combine,
             Cut => Next::Cut,
-            Pipe | Text | Keep | Plane | Sketch | Parameters | Rib | Boss | Block | Cylinder
-            | Sphere | Cone | Torus => {
+            Axis | Point | Scale | Pipe | Text | Keep | Plane | Sketch | Parameters | Rib
+            | Boss | Block | Cylinder | Sphere | Cone | Torus => {
                 return None;
             }
         })
@@ -698,7 +701,11 @@ impl Press<'_> {
             Start::Keep => editor.keep_solids.choose(),
             Start::Table => editor.parameters.begin(source),
             Start::Pipe => editor.pipe.begin(path, source, None),
+            Start::Plane if self.1 == Axis || self.1 == Point => {
+                editor.planes.construct(path, source, self.1 == Axis)
+            }
             Start::Plane => editor.planes.begin(path, source, None),
+            Start::Place(body, _) if self.1 == Scale => editor.placement.scale(path, source, body),
             Start::Place(body, link) => editor.placement.begin(path, source, body, link),
             Start::Split(body) => editor.split.begin(path, source, body),
             Start::Combine(body) => editor.combine.begin(path, source, body),

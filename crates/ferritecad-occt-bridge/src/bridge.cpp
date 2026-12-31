@@ -60,6 +60,8 @@
 #include <BRepAdaptor_Curve.hxx>
 #include <GCPnts_UniformDeflection.hxx>
 #include <BRepBuilderAPI_Transform.hxx>
+#include <BRepBuilderAPI_GTransform.hxx>
+#include <gp_GTrsf.hxx>
 #include <ElCLib.hxx>
 #include <gp_Lin.hxx>
 #include <BRepAdaptor_Surface.hxx>
@@ -485,6 +487,31 @@ TopoDS_Shape smooth_patches(const TopoDS_Shape &shape) {
   return split_for_measurement(divide, patches);
 }
 
+// A fillet on a stretched solid can be an extrusion represented at a
+// higher spline degree. Equal weights and identical translations along
+// all control rows keep the surface linear in space along the sweep.
+bool translated_rows(const Geom_BSplineSurface &patch, bool along_v) {
+  const int rows = along_v ? patch.NbUPoles() : patch.NbVPoles();
+  const int columns = along_v ? patch.NbVPoles() : patch.NbUPoles();
+  const auto pole = [&](int r, int c) { return along_v ? patch.Pole(r, c) : patch.Pole(c, r); };
+  const auto weight = [&](int r, int c) { return along_v ? patch.Weight(r, c) : patch.Weight(c, r); };
+  const gp_Vec span(pole(1, 1), pole(1, columns));
+  if (span.Magnitude() <= Precision::Confusion()) return false;
+  const auto direction = span.Normalized();
+  double previous = 0.;
+  for (int c = 2; c <= columns; ++c) {
+    const gp_Vec delta(pole(1, 1), pole(1, c));
+    const double distance = delta.Dot(direction);
+    if (distance < previous || delta.Crossed(direction).Magnitude() > 1.e-10) return false;
+    previous = distance;
+    for (int r = 1; r <= rows; ++r) {
+      if (weight(r, c) != weight(r, 1) ||
+          (gp_Vec(pole(r, 1), pole(r, c)) - delta).Magnitude() > 1.e-10) return false;
+    }
+  }
+  return true;
+}
+
 // Straight in one parameter direction.
 bool has_straight_generators(const BRepAdaptor_Surface &surface) {
   switch (surface.GetType()) {
@@ -493,9 +520,12 @@ bool has_straight_generators(const BRepAdaptor_Surface &surface) {
   case GeomAbs_Cone:
   case GeomAbs_SurfaceOfExtrusion:
     return true;
-  case GeomAbs_BSplineSurface:
-    return (surface.UDegree() == 1 && surface.NbUPoles() == 2) ||
-           (surface.VDegree() == 1 && surface.NbVPoles() == 2);
+  case GeomAbs_BSplineSurface: {
+    if ((surface.UDegree() == 1 && surface.NbUPoles() == 2) ||
+        (surface.VDegree() == 1 && surface.NbVPoles() == 2)) return true;
+    const auto patch = surface.BSpline();
+    return translated_rows(*patch, true) || translated_rows(*patch, false);
+  }
   default:
     return false;
   }
@@ -557,10 +587,34 @@ Bnd_Box measurement_bounds(const TopoDS_Shape &body) {
   return bounds;
 }
 
+// After unequal scaling a circular wall is a rational quadratic patch.
+// Fixed-order integration can move its centroid enough to displace a
+// subsequent inverse scale. Inspect the geometry so restored solids use
+// exactly the same rule as newly built ones.
+bool has_conic_patches(const TopoDS_Shape &shape) {
+  for (TopExp_Explorer it(shape, TopAbs_FACE); it.More(); it.Next()) {
+    const BRepAdaptor_Surface surface(TopoDS::Face(it.Current()));
+    if (surface.GetType() == GeomAbs_BSplineSurface &&
+        (surface.UDegree() == 2 || surface.VDegree() == 2) &&
+        (surface.IsURational() || surface.IsVRational())) return true;
+  }
+  return false;
+}
+
+void volume_properties(const TopoDS_Shape &patches, GProp_GProps &props) {
+  if (has_conic_patches(patches))
+    BRepGProp::VolumeProperties(patches, props, 1.e-11);
+  else
+    BRepGProp::VolumeProperties(patches, props);
+}
+
 // Fixed-order quadrature can miss the varying speed of an elliptical edge.
 double measured_area(const TopoDS_Shape &shape) {
   GProp_GProps props;
-  BRepGProp::SurfaceProperties(shape, props);
+  if (has_conic_patches(shape))
+    BRepGProp::SurfaceProperties(shape, props, 1.e-11);
+  else
+    BRepGProp::SurfaceProperties(shape, props);
   double area = props.Mass();
   for (TopExp_Explorer it(shape, TopAbs_FACE); it.More(); it.Next()) {
     const auto &face = TopoDS::Face(it.Current());
@@ -584,7 +638,7 @@ double measured_area(const TopoDS_Shape &shape) {
 
 double volume_integral(const TopoDS_Shape &shape) {
   GProp_GProps properties;
-  BRepGProp::VolumeProperties(has_sweep_knots(shape) ? smooth_patches(shape) : shape, properties);
+  volume_properties(has_sweep_knots(shape) ? smooth_patches(shape) : shape, properties);
   return properties.Mass();
 }
 
@@ -2458,6 +2512,72 @@ FcOcctStatus fc_occt_transform(FcOcctSession *session, uint64_t target,
   });
 }
 
+FcOcctStatus fc_occt_scale(FcOcctSession *session, uint64_t target,
+    const double *m, uint64_t *out_shape, FcOcctError *error) noexcept {
+  return guarded(error, [&]() -> FcOcctStatus {
+    if (!session || !m || !out_shape) return FC_OCCT_INVALID_INPUT;
+    *out_shape = 0;
+    for (size_t i = 0; i < 12; ++i) {
+      if (!std::isfinite(m[i]) || (i % 4 != 3 && (i % 5 == 0 ? m[i] <= 0. : m[i] != 0.))) {
+        write_error(error, "Scale needs positive factors and a finite centre.");
+        return FC_OCCT_INVALID_INPUT;
+      }
+    }
+    const auto found = session->shapes.find(target);
+    if (found == session->shapes.end()) return FC_OCCT_UNKNOWN_HANDLE;
+    auto &source = found->second;
+    ShapeRecord result;
+    auto publish = [&](auto &op) {
+      if (!op.IsDone()) throw std::runtime_error("Failed to scale this body.");
+      result.replace_shape(op.Shape());
+      prepare_result(result, {source.shape}, [&] {
+        naming_inventory(source);
+        naming_inventory(result);
+        for (size_t i = 0; i < source.sub_shapes.size(); ++i) {
+          const auto &sub = source.sub_shapes[i];
+          const auto transformed = op.ModifiedShape(sub);
+          if (!naming_contains(result, transformed))
+            throw std::runtime_error("Scale lost a named element of the source body.");
+          naming_link(result, target, i, naming_kind(sub), 0, transformed);
+        }
+      });
+    };
+    const gp_XYZ translation(m[3], m[7], m[11]);
+    if (m[0] == m[5] && m[5] == m[10]) {
+      // A similarity retains analytic planes and cylinders.
+      gp_Trsf motion;
+      motion.SetScale(gp_Pnt(0., 0., 0.), m[0]);
+      motion.SetTranslationPart(gp_Vec(translation));
+      BRepBuilderAPI_Transform op(source.shape, motion, true);
+      publish(op);
+    } else {
+      const gp_Mat factors(m[0], 0., 0., 0., m[5], 0., 0., 0., m[10]);
+      BRepBuilderAPI_GTransform op(source.shape, gp_GTrsf(factors, translation), true);
+      // GTransform converts even flat supports to splines. A later drill
+      // can then split each circular rim into two indistinguishable arcs.
+      // Restore the planes on the independent result before prepare_result
+      // builds their planar pcurves. Keep the builder's face identities.
+      if (op.IsDone()) {
+        BRep_Builder builder;
+        for (TopExp_Explorer f(source.shape, TopAbs_FACE); f.More(); f.Next()) {
+          const auto original = TopoDS::Face(f.Current());
+          if (BRepAdaptor_Surface(original).GetType() != GeomAbs_Plane) continue;
+          const auto face = TopoDS::Face(op.ModifiedShape(original));
+          const auto plane = ferritecad::face_plane(BRepAdaptor_Surface(face));
+          if (plane)
+            builder.UpdateFace(face, new Geom_Plane(*plane), TopLoc_Location(),
+                               BRep_Tool::Tolerance(face));
+        }
+      }
+      publish(op);
+    }
+    const auto id = session->next_shape++;
+    session->shapes.emplace(id, std::move(result));
+    *out_shape = id;
+    return FC_OCCT_OK;
+  });
+}
+
 FcOcctStatus fc_occt_keep_solids(FcOcctSession *session, uint64_t target,
     const uint64_t *faces, const size_t *offsets, size_t family_count,
     size_t *owner_counts, uint64_t *out_shape, FcOcctError *error) noexcept {
@@ -3801,7 +3921,7 @@ FcOcctStatus fc_occt_measure(FcOcctSession *session, uint64_t shape,
       out->dimensions[2] = c - z;
       GProp_GProps material;
       const auto patches = smooth_patches(body);
-      BRepGProp::VolumeProperties(patches, material);
+      volume_properties(patches, material);
       material.CentreOfMass().Coord(out->centre[0], out->centre[1], out->centre[2]);
       const auto inertia = material.MatrixOfInertia();
       for (int i = 0; i < 3; ++i) out->moments[i] = inertia.Value(i + 1, i + 1);
@@ -3821,7 +3941,7 @@ FcOcctStatus fc_occt_measure(FcOcctSession *session, uint64_t shape,
           if (sh.Current().IsSame(outer)) continue;
           ++out->cavities;
           GProp_GProps enclosed;
-          BRepGProp::VolumeProperties(smooth_patches(sh.Current()), enclosed);
+          volume_properties(smooth_patches(sh.Current()), enclosed);
           out->cavity_volume += std::abs(enclosed.Mass());
         }
       }

@@ -16,7 +16,10 @@ use ferritecad_types::{CadError, ObjectId, Point3, Result, Vec3};
 use ferritecad_ui::{ModelEdit, ModelKey};
 use std::path::{Path, PathBuf};
 
+mod along;
 mod draw;
+use along::Mode;
+use ferritecad_document::{CurvePattern, DatumReference as Ref};
 
 #[derive(Debug)]
 enum Target {
@@ -61,6 +64,7 @@ impl Number {
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Kind {
+    Along,
     Linear,
     Circular,
     Mirror,
@@ -68,6 +72,14 @@ enum Kind {
 
 #[derive(Debug)]
 struct Form {
+    axis: Option<ObjectId>,
+    guide: Option<Ref>,
+    mode: Mode,
+    offset: Number,
+    tangent: bool,
+    skipped: Vec<u16>,
+    history: crate::edge_selection::History,
+    read: Option<along::Read>,
     inputs: crate::quantity::Inputs,
     new_feature: ObjectId,
     path: PathBuf,
@@ -118,42 +130,66 @@ impl Form {
     fn geometry(&self) -> Result<PatternGeometry> {
         let reversed = self.reversed;
         Ok(match self.kind {
+            Kind::Along => PatternGeometry::AlongCurve(Box::new(CurvePattern {
+                path: self
+                    .guide
+                    .ok_or_else(|| CadError::input("Pick a sketch curve or model edge."))?,
+                reversed,
+                tangent: self.tangent,
+                offset_mm: self.offset.value(&self.inputs, self.inputs.length())?,
+                count: (self.mode != Mode::Pitch)
+                    .then(|| self.count.value(&self.inputs, Unit::Unitless))
+                    .transpose()?,
+                spacing_mm: (self.mode != Mode::Count)
+                    .then(|| self.spacing.value(&self.inputs, self.inputs.length()))
+                    .transpose()?,
+                skipped: self.skipped.clone(),
+            })),
+
             Kind::Linear => PatternGeometry::Linear {
-                direction: match self.direction {
-                    Some(Vec3 { x, y, z }) => PatternDirection::Vector { x, y, z },
-                    None => PatternDirection::Edge {
-                        reference: self.reference()?,
-                    },
+                direction: if let Some(object) = self.axis {
+                    PatternDirection::Datum { object }
+                } else {
+                    match self.direction {
+                        Some(Vec3 { x, y, z }) => PatternDirection::Vector { x, y, z },
+                        None => PatternDirection::Edge {
+                            reference: self.reference()?,
+                        },
+                    }
                 },
                 reversed,
             },
             Kind::Circular => PatternGeometry::Circular {
-                axis: match self.direction {
-                    Some(direction) => {
-                        let field = |i: usize| {
-                            let unit = self.inputs.length();
-                            if let Target::Edit {
-                                geometry:
-                                    PatternGeometry::Circular {
-                                        axis: PatternAxis::Axis { origin, .. },
-                                        ..
-                                    },
-                                ..
-                            } = &self.target
-                            {
-                                let old = [origin.x, origin.y, origin.z][i];
-                                if self.origin[i] == crate::quantity::shown(old, unit) {
-                                    return Ok(old);
+                axis: if let Some(object) = self.axis {
+                    PatternAxis::Datum { object }
+                } else {
+                    match self.direction {
+                        Some(direction) => {
+                            let field = |i: usize| {
+                                let unit = self.inputs.length();
+                                if let Target::Edit {
+                                    geometry:
+                                        PatternGeometry::Circular {
+                                            axis: PatternAxis::Axis { origin, .. },
+                                            ..
+                                        },
+                                    ..
+                                } = &self.target
+                                {
+                                    let old = [origin.x, origin.y, origin.z][i];
+                                    if self.origin[i] == crate::quantity::shown(old, unit) {
+                                        return Ok(old);
+                                    }
                                 }
-                            }
-                            crate::quantity::number(&self.origin[i], unit)
-                        };
-                        let origin = Point3::new(field(0)?, field(1)?, field(2)?)?;
-                        PatternAxis::Axis { origin, direction }
+                                crate::quantity::number(&self.origin[i], unit)
+                            };
+                            let origin = Point3::new(field(0)?, field(1)?, field(2)?)?;
+                            PatternAxis::Axis { origin, direction }
+                        }
+                        None => PatternAxis::Edge {
+                            reference: self.reference()?,
+                        },
                     }
-                    None => PatternAxis::Edge {
-                        reference: self.reference()?,
-                    },
                 },
                 reversed,
             },
@@ -198,6 +234,7 @@ impl Form {
                 count: count()?,
                 angle: self.angle.value(&self.inputs, self.inputs.angle())?,
             },
+            PatternGeometry::AlongCurve(c) => PatternTransform::AlongCurve(c),
             PatternGeometry::Mirror { plane } => PatternTransform::Mirror { plane },
         })
     }
@@ -232,7 +269,7 @@ impl Form {
                 changes.push(EditChange::SetPatternSecond { object, second });
             }
         }
-        if self.kind != Kind::Mirror {
+        if !matches!(self.kind, Kind::Mirror | Kind::Along) {
             let mut slot = |field: &Number, slot: ExpressionSlot| -> Result<()> {
                 let old = field
                     .saved
@@ -276,13 +313,13 @@ impl Form {
                 object,
                 source,
                 geometry,
-            } => self.edits(*object, source, *geometry),
+            } => self.edits(*object, source, geometry.clone()),
         }
     }
 
     fn use_edge(&mut self, mut edge: PickedEntity) {
         // Re-selecting the same meaning must not replace its diagnostic UUID.
-        if let Target::Edit { geometry, .. } = self.target
+        if let Target::Edit { geometry, .. } = &self.target
             && let PatternGeometry::Linear {
                 direction: PatternDirection::Edge { reference },
                 ..
@@ -293,7 +330,13 @@ impl Form {
             } = geometry
             && edge.reference.meaning == reference.meaning
         {
-            edge.reference = reference;
+            edge.reference = *reference;
+        }
+        if self.kind == Kind::Along {
+            self.guide = Some(Ref::Model {
+                result: self.previous,
+                entity: edge.reference,
+            });
         }
         self.edge = Some(edge);
         self.refusal = None;
@@ -330,7 +373,7 @@ impl Editor {
     pub(crate) fn picker(&mut self) -> Option<&mut crate::edge_selection::Picker> {
         self.form
             .as_mut()
-            .filter(|f| f.kind != Kind::Mirror && f.direction.is_none())
+            .filter(|f| f.kind != Kind::Mirror && f.direction.is_none() && f.axis.is_none())
             .map(|f| &mut f.picker)
     }
 
@@ -369,6 +412,13 @@ impl Editor {
         let mut whole = false;
         let mut edge = None;
         let mut saved_rows = None;
+        let mut datum = None;
+        let mut guide = None;
+        let mut mode = Mode::Count;
+        let mut offset = Number::new("0");
+        let mut tangent = false;
+        let mut skipped = vec![];
+
         let target = match &record.payload {
             ObjectPayload::Body(_) => {
                 let Some(target) = source
@@ -403,6 +453,10 @@ impl Editor {
                         spacing = Number::saved(spacing_mm, source.sketch_units.length_unit());
                         direction = match *d {
                             PatternDirection::Vector { x, y, z } => Some(Vec3 { x, y, z }),
+                            PatternDirection::Datum { object } => {
+                                datum = Some(object);
+                                None
+                            }
                             PatternDirection::Edge { .. } => None,
                         };
                         PatternGeometry::Linear {
@@ -428,12 +482,37 @@ impl Editor {
                                 origin = point;
                                 Some(direction)
                             }
+                            PatternAxis::Datum { object } => {
+                                datum = Some(object);
+                                None
+                            }
                             PatternAxis::Edge { .. } => None,
                         };
                         PatternGeometry::Circular {
                             axis: *axis,
                             reversed,
                         }
+                    }
+                    PatternTransform::AlongCurve(c) => {
+                        kind = Kind::Along;
+                        guide = Some(c.path);
+                        direction = None;
+                        reversed = c.reversed;
+                        tangent = c.tangent;
+                        skipped = c.skipped.clone();
+                        offset = Number::saved(&c.offset_mm, source.sketch_units.length_unit());
+                        if let Some(n) = &c.count {
+                            count = Number::saved(n, Unit::Unitless);
+                        }
+                        if let Some(e) = &c.spacing_mm {
+                            spacing = Number::saved(e, source.sketch_units.length_unit());
+                        }
+                        mode = match (&c.count, &c.spacing_mm) {
+                            (None, _) => Mode::Pitch,
+                            (_, None) => Mode::Count,
+                            _ => Mode::Both,
+                        };
+                        PatternGeometry::AlongCurve(c.clone())
                     }
                     PatternTransform::Mirror { plane: p } => {
                         kind = Kind::Mirror;
@@ -463,6 +542,7 @@ impl Editor {
                 .expect("pattern predecessor"),
         };
         let unit = source.sketch_units.length_unit();
+        let new_feature = editing.unwrap_or_else(ObjectId::new);
         self.form = Some(Box::new(Form {
             previous,
             rows: saved_rows.is_some(),
@@ -478,7 +558,15 @@ impl Editor {
             ),
             saved_rows,
             inputs: source.inputs(),
-            new_feature: ObjectId::new(),
+            new_feature,
+            axis: datum,
+            guide,
+            mode,
+            offset,
+            tangent,
+            skipped,
+            history: crate::edge_selection::History::before(source, new_feature),
+            read: None,
             path: path.into(),
             version: source.version,
             target,
@@ -509,7 +597,7 @@ impl Editor {
 
 #[cfg(test)]
 #[path = "../../../ferritecad-fixtures/tests/support/pattern_model.rs"]
-mod pattern_model;
+pub(crate) mod pattern_model;
 #[cfg(test)]
 #[allow(clippy::panic)]
 mod tests;

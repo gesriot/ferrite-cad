@@ -350,6 +350,9 @@ impl Candidate<'_> {
                 PatternTransform::Circular {
                     count, angle: v, ..
                 } => format!("{} instances, {}", count.value(), angle(v)),
+                PatternTransform::AlongCurve(c) => {
+                    format!("along curve, offset {}", length(&c.offset_mm))
+                }
                 PatternTransform::Mirror { .. } => "mirror".into(),
             },
             _ => return String::new(),

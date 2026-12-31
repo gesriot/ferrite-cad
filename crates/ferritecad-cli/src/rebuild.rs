@@ -362,6 +362,16 @@ fn report(
                 s.import, s.occurrence
             )),
             ObjectPayload::SplitBody(s) => line.push_str(crate::json::split_label(s.side)),
+            ObjectPayload::MoveBody(ferritecad_document::MoveBody {
+                motion: ferritecad_document::Motion::Scale { factors, .. },
+                ..
+            }) => {
+                let [x, y, z] = factors.each_ref().map(|e| e.value());
+                line.push_str(&format!("scale {x} × {y} × {z}"));
+                if x != y || y != z {
+                    line.push_str(" – circles can become ellipses");
+                }
+            }
             ObjectPayload::MoveBody(m) => {
                 line.push_str(&format!("move result of {}", named(m.previous)))
             }
@@ -401,7 +411,14 @@ fn report(
                 line.push_str(&crate::render::hole_detail(h, &objects, document.meta()))
             }
             ObjectPayload::Pattern(p) => {
-                line.push_str(&crate::render::pattern_detail(p, document.meta()));
+                if let Some(stations) = built.curve_stations(*id) {
+                    line.push_str(&format!(
+                        "{} instances along curve",
+                        stations.iter().filter(|s| !s.skipped).count()
+                    ));
+                } else {
+                    line.push_str(&crate::render::pattern_detail(p, document.meta()));
+                }
             }
             ObjectPayload::Shell(shell) => {
                 if let Some(names) = built.topology().feature(*id) {

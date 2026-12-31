@@ -70,6 +70,7 @@ impl Editor {
         self.parameters.inspect(sessions, ctx);
         self.viewport.check_links(sessions, ctx);
         self.planes.inspect(sessions, ctx);
+        self.patterns.inspect(sessions, ctx);
         self.pipe.inspect(sessions, ctx);
         self.placement.inspect(sessions, ctx);
         self.split.inspect(sessions, ctx);

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
-//! One form for a rigid history step or a link at a chosen branch point.
+//! Edit a placement, scale or linked copy at its history position.
 mod picking;
+mod scale;
+use ferritecad_document::ScaleCenter;
 
 use crate::{
     edge_selection::{History, Kind},
@@ -32,6 +34,7 @@ pub(crate) struct Editor {
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
 enum Method {
+    Scale,
     Translate,
     Rotate,
     Align,
@@ -39,6 +42,9 @@ enum Method {
 
 #[derive(Debug)]
 struct Form {
+    resize: scale::Resize,
+    axes: Vec<ObjectId>,
+    points: Vec<ObjectId>,
     path: PathBuf,
     version: DocumentVersion,
     body: ObjectId,
@@ -103,6 +109,9 @@ impl Editor {
         let copy = link.is_some();
         let object = ObjectId::new();
         let mut f = Form {
+            resize: Default::default(),
+            axes: source.axes.keys().copied().collect(),
+            points: source.points.keys().copied().collect(),
             path: path.into(),
             version: source.version,
             object,
@@ -176,6 +185,17 @@ impl Editor {
         f.target = link.is_none().then(|| Target::new(source, body, id));
         f.saved = Some((link, motion.clone()));
         match motion {
+            Motion::Scale { center, factors } => {
+                f.method = Method::Scale;
+                f.resize.center = *center;
+                f.resize.uniform = factors[0] == factors[1] && factors[1] == factors[2];
+                f.resize.input = source
+                    .objects
+                    .iter()
+                    .find(|o| o.id == id)
+                    .and_then(|o| o.payload.previous_feature());
+                f.xyz = factors.each_ref().map(|e| text(e, Unit::Unitless));
+            }
             Motion::Translate { x, y, z } => {
                 f.xyz = [x, y, z].map(|e| text(e, f.units.length_unit()))
             }
@@ -218,12 +238,12 @@ impl Editor {
             f.changes()
         };
         let enabled = self.can_apply && matches!(&changes,Ok(c) if !c.is_empty());
-        // Editing Move borrows its input scene. Show the saved displacement
-        // even before a field changes, without allowing a no-op Apply.
+        // The edit borrows the input scene. Show the saved result even
+        // before a field changes, without allowing a no-op Apply.
         let unchanged;
         let picture = if matches!(&changes,Ok(c) if c.is_empty())
             && let Some((_, motion)) = &f.saved
-            && f.method == Method::Translate
+            && matches!(f.method, Method::Translate | Method::Scale)
         {
             unchanged = Ok(vec![EditChange::SetMotion {
                 object: f.object,
@@ -239,7 +259,7 @@ impl Editor {
                     Err(_)
                         if self.blocked.is_none()
                             && match f.method {
-                                Method::Translate => false,
+                                Method::Scale | Method::Translate => false,
                                 Method::Rotate => f.axis.is_none(),
                                 Method::Align => f.planes_pair.contains(&None),
                             } => {}
@@ -274,12 +294,19 @@ use crate::quantity::text;
 use ferritecad_document::Expression;
 impl Form {
     fn command(&self) -> &'static str {
-        if self.link.is_some() { "Copy" } else { "Move" }
+        if self.method == Method::Scale {
+            "Scale"
+        } else if self.link.is_some() {
+            "Copy"
+        } else {
+            "Move"
+        }
     }
 
     fn motion(&self) -> Result<Motion> {
         let saved = self.saved.as_ref().map(|s| &s.1);
         Ok(match self.method {
+            Method::Scale => self.scale_motion()?,
             Method::Translate => {
                 let old = match saved {
                     Some(Motion::Translate { x, y, z }) => [Some(x), Some(y), Some(z)],
@@ -361,6 +388,9 @@ impl Form {
         } else {
             ui.label(format!("Body · {}", self.body_name));
         }
+        if self.method == Method::Scale {
+            return self.scale_fields(ui);
+        }
         ui.horizontal(|ui| {
             for (method, label) in [
                 (Method::Translate, "Translate"),
@@ -385,6 +415,7 @@ impl Form {
             });
         };
         match self.method {
+            Method::Scale => unreachable!(),
             Method::Translate => {
                 for (label, s) in ["X", "Y", "Z"].into_iter().zip(&mut self.xyz) {
                     field(ui, label, s, self.units.length_unit());
@@ -393,6 +424,7 @@ impl Form {
             }
             Method::Rotate => {
                 self.reference(ui, "Axis", 0, self.axis);
+                ui.small("You can also select an axis in the tree.");
                 field(ui, "Angle", &mut self.angle, self.units.angle_unit());
                 ui.small(
                     "Pick a straight edge or a sketch line. Hold Shift to prefer sketch lines.",

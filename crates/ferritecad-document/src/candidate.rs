@@ -301,15 +301,24 @@ impl Candidate {
 
     fn check_geometry_sources(&self) -> Result<()> {
         for row in self.objects.values() {
-            if let ObjectPayload::DatumPlane(plane) = &row.payload
-                && self.old.contains_key(&row.id)
+            if matches!(
+                &row.payload,
+                ObjectPayload::DatumPlane(_)
+                    | ObjectPayload::DatumAxis(_)
+                    | ObjectPayload::DatumPoint(_)
+            ) && self.old.contains_key(&row.id)
             {
                 let name = row.name.as_deref().unwrap_or("Unnamed");
-                for (source, _) in plane.inputs() {
+                let kind = match &row.payload {
+                    ObjectPayload::DatumAxis(_) => "Axis",
+                    ObjectPayload::DatumPoint(_) => "Point",
+                    _ => "Datum plane",
+                };
+                for (source, _) in row.payload.construction_inputs() {
                     let (from, _) = source.dependency();
                     let Some(support) = self.objects.get(&from) else {
                         return Err(CadError::input(format!(
-                            "Datum plane ‘{name}’ has a missing support"
+                            "{kind} ‘{name}’ has a missing support"
                         )));
                     };
                     if self.reaches(from, row.id) {
@@ -318,7 +327,7 @@ impl Candidate {
                             .as_deref()
                             .unwrap_or_else(|| support.payload.display_kind());
                         return Err(CadError::input(format!(
-                            "Datum plane ‘{name}’ would create a cycle through ‘{via}’"
+                            "{kind} ‘{name}’ would create a cycle through ‘{via}’"
                         )));
                     }
                 }
@@ -368,7 +377,12 @@ impl Candidate {
             .get(&edge.dependency)
             .ok_or_else(|| CadError::input(format!("unknown object {}", edge.dependency)))?;
         let valid = match edge.role {
-            DependencyRole::Plane => matches!(target.payload, ObjectPayload::DatumPlane(_)),
+            DependencyRole::Plane => matches!(
+                target.payload,
+                ObjectPayload::DatumPlane(_)
+                    | ObjectPayload::DatumAxis(_)
+                    | ObjectPayload::DatumPoint(_)
+            ),
             DependencyRole::ToolBody => matches!(target.payload, ObjectPayload::Body(_)),
             DependencyRole::Profile => matches!(target.payload, ObjectPayload::Sketch(_)),
             DependencyRole::Support

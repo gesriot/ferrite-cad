@@ -2023,6 +2023,29 @@ impl GeometryKernel for OcctKernel {
         })
     }
 
+    fn scale(
+        &mut self,
+        shape: ShapeHandle,
+        transform: &Transform,
+        context: &OperationContext,
+    ) -> Result<OperationResult> {
+        context.check_cancelled()?;
+        let target = self.raw(shape)?;
+        let raw = self.session.scale(target, transform.rows())?;
+        let shape = ShapeHandle::new(self.session_id, raw);
+        if let Err(error) = context.check_cancelled() {
+            self.release(shape);
+            return Err(error);
+        }
+        self.naming_operations
+            .insert(shape, ferritecad_kernel::NamingOperation::Move);
+        context.progress().report(1.);
+        Ok(OperationResult {
+            shape,
+            removed_volume: 0.,
+        })
+    }
+
     fn transform(
         &mut self,
         shape: ShapeHandle,

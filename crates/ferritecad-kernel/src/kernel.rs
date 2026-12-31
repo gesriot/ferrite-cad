@@ -624,6 +624,19 @@ pub trait GeometryKernel {
         )))
     }
 
+    /// Scales a solid about a fixed centre with positive, axis-aligned factors.
+    fn scale(
+        &mut self,
+        _shape: ShapeHandle,
+        _transform: &Transform,
+        _context: &OperationContext,
+    ) -> Result<OperationResult> {
+        Err(ferritecad_types::CadError::unsupported(format!(
+            "the {} kernel does not scale bodies",
+            self.identity().id()
+        )))
+    }
+
     /// Places a shape somewhere else.
     fn transform(
         &mut self,

@@ -77,6 +77,12 @@ impl RebuildResult {
         if let Some(&shape) = old.shapes.get(&id) {
             self.shapes.insert(id, shape);
         }
+        if let Some(axis) = old.datum_axis(id) {
+            self.axes.insert(id, axis);
+        }
+        if let Some(point) = old.datum_point(id) {
+            self.points.insert(id, point);
+        }
         if let Some(plane) = old.plane(id) {
             self.planes.insert(id, plane);
         }

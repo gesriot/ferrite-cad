@@ -11,6 +11,11 @@ pub struct DocumentVersion {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ExtrudeEditSource {
+    /// Evaluated construction geometry. Filled by the scene for the accepted revision only.
+    pub axes:
+        std::collections::BTreeMap<ObjectId, (ferritecad_types::Point3, ferritecad_types::Vec3)>,
+    pub points: std::collections::BTreeMap<ObjectId, ferritecad_types::Point3>,
+
     pub sizes: Option<crate::SizeTable>,
     pub drawing: Option<crate::DrawingSheet>,
     /// Exact analytic input for sizing a thread on the accepted picture.
@@ -46,6 +51,8 @@ impl ExtrudeEditSource {
         Ok(Self {
             sizes: document.sizes()?,
             drawing: document.drawing_sheet()?,
+            axes: Default::default(),
+            points: Default::default(),
             cylinders: Default::default(),
             sketch_units: document.meta().into(),
             parameter_consumers: document

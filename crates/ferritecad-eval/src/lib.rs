@@ -58,8 +58,8 @@ pub use cache::{
     revolve_archive_key, store_extrude_archive, store_feature_archive,
 };
 pub use cold::{
-    CacheEvent, CacheOutcome, LiveModel, PipeAxis, RebuildResult, rebuild_cached, rebuild_cold,
-    round_path,
+    CacheEvent, CacheOutcome, CurveStation, LiveModel, PipeAxis, RebuildResult, rebuild_cached,
+    rebuild_cold, round_path,
 };
 pub use convert::{
     SketchEvaluation, extrude_request, fitted_spline_geometry, plane_from_datum,

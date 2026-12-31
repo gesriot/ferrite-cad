@@ -3,13 +3,21 @@ use crate::{DatumPlane, DependencyRole, EntityKind, EntityReference, Selection, 
 use ferritecad_types::{CadError, ObjectId, Result, StableEntityId};
 use serde::{Deserialize, Serialize};
 
-/// A durable input for a construction plane. A model reference records
+/// A durable input for reference geometry. A model reference records
 /// both the history position and the original producer of the name.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum DatumReference {
+    Axis {
+        object: ObjectId,
+    },
+    DatumPoint {
+        object: ObjectId,
+    },
     /// The computed frame of an earlier plane.
-    Plane { object: ObjectId },
+    Plane {
+        object: ObjectId,
+    },
     /// A curve in the solved drawing, including construction geometry.
     Curve {
         sketch: ObjectId,
@@ -36,9 +44,18 @@ pub enum DatumEnd {
 }
 
 impl DatumReference {
+    pub(crate) fn datum_kind(self) -> crate::ObjectKind {
+        match self {
+            Self::Axis { .. } => crate::ObjectKind::DatumAxis,
+            Self::DatumPoint { .. } => crate::ObjectKind::DatumPoint,
+            _ => crate::ObjectKind::DatumPlane,
+        }
+    }
     pub(crate) fn dependency(self) -> (ObjectId, DependencyRole) {
         match self {
-            Self::Plane { object } => (object, DependencyRole::Plane),
+            Self::Axis { object } | Self::DatumPoint { object } | Self::Plane { object } => {
+                (object, DependencyRole::Plane)
+            }
             Self::Curve { sketch, .. } | Self::Point { sketch, .. } => {
                 (sketch, DependencyRole::Profile)
             }
@@ -80,7 +97,9 @@ pub(crate) fn validate_inputs(
     use DatumReference as R;
     for (input, kind) in inputs {
         match (input, kind) {
-            (R::Plane { .. }, EntityKind::Face)
+            (R::Axis { .. }, EntityKind::Edge)
+            | (R::DatumPoint { .. }, EntityKind::Vertex)
+            | (R::Plane { .. }, EntityKind::Face)
             | (R::Curve { .. }, EntityKind::Edge)
             | (R::Point { .. }, EntityKind::Vertex) => {}
             (R::Model { entity, .. }, _)
@@ -96,4 +115,67 @@ pub(crate) fn validate_inputs(
         }
     }
     Ok(())
+}
+
+/// An infinite line resolved at each rebuild.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum DatumAxis {
+    Points {
+        first: DatumReference,
+        second: DatumReference,
+    },
+    Planes {
+        first: DatumReference,
+        second: DatumReference,
+    },
+    Cylinder {
+        face: DatumReference,
+    },
+    Normal {
+        point: DatumReference,
+        plane: DatumReference,
+    },
+}
+
+impl DatumAxis {
+    pub(crate) fn inputs(&self) -> Vec<(DatumReference, EntityKind)> {
+        use EntityKind::{Face, Vertex};
+        match *self {
+            Self::Points { first, second } => vec![(first, Vertex), (second, Vertex)],
+            Self::Planes { first, second } => vec![(first, Face), (second, Face)],
+            Self::Cylinder { face } => vec![(face, Face)],
+            Self::Normal { point, plane } => vec![(point, Vertex), (plane, Face)],
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum DatumPoint {
+    Coordinates {
+        xyz: [crate::Expression; 3],
+    },
+    Vertex {
+        vertex: DatumReference,
+    },
+    Center {
+        circle: DatumReference,
+    },
+    Intersection {
+        axis: DatumReference,
+        plane: DatumReference,
+    },
+}
+
+impl DatumPoint {
+    pub(crate) fn inputs(&self) -> Vec<(DatumReference, EntityKind)> {
+        use EntityKind::{Edge, Face, Vertex};
+        match *self {
+            Self::Coordinates { .. } => vec![],
+            Self::Vertex { vertex } => vec![(vertex, Vertex)],
+            Self::Center { circle } => vec![(circle, Edge)],
+            Self::Intersection { axis, plane } => vec![(axis, Edge), (plane, Face)],
+        }
+    }
 }

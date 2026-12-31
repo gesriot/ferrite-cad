@@ -364,3 +364,48 @@ fn rib_picker_adds_a_row_and_undo_restores_the_single_web() -> Result<()> {
     volume(&w, 15600.);
     Ok(())
 }
+
+#[test]
+fn along_curve_skips_one_copy_and_reopens_with_cli_parity() -> Result<()> {
+    if !native() {
+        return Ok(());
+    }
+    let root = tempfile::tempdir()?;
+    let path = root.path().join("along.fcad");
+    let mut doc = plate(&path, 60.)?;
+    let mut profile = circle(id(1), [25., 20.], 15.)?;
+    profile.curves[0].construction = true;
+    doc.write_changes(&[sketch(7, profile)?])?;
+    doc.close()?;
+    let (mut w, mut ui) = open_form(&path, id(2), ModelEdit::Pattern);
+    add_source(&mut w, &mut ui, id(6));
+    ui.press(&mut w, "Along curve", true);
+    let path_ref = Ref::Curve {
+        sketch: id(7),
+        curve: StableEntityId::from_bytes(id(700).to_bytes())?,
+    };
+    w.creates.sketch.patterns.sketch_curve(path_ref);
+    ui.type_value(&mut w, "2", "6");
+    ui.press(&mut w, "Follow tangent", true);
+    w.creates.sketch.patterns.toggle(2);
+    let req = request(&mut w, &mut ui, "Apply");
+    let [EditChange::AddFeature { object, .. }] = req.changes[..] else {
+        panic!("one pattern")
+    };
+    cli(&path, &req.changes, 0)?;
+    assert!(apply(&mut w, req));
+    let p = payload(&current(&w), object)?;
+    let PatternTransform::AlongCurve(c) = p.transform else {
+        panic!("curve")
+    };
+    assert_eq!(c.path, path_ref);
+    assert_eq!(c.skipped, [2]);
+    assert!(c.tangent);
+    cold(&current(&w), object, 24000. - 450. * PI)?;
+    w.open_from_tree(object, ModelEdit::EditPattern);
+    let editor = &mut w.creates.sketch.patterns;
+    assert!(editor.form.as_ref().expect("edit").changes()?.is_empty());
+    editor.toggle(2);
+    assert_eq!(editor.form.as_ref().expect("edit").changes()?.len(), 1);
+    Ok(())
+}

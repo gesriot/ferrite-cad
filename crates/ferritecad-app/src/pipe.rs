@@ -55,6 +55,7 @@ struct Read {
 
 #[derive(Debug)]
 struct Form {
+    points: Vec<ObjectId>,
     file: PathBuf,
     version: DocumentVersion,
     object: ObjectId,
@@ -127,6 +128,12 @@ impl Editor {
             .map(|o| (o.id, source.object_name(o.id).to_owned()))
             .collect();
         let mut f = Form {
+            points: source
+                .points
+                .keys()
+                .copied()
+                .filter(|id| !history.blocked(*id))
+                .collect(),
             file: path.into(),
             version: source.version,
             object,
@@ -529,6 +536,18 @@ impl Form {
         }
     }
     fn table(&mut self, ui: &mut egui::Ui) {
+        if !self.points.is_empty() {
+            egui::ComboBox::from_id_salt("pipe_datum")
+                .selected_text("Add datum point…")
+                .show_ui(ui, |ui| {
+                    for i in 0..self.points.len() {
+                        let object = self.points[i];
+                        if ui.button(self.names.get(object)).clicked() {
+                            self.push([0.; 3], Some(Ref::DatumPoint { object }));
+                        }
+                    }
+                });
+        }
         let width = ((ui.available_width() - 46.) / 4.).max(33.);
         ui.spacing_mut().item_spacing.x = 4.;
         egui::Grid::new("pipe stations")
@@ -592,6 +611,7 @@ impl Form {
             && let Some(anchor) = row.anchor
         {
             let name = match anchor {
+                Ref::DatumPoint { object } => self.names.get(object).into(),
                 Ref::Model { entity, .. } => self.names.reference(entity),
                 Ref::Point { sketch, .. } => format!("{} · sketch point", self.names.get(sketch)),
                 _ => String::new(),

@@ -63,7 +63,11 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetCombineTools { .. }
                 | EditChange::SetKeepTools { .. }
                 | EditChange::SetKeepSelection { .. }
+                | EditChange::AddDatumPoint { .. }
+                | EditChange::AddDatumAxis { .. }
                 | EditChange::AddDatumPlane { .. }
+                | EditChange::SetDatumPoint { .. }
+                | EditChange::SetDatumAxis { .. }
                 | EditChange::SetDatumPlane { .. }
                 | EditChange::SetDatumFace { .. }
                 | EditChange::AddBody { .. }
@@ -166,7 +170,11 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetCombineTools { .. }
                 | EditChange::SetKeepTools { .. }
                 | EditChange::SetKeepSelection { .. }
+                | EditChange::AddDatumPoint { .. }
+                | EditChange::AddDatumAxis { .. }
                 | EditChange::AddDatumPlane { .. }
+                | EditChange::SetDatumPoint { .. }
+                | EditChange::SetDatumAxis { .. }
                 | EditChange::SetDatumPlane { .. }
                 | EditChange::SetDatumFace { .. }
                 | EditChange::AddBody { .. }
@@ -255,7 +263,11 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetCombineTools { .. }
                 | EditChange::SetKeepTools { .. }
                 | EditChange::SetKeepSelection { .. }
+                | EditChange::AddDatumPoint { .. }
+                | EditChange::AddDatumAxis { .. }
                 | EditChange::AddDatumPlane { .. }
+                | EditChange::SetDatumPoint { .. }
+                | EditChange::SetDatumAxis { .. }
                 | EditChange::SetDatumPlane { .. }
                 | EditChange::SetDatumFace { .. }
                 | EditChange::AddBody { .. }
@@ -344,7 +356,11 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetCombineTools { .. }
                 | EditChange::SetKeepTools { .. }
                 | EditChange::SetKeepSelection { .. }
+                | EditChange::AddDatumPoint { .. }
+                | EditChange::AddDatumAxis { .. }
                 | EditChange::AddDatumPlane { .. }
+                | EditChange::SetDatumPoint { .. }
+                | EditChange::SetDatumAxis { .. }
                 | EditChange::SetDatumPlane { .. }
                 | EditChange::SetDatumFace { .. }
                 | EditChange::AddBody { .. }
@@ -422,7 +438,11 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetCombineTools { .. }
                 | EditChange::SetKeepTools { .. }
                 | EditChange::SetKeepSelection { .. }
+                | EditChange::AddDatumPoint { .. }
+                | EditChange::AddDatumAxis { .. }
                 | EditChange::AddDatumPlane { .. }
+                | EditChange::SetDatumPoint { .. }
+                | EditChange::SetDatumAxis { .. }
                 | EditChange::SetDatumPlane { .. }
                 | EditChange::SetDatumFace { .. }
                 | EditChange::AddBody { .. }

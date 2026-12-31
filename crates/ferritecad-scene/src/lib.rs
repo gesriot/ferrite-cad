@@ -1207,6 +1207,14 @@ impl prepare::LoadSink for Picture<'_> {
                 }
                 self.profile_failures.push((object.id, message));
             }
+            if let Some(source) = &mut self.edit_source {
+                if let Some(axis) = built.datum_axis(object.id) {
+                    source.axes.insert(object.id, axis);
+                }
+                if let Some(point) = built.datum_point(object.id) {
+                    source.points.insert(object.id, point);
+                }
+            }
             if let Some(plane) = built.plane(object.id) {
                 self.datum_planes.push((object.id, plane));
             }

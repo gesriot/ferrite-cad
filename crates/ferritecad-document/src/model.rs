@@ -26,6 +26,8 @@ pub const STEP_SOURCE_FORMAT: &str = "exchange.step";
 #[non_exhaustive]
 pub enum ObjectKind {
     Parameter,
+    DatumAxis,
+    DatumPoint,
     DatumPlane,
     Sketch,
     Body,
@@ -78,6 +80,8 @@ impl ObjectKind {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Parameter => "parameter",
+            Self::DatumAxis => "datum.axis",
+            Self::DatumPoint => "datum.point",
             Self::DatumPlane => "datum.plane",
             Self::Sketch => "sketch",
             Self::Body => "body",
@@ -113,6 +117,8 @@ impl ObjectKind {
     pub fn parse(name: &str) -> Option<Self> {
         match name {
             "parameter" => Some(Self::Parameter),
+            "datum.axis" => Some(Self::DatumAxis),
+            "datum.point" => Some(Self::DatumPoint),
             "datum.plane" => Some(Self::DatumPlane),
             "sketch" => Some(Self::Sketch),
             "body" => Some(Self::Body),
@@ -178,6 +184,8 @@ impl ObjectKind {
     pub fn label(self) -> &'static str {
         match self {
             Self::Parameter => "parameter",
+            Self::DatumAxis => "datum axis",
+            Self::DatumPoint => "datum point",
             Self::DatumPlane => "datum plane",
             Self::Sketch => "sketch",
             Self::Body => "body",
@@ -1530,6 +1538,7 @@ pub struct Helix {
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum RevolveAxis {
+    Datum(ObjectId),
     SketchX,
     SketchY,
     Line(StableEntityId),
@@ -1538,6 +1547,7 @@ pub enum RevolveAxis {
 impl std::fmt::Display for RevolveAxis {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::Datum(id) => write!(f, "Axis {id}"),
             Self::SketchX => f.write_str("the sketch X axis"),
             Self::SketchY => f.write_str("the sketch Y axis"),
             Self::Line(line) => write!(f, "Line {line}"),
@@ -1685,6 +1695,9 @@ impl Revolve {
         }
         hasher.field("axis");
         match self.axis {
+            RevolveAxis::Datum(id) => {
+                hasher.str("datum").bytes(&id.to_bytes());
+            }
             RevolveAxis::SketchX => {
                 hasher.str("sketch_x");
             }
@@ -2324,6 +2337,8 @@ impl ImportedStep {
 #[non_exhaustive]
 pub enum ObjectPayload {
     Parameter(Parameter),
+    DatumAxis(crate::DatumAxis),
+    DatumPoint(crate::DatumPoint),
     DatumPlane(DatumPlane),
     Sketch(Sketch),
     Body(Body),
@@ -2371,6 +2386,14 @@ pub enum ObjectPayload {
 }
 
 impl ObjectPayload {
+    pub(crate) fn construction_inputs(&self) -> Vec<(crate::DatumReference, crate::EntityKind)> {
+        match self {
+            Self::DatumAxis(a) => a.inputs(),
+            Self::DatumPoint(p) => p.inputs(),
+            Self::DatumPlane(p) => p.inputs(),
+            _ => vec![],
+        }
+    }
     /// References implied by the payload, independent of modelling policy.
     pub fn dependencies(&self, object: ObjectId) -> Vec<crate::Dependency> {
         use crate::DependencyRole as R;
@@ -2423,6 +2446,12 @@ impl ObjectPayload {
             }
             Self::Pattern(p) => {
                 references.extend(p.features().iter().map(|id| (*id, R::Support)));
+                if let Some(input) = p.guide() {
+                    let edge = input.dependency();
+                    if !references.contains(&edge) {
+                        references.push(edge);
+                    }
+                }
                 if let crate::PatternTransform::Mirror {
                     plane: crate::PatternPlane::Datum { object },
                 } = p.transform
@@ -2431,6 +2460,14 @@ impl ObjectPayload {
                 }
             }
             Self::Body(b) => references.extend(b.tip_feature.map(|tip| (tip, R::BodyTip))),
+            Self::DatumPoint(_) | Self::DatumAxis(_) => {
+                for (input, _) in self.construction_inputs() {
+                    let edge = input.dependency();
+                    if !references.contains(&edge) {
+                        references.push(edge);
+                    }
+                }
+            }
             Self::DatumPlane(plane) => {
                 for (input, _) in plane.inputs() {
                     let edge = input.dependency();
@@ -2471,6 +2508,17 @@ impl ObjectPayload {
             self.previous_feature()
                 .map(|previous| (previous, R::Predecessor)),
         );
+        if let Self::Revolve(Revolve {
+            axis: RevolveAxis::Datum(id),
+            ..
+        })
+        | Self::Helix(Helix {
+            axis: RevolveAxis::Datum(id),
+            ..
+        }) = self
+        {
+            references.push((*id, R::Plane));
+        }
         references
             .into_iter()
             .map(|(dependency, role)| crate::Dependency {
@@ -2485,6 +2533,8 @@ impl ObjectPayload {
     pub fn type_name(&self) -> &str {
         match self {
             Self::Parameter(_) => ObjectKind::Parameter.as_str(),
+            Self::DatumAxis(_) => ObjectKind::DatumAxis.as_str(),
+            Self::DatumPoint(_) => ObjectKind::DatumPoint.as_str(),
             Self::DatumPlane(_) => ObjectKind::DatumPlane.as_str(),
             Self::Sketch(_) => ObjectKind::Sketch.as_str(),
             Self::Body(_) => ObjectKind::Body.as_str(),
@@ -2542,6 +2592,8 @@ impl ObjectPayload {
         let name = self.type_name();
         let mut envelope = match self {
             Self::Parameter(v) => Envelope::encode(name, v)?,
+            Self::DatumAxis(v) => Envelope::encode(name, v)?,
+            Self::DatumPoint(v) => Envelope::encode(name, v)?,
             Self::DatumPlane(v) => Envelope::encode(name, v)?,
             Self::Sketch(v) => Envelope::encode(name, v)?,
             Self::Body(v) => Envelope::encode(name, v)?,
@@ -2598,6 +2650,8 @@ impl ObjectPayload {
         }
         let payload = match kind {
             ObjectKind::Parameter => Self::Parameter(envelope.decode()?),
+            ObjectKind::DatumAxis => Self::DatumAxis(envelope.decode()?),
+            ObjectKind::DatumPoint => Self::DatumPoint(envelope.decode()?),
             ObjectKind::DatumPlane => Self::DatumPlane(envelope.decode()?),
             ObjectKind::Sketch => Self::Sketch(envelope.decode()?),
             ObjectKind::Body => Self::Body(envelope.decode()?),
@@ -2745,6 +2799,17 @@ impl ObjectPayload {
             Self::Hole(hole) => hole.dimensions(),
             Self::Rib(rib) => rib.dimensions(),
             Self::Boss(boss) => boss.dimensions(),
+            Self::DatumPoint(_) | Self::DatumAxis(_) => Ok(()),
+            Self::MoveBody(crate::MoveBody {
+                motion: crate::Motion::Scale { factors, .. },
+                ..
+            })
+            | Self::CopyBody(crate::CopyBody {
+                motion: crate::Motion::Scale { factors, .. },
+                ..
+            }) if factors.iter().any(|x| x.value() <= 0.) => {
+                Err(CadError::input("Scale factors must be positive."))
+            }
             Self::Pattern(p) => p.dimensions(),
             Self::Shell(shell) => validate_amount(
                 shell.thickness_mm.value(),
@@ -2896,6 +2961,9 @@ impl ObjectPayload {
             Self::Hole(_) => Ok(()),
             Self::Rib(_) => Ok(()),
             Self::Boss(_) => Ok(()),
+            Self::DatumPoint(_) | Self::DatumAxis(_) => {
+                crate::datum::validate_inputs(self.construction_inputs(), self.display_kind())
+            }
             Self::Pattern(p) => p.structure(),
             Self::Shell(shell) => crate::entity_reference::validate_faces(&shell.faces),
             Self::StepBody(part) => part.validate(),
@@ -2943,6 +3011,8 @@ impl ObjectPayload {
             Self::SplitBody(s) => Some(s.previous),
             Self::KeepSolids(keep) => Some(keep.previous),
             Self::Parameter(_)
+            | Self::DatumAxis(_)
+            | Self::DatumPoint(_)
             | Self::DatumPlane(_)
             | Self::Sketch(_)
             | Self::Body(_)

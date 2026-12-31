@@ -21,6 +21,10 @@ impl ObjectPayload {
     pub fn display_kind(&self) -> &'static str {
         match self {
             Self::Extrude(e) if e.operation == SolidOperation::Cut => "Cut",
+            Self::MoveBody(crate::MoveBody {
+                motion: crate::Motion::Scale { .. },
+                ..
+            }) => "Scale",
             _ => self.kind().map_or("object", |kind| kind.label()),
         }
     }
@@ -79,6 +83,8 @@ impl ObjectLabels {
             if number
                 && name.is_none_or(|s| s.trim().is_empty())
                 && let Some(prefix) = match payload {
+                    ObjectPayload::DatumAxis(_) => Some("Axis"),
+                    ObjectPayload::DatumPoint(_) => Some("Point"),
                     ObjectPayload::DatumPlane(_) => Some("Plane"),
                     ObjectPayload::Sketch(_) => Some("Sketch"),
                     _ => None,

@@ -29,12 +29,14 @@
 
 use std::collections::BTreeMap;
 
+mod along;
 mod boss;
 mod combine;
 mod helix;
 mod hole;
 mod live;
 mod pattern;
+pub use along::CurveStation;
 mod pipe;
 pub use pipe::{PipeAxis, round_path};
 mod rib;
@@ -60,7 +62,7 @@ use crate::cache::{
     boolean_archive_key, edge_archive_key, extrude_archive_key, load_feature_archive,
     revolve_archive_key, store_feature_archive, through_all_profile_key,
 };
-use crate::convert::{extrude_request, profile_at, revolve_request, through_all_request};
+use crate::convert::{extrude_request, profile_at, through_all_request};
 use crate::document_graph::DocumentGraph;
 use crate::presentation::SketchPresentation;
 use crate::solve::SketchSolveReport;
@@ -105,6 +107,7 @@ use crate::solve::SketchSolveReport;
 /// extrusions of one drawing.
 #[derive(Debug, Default)]
 pub struct RebuildResult {
+    stations: BTreeMap<ObjectId, Vec<CurveStation>>,
     pipes: BTreeMap<ObjectId, PipeAxis>,
     pub(crate) cut_exterior: BTreeMap<ObjectId, bool>,
     statuses: BTreeMap<ObjectId, RebuildStatus>,
@@ -114,6 +117,8 @@ pub struct RebuildResult {
     shapes: BTreeMap<ObjectId, ShapeHandle>,
     profiles: BTreeMap<ObjectId, Profile>,
     profile_failures: BTreeMap<ObjectId, std::sync::Arc<CadError>>,
+    axes: BTreeMap<ObjectId, (ferritecad_types::Point3, ferritecad_types::Vec3)>,
+    points: BTreeMap<ObjectId, ferritecad_types::Point3>,
     planes: BTreeMap<ObjectId, SketchPlane>,
     solve_reports: BTreeMap<ObjectId, SketchSolveReport>,
     presentations: BTreeMap<ObjectId, SketchPresentation>,
@@ -136,7 +141,28 @@ impl RebuildResult {
         self.pipes.get(&id)
     }
 
-    /// Resolved rigid placement, for annotations attached to earlier features.
+    /// Resolved line in model space, with a stable positive direction.
+    pub fn datum_axis(
+        &self,
+        id: ObjectId,
+    ) -> Option<(ferritecad_types::Point3, ferritecad_types::Vec3)> {
+        self.axes.get(&id).copied()
+    }
+    pub fn datum_point(&self, id: ObjectId) -> Option<ferritecad_types::Point3> {
+        self.points.get(&id).copied()
+    }
+    /// Resolve the placement without allocating a transformed solid.
+    pub fn evaluate_motion(
+        &self,
+        object: ObjectId,
+        input: ObjectId,
+        motion: &ferritecad_document::Motion,
+        kernel: &mut (impl GeometryKernel + ?Sized),
+        context: &OperationContext,
+    ) -> Result<ferritecad_types::Transform> {
+        crate::datum::motion(self, object, input, motion, kernel, context)
+    }
+    /// Placement for annotations attached to earlier features.
     pub fn motion(&self, object: ObjectId) -> Option<ferritecad_types::Transform> {
         self.motions.get(&object).copied()
     }
@@ -684,6 +710,8 @@ fn run<K: GeometryKernel + ?Sized>(
                     object.payload,
                     ObjectPayload::Sketch(_)
                         | ObjectPayload::DatumPlane(_)
+                        | ObjectPayload::DatumAxis(_)
+                        | ObjectPayload::DatumPoint(_)
                         | ObjectPayload::Body(_)
                         | ObjectPayload::Parameter(_)
                 )
@@ -701,6 +729,14 @@ fn run<K: GeometryKernel + ?Sized>(
                 }
             }
             match &object.payload {
+                ObjectPayload::DatumAxis(axis) => {
+                    let value = crate::datum::axis(state, *id, axis, kernel, &scoped)?;
+                    state.axes.insert(*id, value);
+                }
+                ObjectPayload::DatumPoint(point) => {
+                    let value = crate::datum::position(state, *id, point, kernel, &scoped)?;
+                    state.points.insert(*id, value);
+                }
                 ObjectPayload::DatumPlane(datum) => {
                     let plane = state.evaluate_plane(*id, datum, kernel, &scoped)?;
                     state.planes.insert(*id, plane);
@@ -806,7 +842,8 @@ fn run<K: GeometryKernel + ?Sized>(
                     } else if let ObjectPayload::Helix(h) = &object.payload {
                         let profile = section_profile("Helix", *id, h.profile, state)?;
                         let drawing = &state.presentations[&h.profile];
-                        let request = helix::request(*id, h, profile, drawing, scoped.tolerance())?;
+                        let request =
+                            helix::request(*id, h, profile, drawing, scoped.tolerance(), state)?;
                         (SweepRequest::Helix(request), h.operation, false)
                     } else {
                         let (profile_id, selected, operation, through_all) = match &object.payload {
@@ -892,11 +929,14 @@ fn run<K: GeometryKernel + ?Sized>(
                             ObjectPayload::Extrude(e) => {
                                 SweepRequest::Extrude(extrude_request(e, profile, None)?)
                             }
-                            ObjectPayload::Revolve(r) => SweepRequest::Revolve(revolve_request(
-                                r,
-                                profile,
-                                &state.presentations[&profile_id],
-                            )?),
+                            ObjectPayload::Revolve(r) => {
+                                SweepRequest::Revolve(crate::convert::resolved_revolve(
+                                    Some((state, scoped.tolerance())),
+                                    r,
+                                    profile,
+                                    &state.presentations[&profile_id],
+                                )?)
+                            }
                             _ => unreachable!("sweep branch"),
                         };
                         (request, operation, through_all)
@@ -1138,7 +1178,7 @@ fn run<K: GeometryKernel + ?Sized>(
                             .previous_feature()
                             .expect("Move has a predecessor"),
                     };
-                    let transform = crate::datum::motion(state, *id, motion, kernel, &scoped)?;
+                    let transform = state.evaluate_motion(*id, input, motion, kernel, &scoped)?;
                     state.motions.insert(*id, transform);
 
                     let mut h = ferritecad_types::CanonicalHasher::new("eval.motion.named");
@@ -1151,7 +1191,13 @@ fn run<K: GeometryKernel + ?Sized>(
                     transform.feed(&mut h);
                     let key = state.topology.cache_key(*id, h.finish());
                     if !source.feature(kernel, &scoped, key, *id, state, events)? {
-                        let result = kernel.transform(state.shapes[&input], &transform, &scoped)?;
+                        let shape = state.shapes[&input];
+                        let result = if matches!(motion, ferritecad_document::Motion::Scale { .. })
+                        {
+                            kernel.scale(shape, &transform, &scoped)?
+                        } else {
+                            kernel.transform(shape, &transform, &scoped)?
+                        };
                         state.owned.push(result.shape);
                         let names = state.topology.name_operation(
                             *id,

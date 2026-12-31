@@ -70,7 +70,7 @@ pub use sketch_changes::{SketchVertex, move_sketch_vertices, validate_sketch_cha
 mod pipe;
 pub use pipe::{PathPoint, Pipe, PipeSection, SpacePath};
 mod datum;
-pub use datum::{DatumEnd, DatumReference};
+pub use datum::{DatumAxis, DatumEnd, DatumPoint, DatumReference};
 mod entity_reference;
 pub use entity_reference::{EntityKind, EntityReference, ReferenceMeaning, Selection};
 mod candidate;
@@ -90,8 +90,8 @@ mod boss;
 pub use boss::{Boss, BossExtent};
 mod pattern;
 pub use pattern::{
-    Pattern, PatternAxis, PatternDirection, PatternGeometry, PatternPlane, PatternRows,
-    PatternSource, PatternTransform,
+    CurvePattern, Pattern, PatternAxis, PatternDirection, PatternGeometry, PatternPlane,
+    PatternRows, PatternSource, PatternTransform,
 };
 mod model;
 mod model_tree;
@@ -141,7 +141,7 @@ mod step_body;
 pub use split::{SplitBody, SplitSide};
 pub use step_body::{StepBody, StepReplacement, StepUse};
 mod motion;
-pub use motion::{CopyBody, CopySource, Motion, MoveBody};
+pub use motion::{CopyBody, CopySource, Motion, MoveBody, ScaleCenter, scale_factor};
 mod combine;
 pub use combine::{Combine, consumed_bodies};
 mod keep_solids;
