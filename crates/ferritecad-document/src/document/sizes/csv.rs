@@ -1,17 +1,41 @@
 // SPDX-License-Identifier: MIT
 use super::*;
+use std::collections::BTreeMap;
+
+// Tree suffixes such as "#2" depend on order. Never use one as an identity.
+fn feature_names(objects: &[ObjectRecord]) -> BTreeMap<String, Option<ObjectId>> {
+    let mut names = BTreeMap::new();
+    for o in objects {
+        let label = o.payload.tree_label(o.name.as_deref());
+        let feature = o.payload.kind().is_some_and(ObjectKind::is_feature);
+        names
+            .entry(format!("{} enabled", label.trim()))
+            .and_modify(|id| *id = None)
+            .or_insert(feature.then_some(o.id));
+    }
+    names
+}
 
 impl SizeTable {
     /// Resolve column labels in the destination document. The edit transaction
     /// checks every expression against its row before committing the table.
     pub fn from_csv(text: &str, objects: &[ObjectRecord], previous: Option<&Self>) -> Result<Self> {
         let text = text.strip_prefix('\u{feff}').unwrap_or(text);
-        let delimiter = if text.lines().next().unwrap_or("").contains(';') {
-            ';'
-        } else {
-            ','
-        };
-        let mut records = parse(text, delimiter)?.into_iter();
+        // The first column is Size. Later quoted labels may contain either separator.
+        let delimiter = text
+            .lines()
+            .next()
+            .and_then(|s| s.chars().find(|c| matches!(c, ',' | ';')))
+            .unwrap_or(',');
+        let mut records = parse(text, delimiter)?;
+        while records.len() > 1
+            && records
+                .last()
+                .is_some_and(|row| row.iter().all(|s| s.trim().is_empty()))
+        {
+            records.pop();
+        }
+        let mut records = records.into_iter();
         let header = records
             .next()
             .ok_or_else(|| cell_error(1, 1, "missing header"))?;
@@ -20,18 +44,36 @@ impl SizeTable {
         }
         let mut t = Self::from_parameters(&[], "");
         t.rows.clear();
+        let names = feature_names(objects);
+        let mut features = Vec::new();
         for (i, column) in header.iter().enumerate().skip(1) {
             let name = column.trim();
+            let named = match names.get(name) {
+                Some(None) => {
+                    return Err(cell_error(
+                        1,
+                        i + 1,
+                        format!("ambiguous or invalid feature ‘{name}’, use enabled:UUID"),
+                    ));
+                }
+                other => other.copied().flatten(),
+            };
             let found = objects
                 .iter()
                 .find(|o| match &o.payload {
                     ObjectPayload::Parameter(p) => p.name == name,
-                    p if p.kind().is_some_and(ObjectKind::is_feature) => name
-                        .strip_prefix("enabled:")
-                        .is_some_and(|s| s == o.id.to_string()),
+                    p if p.kind().is_some_and(ObjectKind::is_feature) => {
+                        named == Some(o.id)
+                            || name
+                                .strip_prefix("enabled:")
+                                .is_some_and(|s| s == o.id.to_string())
+                    }
                     _ => false,
                 })
                 .ok_or_else(|| cell_error(1, i + 1, format!("unknown column ‘{name}’")))?;
+            if named.is_some() || name.starts_with("enabled:") {
+                features.push(i - 1);
+            }
             t.add_column(found).map_err(|e| cell_error(1, i + 1, e))?;
             if let Some(base) = previous.and_then(|p| p.column(found.id).and_then(|j| p.base(j))) {
                 t.base[i - 1] = base.into();
@@ -40,7 +82,12 @@ impl SizeTable {
         for record in records {
             let mut fields = record.into_iter();
             let name = fields.next().expect("a record always has a field");
-            let cells = fields.map(|s| s.replace(',', ".")).collect();
+            let mut cells: Vec<_> = fields.map(|s| s.replace(',', ".")).collect();
+            for &i in &features {
+                if let Some(value) = cells.get_mut(i) {
+                    value.make_ascii_lowercase();
+                }
+            }
             t.rows.push(SizeRow { name, cells });
         }
         t.active = previous
@@ -72,6 +119,7 @@ impl SizeTable {
             text.push_str("\r\n");
         };
         let mut header = vec!["Size".into()];
+        let names = feature_names(objects);
         for (i, id) in self.columns.iter().enumerate() {
             let o = objects
                 .iter()
@@ -79,7 +127,15 @@ impl SizeTable {
                 .ok_or_else(|| cell_error(1, i + 2, "unknown column"))?;
             header.push(match &o.payload {
                 ObjectPayload::Parameter(p) => p.name.clone(),
-                _ => format!("enabled:{id}"),
+                _ => {
+                    let label =
+                        format!("{} enabled", o.payload.tree_label(o.name.as_deref()).trim());
+                    if names.get(&label) == Some(&Some(*id)) {
+                        label
+                    } else {
+                        format!("enabled:{id}")
+                    }
+                }
             });
         }
         record(header);

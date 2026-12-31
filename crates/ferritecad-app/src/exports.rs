@@ -39,8 +39,8 @@
 pub(crate) mod drawing;
 mod stl;
 pub(crate) use stl::{
-    StlIntent, begin_stl_export, confirm_stl_export, finish_print, finish_stl_export, run_print,
-    run_stl_export,
+    StlIntent, begin_stl_export, confirm_stl_export, finish_print, finish_stl_export,
+    open_in_default_app, run_print, run_stl_export,
 };
 
 use std::path::{Path, PathBuf};

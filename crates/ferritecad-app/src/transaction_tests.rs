@@ -53,6 +53,7 @@ pub fn sketch(request: &EditRequest) -> ObjectId {
             | EditChange::SetExpressionText { .. }
             | EditChange::SetSplit { .. }
             | EditChange::SetSizes(_)
+            | EditChange::RemoveSizes { .. }
             | EditChange::SetDrawing(_)
             | EditChange::SetMaterial { .. }
             | EditChange::SetMotion { .. }
@@ -227,6 +228,7 @@ pub fn constraints(request: &EditRequest) -> SketchConstraintEdits {
             | EditChange::SetExpressionText { .. }
             | EditChange::SetSplit { .. }
             | EditChange::SetSizes(_)
+            | EditChange::RemoveSizes { .. }
             | EditChange::SetDrawing(_)
             | EditChange::SetMaterial { .. }
             | EditChange::SetMotion { .. }
@@ -376,6 +378,7 @@ pub fn vertices_in(request: &EditRequest, stored: &Sketch) -> Vec<SketchVertex> 
                     | EditChange::SetExpressionText { .. }
                     | EditChange::SetSplit { .. }
                     | EditChange::SetSizes(_)
+                    | EditChange::RemoveSizes { .. }
                     | EditChange::SetDrawing(_)
                     | EditChange::SetMaterial { .. }
                     | EditChange::SetMotion { .. }
@@ -494,6 +497,7 @@ fn circles(request: &EditRequest) -> Vec<CircleValues> {
                     | EditChange::SetExpressionText { .. }
                     | EditChange::SetSplit { .. }
                     | EditChange::SetSizes(_)
+                    | EditChange::RemoveSizes { .. }
                     | EditChange::SetDrawing(_)
                     | EditChange::SetMaterial { .. }
                     | EditChange::SetMotion { .. }

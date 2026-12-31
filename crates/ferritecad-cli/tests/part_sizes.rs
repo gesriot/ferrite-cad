@@ -79,6 +79,40 @@ fn size_commands_share_the_json_envelope_and_keep_the_source() -> Result<()> {
     assert!(!dir.path().join("C.fcad").exists());
     run(&["rows.fcad", "export", "stl", "--size", "B", "-o", "."], 0);
     assert!(dir.path().join("rows-B.stl").exists());
+    let exported = run(
+        &[
+            "rows.fcad",
+            "export",
+            "stl",
+            "--size",
+            "C",
+            "--size",
+            "A",
+            "-o",
+            ".",
+        ],
+        1,
+    );
+    assert_eq!(exported["result"]["failures"][0]["name"], "C");
+    assert!(
+        exported["result"]["failures"][0]["reason"]
+            .as_str()
+            .expect("reason")
+            .to_lowercase()
+            .contains("extrud")
+    );
+    assert!(dir.path().join("rows-A.stl").exists());
+    assert!(!dir.path().join("rows-C.stl").exists());
+    let removed = run(&["rows.fcad", "remove", "-o", "plain.fcad"], 0);
+    assert!(removed["result"]["table"].is_null());
+    let plain = Document::open_read_only(dir.path().join("plain.fcad"))?;
+    assert!(plain.sizes()?.is_none());
+    let ferritecad_document::ObjectPayload::Parameter(p) =
+        plain.object(depth)?.expect("depth").payload
+    else {
+        unreachable!()
+    };
+    assert_eq!(p.expression.value(), 2.5);
     assert_eq!(before, std::fs::read(path)?);
     Ok(())
 }
