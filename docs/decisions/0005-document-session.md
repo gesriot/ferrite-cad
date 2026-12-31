@@ -71,7 +71,10 @@ document id, same complete content version): an externally changed, replaced or
 deleted file is a typed conflict and is never overwritten silently. It is a
 different operation from the copy jobs, whose refusal to write over their source
 is unchanged. Save As is no-clobber: an occupied path is refused and the session
-keeps the accepted scene and the draft.
+keeps the accepted scene and the draft. The one exception is a file whose
+replacement was confirmed in the system dialog: refusing it after a Yes would
+contradict the question. That file still has to be plain, writable and without
+other hard links, and it is replaced by a rename under the same lock.
 
 **Open, New and Quit ask first.** With unsaved changes they offer Save / Discard /
 Cancel; Cancel, a failed dialog and a failed or cancelled Save all stop the

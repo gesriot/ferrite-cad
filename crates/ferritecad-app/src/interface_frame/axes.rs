@@ -35,9 +35,12 @@ fn arms(directions: [Vec2; 3]) -> [Vec2; 3] {
     arms
 }
 
-/// Keep the same clearance for sketch labels as for the world axes.
+/// Keep the same clearance for sketch labels as for the world axes. A viewport
+/// where the axes would take more than a quarter of the picture has none.
 pub(crate) fn indicator_bounds(clip: Rect) -> Option<Rect> {
-    (clip.width().min(clip.height()) >= 2. * MARGIN).then(|| {
+    let fits =
+        clip.width().min(clip.height()) >= 2. * MARGIN && clip.area() >= 4. * (2. * MARGIN).powi(2);
+    fits.then(|| {
         Rect::from_center_size(
             clip.left_bottom() + vec2(MARGIN, -MARGIN),
             Vec2::splat(2. * (MARGIN - 7.)),
@@ -239,6 +242,21 @@ pub(super) fn paint(ctx: &egui::Context, camera: &Camera, region: PixelRect) {
 mod tests {
     use super::*;
     use ferritecad_viewport::{Projection, StandardView};
+
+    #[test]
+    fn axes_never_take_more_than_a_quarter_of_the_picture() {
+        for (size, shown) in [
+            ((1100., 700.), true),
+            ((230., 330.), true),
+            ((220., 140.), false),
+            ((900., 100.), false),
+        ] {
+            let clip = Rect::from_min_size(pos2(170., 90.), size.into());
+            let bounds = indicator_bounds(clip);
+            assert_eq!(bounds.is_some(), shown, "{size:?}");
+            assert!(bounds.is_none_or(|b| clip.contains_rect(b) && b.area() * 4. <= clip.area()));
+        }
+    }
 
     #[test]
     fn diagonal_views_leave_all_three_letters_readable() {

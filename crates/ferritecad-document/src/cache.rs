@@ -57,7 +57,7 @@ impl CacheStore {
         if !reusable {
             Self::discard(&path)?;
         }
-        let mut conn = Connection::open(&path)
+        let mut conn = Connection::open(crate::document::reachable(&path))
             .map_err(|e| CadError::io(format!("opening cache {}", path.display()), e))?;
         schema::configure_cache_connection(&conn)?;
         if !reusable {
@@ -240,7 +240,8 @@ impl CacheStore {
 /// Whether an existing sidecar still describes this document and kernel.
 fn matches(path: &Path, document_id: DocumentId, kernel_id: &str, kernel_version: &str) -> bool {
     let check = || -> Result<bool> {
-        let conn = Connection::open(path).map_err(|e| CadError::io("reading cache", e))?;
+        let conn = Connection::open(crate::document::reachable(path))
+            .map_err(|e| CadError::io("reading cache", e))?;
         schema::check_application_id(&conn, CACHE_APPLICATION_ID, "cache")?;
         // Preparing a statement over every table and column checks the shape
         // of the schema without reading any data.

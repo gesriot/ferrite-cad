@@ -45,11 +45,11 @@ to keep a version for another day; session Undo history lasts for this opening.
 | --- | --- | --- |
 | **Save** (Cmd/Ctrl+S) | Named file | Replaces the opened or last saved file if its complete content version still matches. |
 | **Save** on Untitled | A new path you choose | Publishes the accepted version, gives this tab its name, and retains its history and object identities. |
-| **Save As…** (Cmd/Ctrl+Shift+S) | A new path | Refuses an occupied destination. After success, future saves use the new path. |
+| **Save As…** (Cmd/Ctrl+Shift+S) | A path you choose | Replaces an existing file only after you confirm it in the system dialog. After success, future saves use the new path. |
 
 The session works in a private folder. Choose a destination of your own: outputs
 inside the private folder would disappear when the tab closes. Save As also refuses
-a path belonging to another open tab. If the original file was changed elsewhere,
+a path belonging to another open tab, and an occupied path that you typed. If the original file was changed elsewhere,
 removed or made read-only, Save explains the refusal. On Unix, Save also refuses to
 replace a file with other hard links. Save As lets you keep your working model under
 another name. Saving through a symbolic link

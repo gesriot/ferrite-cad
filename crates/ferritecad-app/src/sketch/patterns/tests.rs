@@ -409,3 +409,40 @@ fn along_curve_skips_one_copy_and_reopens_with_cli_parity() -> Result<()> {
     assert_eq!(editor.form.as_ref().expect("edit").changes()?.len(), 1);
     Ok(())
 }
+
+#[test]
+fn a_selected_hole_or_body_is_already_the_source() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let path = root.path().join("plate.fcad");
+    plate(&path, 60.)?.close()?;
+    let body = open_source_body(&path)?;
+    for command in ["Pattern…", "Mirror…"] {
+        for (row, whole, features) in [
+            (id(6), false, vec![id(6)]),
+            (body, true, vec![]),
+            // The base has nothing to add to or to cut from.
+            (id(3), false, vec![]),
+        ] {
+            let mut w = open(&path, Drawn::Mock);
+            let mut ui = Ui::new(&mut w);
+            select(&mut w, row);
+            assert_eq!(ui.press(&mut w, command, false).tool_refusal, None);
+            let form = w.creates.sketch.patterns.form.as_ref().expect("form");
+            assert_eq!(
+                (form.whole, &form.features),
+                (whole, &features),
+                "{command}"
+            );
+        }
+    }
+    Ok(())
+}
+
+fn open_source_body(path: &Path) -> Result<ObjectId> {
+    let doc = Document::open_read_only(path)?;
+    let body = doc
+        .objects()?
+        .into_iter()
+        .find(|o| matches!(o.payload, ObjectPayload::Body(_)));
+    Ok(body.expect("body").id)
+}
