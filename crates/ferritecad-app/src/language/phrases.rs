@@ -383,7 +383,9 @@ pub(crate) fn translate_status<'a>(lang: Language, text: &'a str) -> Cow<'a, str
             return Cow::Borrowed("Дождитесь завершения текущей операции.");
         }
         "Finish the current operation, New, dialog or gesture before editing." => {
-            return Cow::Borrowed("Сначала завершите текущую операцию, создание, диалог или жест.");
+            return Cow::Borrowed(
+                "Сначала завершите текущую операцию, создание, диалог или перетаскивание.",
+            );
         }
         "Apply or Cancel the open form before opening another editor." => {
             return Cow::Borrowed("Примените или отмените открытую форму перед новым действием.");
@@ -424,7 +426,7 @@ pub(crate) fn translate_refusal<'a>(lang: Language, text: &'a str) -> Cow<'a, st
         .and_then(|s| s.strip_suffix(" with Edit sketch first: it has no accepted drawing."))
     {
         return Cow::Owned(format!(
-            "Сначала исправьте «{label}» через «Правка эскиза»: у эскиза нет принятого чертежа."
+            "Сначала исправьте «{label}» командой «Правка эскиза»: его контур не построен."
         ));
     }
     if let Some((prefix, reason)) = text.split_once(" · ") {
@@ -493,7 +495,7 @@ pub(crate) fn object_prefix(lang: Language, prefix: &str) -> &str {
         "Axis" => "Ось",
         "Point" => "Точка",
         "Body" => "Тело",
-        "Extrude" => "Вытянуть",
+        "Extrude" => "Вытягивание",
         "Revolve" => "Вращение",
         "Sweep" => "По пути",
         "Loft" => "По сечениям",
@@ -502,12 +504,12 @@ pub(crate) fn object_prefix(lang: Language, prefix: &str) -> &str {
         "Boss" => "Стойка",
         "Hole" => "Отверстие",
         "Pipe" => "Труба",
-        "Combine" => "Булева",
+        "Combine" => "Булева операция",
         "Move" => "Сдвиг",
         "Copy" => "Копия",
         "Scale" => "Масштаб",
-        "Split" => "Разрезать",
-        "Keep solids" => "Оставить части",
+        "Split" => "Разделение",
+        "Keep solids" => "Выбор частей",
         other => other,
     }
 }
@@ -580,8 +582,8 @@ mod tests {
             "1 тело, 2 эскиза · Нет операций"
         );
         assert_eq!(
-            translate_contents(Language::Russian, "5 bodies, 1 sketch · Вытянуть 1"),
-            "5 тел, 1 эскиз · Вытянуть 1"
+            translate_contents(Language::Russian, "5 bodies, 1 sketch · Вытягивание 1"),
+            "5 тел, 1 эскиз · Вытягивание 1"
         );
         assert_eq!(
             model_tree_note(

@@ -390,7 +390,7 @@ pub(crate) const CATALOG: &[(&str, &str)] = &[
     ),
     (
         "Finish the current gesture first.",
-        "Сначала завершите текущий жест.",
+        "Сначала завершите перетаскивание или построение.",
     ),
     (
         "Finish the current operation before applying this sketch.",
@@ -402,7 +402,7 @@ pub(crate) const CATALOG: &[(&str, &str)] = &[
     ),
     (
         "Finish the current operation, New, dialog or gesture before editing.",
-        "Сначала завершите текущую операцию, создание, диалог или жест.",
+        "Сначала завершите текущую операцию, создание, диалог или перетаскивание.",
     ),
     (
         "Finish the spline and undo a sketch edit first.",
@@ -590,7 +590,7 @@ pub(crate) const CATALOG: &[(&str, &str)] = &[
     ),
     (
         "Only a feature in a Body history can be suppressed.",
-        "Подавить можно только операцию в истории тела.",
+        "Отключить можно только операцию в истории тела.",
     ),
     ("Open", "Открыть"),
     (
@@ -1000,7 +1000,7 @@ pub(crate) const CATALOG: &[(&str, &str)] = &[
     ("Stop", "Стоп"),
     ("Stop calculation", "Остановить расчёт"),
     ("Stopping…", "Остановка…"),
-    ("Suppress", "Подавить"),
+    ("Suppress", "Отключить"),
     (
         "Sweep a section along a helix.",
         "Провести сечение по спирали.",
@@ -1061,11 +1061,11 @@ pub(crate) const CATALOG: &[(&str, &str)] = &[
     ),
     (
         "This feature is already suppressed.",
-        "Эта операция уже подавлена.",
+        "Эта операция уже отключена.",
     ),
     (
         "This feature is not suppressed.",
-        "Эта операция не подавлена.",
+        "Эта операция не отключена.",
     ),
     (
         "This method needs a sketch solver to keep the rule.",

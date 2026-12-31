@@ -26,65 +26,8 @@ impl Lesson {
         for _ in 0..3 {
             self.compose_scaled(vec![], (width, height), scale);
         }
-        let r = &mut self.renderer;
-        let f = &self.frame;
-        let w = &f.window;
-        let ctx = &f.ctx;
-        let model = r.prepare(f.snapshot.clone()).expect("prepare model");
-        let drawings = w
-            .scene
-            .sketches
-            .drawings_except(w.creates.sketch.viewport.filter().flatten())
-            .expect("sketches");
-        let model = r
-            .prepare_sketches(model, &drawings)
-            .expect("prepare drawings");
-        let size = wgpu::Extent3d {
-            width,
-            height,
-            depth_or_array_layers: 1,
-        };
-        let texture = r.device().create_texture(&wgpu::TextureDescriptor {
-            label: None,
-            size,
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: capture::FORMAT,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-            view_formats: &[],
-        });
-        let view = texture.create_view(&Default::default());
-        r.set_window_style(theme::picture(
-            ctx,
-            theme::unit(w.scene.edit_source.as_ref()),
-        ));
-        r.draw_into(
-            &model,
-            w.input.camera(),
-            w.scene.selection.marked(),
-            w.scene.hovered,
-            &w.scene.visibility,
-            &view,
-            capture::FORMAT,
-            width,
-            height,
-            w.input.region(),
-        )
-        .expect("draw model");
-        let primitives = ctx.tessellate(self.output.shapes.clone(), scale);
-        paint(
-            &mut self.interface,
-            r.device(),
-            r.queue(),
-            &view,
-            &egui_wgpu::ScreenDescriptor {
-                size_in_pixels: [width, height],
-                pixels_per_point: scale,
-            },
-            &primitives,
-            &mut self.output.textures_delta,
-        );
+        let texture = self.draw_scaled((width, height), scale);
+        let r = &self.renderer;
         let row_bytes = width * 4;
         let align = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
         let padded_stride = row_bytes.div_ceil(align) * align;
@@ -105,7 +48,11 @@ impl Lesson {
                     rows_per_image: None,
                 },
             },
-            size,
+            wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
         );
         r.queue().submit([enc.finish()]);
         buf.slice(..)

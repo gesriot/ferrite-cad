@@ -407,7 +407,7 @@ fn russian_first_screen_has_no_unexpected_latin_words() {
         }];
         let recovery_offers = [RecoveryOffer {
             name: "Без имени 1",
-            written: "5 мин назад · 1 тело, 1 эскиз · Вытянуть 1".to_owned(),
+            written: "5 мин назад · 1 тело, 1 эскиз · Вытягивание 1".to_owned(),
             exact: "2026-12-31 12:00".to_owned(),
         }];
         let mut menu_none = None;

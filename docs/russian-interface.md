@@ -3,8 +3,8 @@
 FerriteCAD can display its window in English or Russian. Open **Language / Язык**
 on the start page or in the **View** tab (**Вид**) and choose:
 
-- **System** (**Системный**) – follow the operating system language (Russian when
-  the system locale starts with `ru`, otherwise English).
+- **System** (**Системный**) – follow the display language of macOS or Windows,
+  or the locale on Linux. Any language other than Russian gives English.
 - **English** – always show English.
 - **Русский** – always show Russian.
 
@@ -174,9 +174,10 @@ else):
 | Actions | Действия | |
 | Other objects | Другие объекты | Tree section |
 | Rename… / Delete / Delete with dependents… | Переименовать… / Удалить / Удалить с зависимыми… | Tree context menu |
-| Suppress / Unsuppress | Подавить / Включить | Feature suppression |
+| Suppress / Unsuppress | Отключить / Включить | Feature suppression |
 | Roll back to here / Roll to end | Откатить сюда / Вернуть в конец | History rollback |
 | Groove / Hook / Catch / Fingers / Sockets | Паз / Крючок / Ответная часть / Шипы / Гнёзда | Print-detail tree kinds |
+| Extrude / Split / Combine / Delete faces | Вытягивание / Разделение / Булева операция / Удаление граней | Names in the tree. Their buttons are verbs or short forms |
 | Edit `<Operation>`… | Правка: `<Операция>`… | Tree edit actions |
 | Consumed by `<Name>` | Использовано в «`<Name>`» | Consumer link |
 | Grid (viewport step) | Сетка | Separate from Faces «Решётка» |

@@ -85,8 +85,24 @@ pub(crate) fn parse_apple_languages(output: &str) -> Option<Language> {
     None
 }
 
+/// Parse the value line of `reg query`. A list of names stays on that line.
+#[cfg(any(windows, test))]
+pub(crate) fn parse_registry(output: &str) -> Option<Language> {
+    let mut value = output
+        .lines()
+        .find_map(|line| line.split_once("REG_"))?
+        .1
+        .split_whitespace()
+        .skip(1);
+    match value.next()? {
+        // InstallLanguage holds a language identifier in place of a name.
+        "0419" => Some(Language::Russian),
+        other => parse_locale(other),
+    }
+}
+
 #[cfg(target_os = "macos")]
-fn detect_macos_defaults() -> Option<Language> {
+fn detect_settings() -> Option<Language> {
     let output = std::process::Command::new("/usr/bin/defaults")
         .args(["read", "-g", "AppleLanguages"])
         .output()
@@ -98,17 +114,47 @@ fn detect_macos_defaults() -> Option<Language> {
     parse_apple_languages(text)
 }
 
-#[cfg(not(target_os = "macos"))]
-fn detect_macos_defaults() -> Option<Language> {
+/// The display language chosen by the user, then the one of the machine, then
+/// the one Windows was installed in. The regional format says nothing about it.
+#[cfg(windows)]
+fn detect_settings() -> Option<Language> {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let tool = std::path::Path::new(&std::env::var_os("SystemRoot")?).join("System32\\reg.exe");
+    [
+        ("HKCU\\Control Panel\\Desktop", "PreferredUILanguages"),
+        (
+            "HKCU\\Control Panel\\Desktop\\MuiCached",
+            "MachinePreferredUILanguages",
+        ),
+        (
+            "HKLM\\SYSTEM\\CurrentControlSet\\Control\\Nls\\Language",
+            "InstallLanguage",
+        ),
+    ]
+    .into_iter()
+    .find_map(|(key, value)| {
+        let output = std::process::Command::new(&tool)
+            .args(["query", key, "/v", value])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+            .ok()?;
+        parse_registry(&String::from_utf8_lossy(&output.stdout))
+    })
+}
+
+#[cfg(not(any(target_os = "macos", windows)))]
+fn detect_settings() -> Option<Language> {
     None
 }
 
-/// Detect the system language once without external crates.
+/// Detect the system language once without external crates. Asking the system
+/// starts a process, so only the System preference does it.
 pub(crate) fn detect_system() -> Language {
     static DETECTED: OnceLock<Language> = OnceLock::new();
     *DETECTED.get_or_init(|| {
         detect_from_env(|name| std::env::var(name).ok())
-            .or_else(detect_macos_defaults)
+            .or_else(detect_settings)
             .unwrap_or(Language::English)
     })
 }
@@ -138,14 +184,19 @@ pub(crate) fn save(folder: &Folder, preference: LanguagePreference) -> Result<()
 
 /// Restore the saved language preference for a live window and remember its folder.
 pub(crate) fn restore(ctx: &egui::Context, folder: Option<Folder>) {
-    restore_with(ctx, folder, detect_system());
+    restore_with(ctx, folder, detect_system);
 }
 
-pub(crate) fn restore_with(ctx: &egui::Context, folder: Option<Folder>, system: Language) {
+pub(crate) fn restore_with(ctx: &egui::Context, folder: Option<Folder>, system: fn() -> Language) {
     let preference = folder
         .as_ref()
         .and_then(load)
         .unwrap_or(LanguagePreference::System);
+    let system = if preference == LanguagePreference::System {
+        system()
+    } else {
+        Language::default()
+    };
     Language::configure(ctx, preference, system);
     if let Some(folder) = folder {
         ctx.data_mut(|data| data.insert_temp(folder_id(), folder));
@@ -165,6 +216,9 @@ pub(crate) fn menu(ui: &mut egui::Ui) {
             (LanguagePreference::Russian, "Русский"),
         ] {
             if ui.selectable_label(current == preference, label).clicked() {
+                if preference == LanguagePreference::System {
+                    Language::configure(&ctx, preference, detect_system());
+                }
                 Language::set_preference(&ctx, preference);
                 if let Some(folder) = ctx.data(|data| data.get_temp::<Folder>(folder_id()))
                     && let Err(error) = save(&folder, preference)
@@ -233,6 +287,22 @@ mod tests {
             Some(Language::English)
         );
         assert_eq!(parse_apple_languages("(\n)\n"), None);
+
+        // The words around the value are in the language of Windows.
+        for (kind, value, expected) in [
+            ("REG_MULTI_SZ", "ru-RU\\0en-US", Some(Language::Russian)),
+            ("REG_MULTI_SZ", "en-US\\0ru-RU", Some(Language::English)),
+            ("REG_SZ", "0419", Some(Language::Russian)),
+            ("REG_SZ", "0409", Some(Language::English)),
+            ("REG_MULTI_SZ", "", None),
+        ] {
+            let output =
+                format!("\r\nHKEY_CURRENT_USER\\Desktop\r\n    Name    {kind}    {value}\r\n\r\n");
+            assert_eq!(parse_registry(&output), expected, "{kind} {value}");
+        }
+        assert_eq!(parse_registry("ERROR: no such key\r\n"), None);
+        #[cfg(any(target_os = "macos", windows))]
+        assert!(detect_settings().is_some(), "the system names its language");
     }
 
     #[test]
@@ -243,7 +313,7 @@ mod tests {
 
         // Fresh folder follows the system language.
         let ctx = egui::Context::default();
-        restore_with(&ctx, Some(folder.clone()), Language::Russian);
+        restore_with(&ctx, Some(folder.clone()), || Language::Russian);
         assert_eq!(Language::preference(&ctx), LanguagePreference::System);
         assert_eq!(Language::of(&ctx), Language::Russian);
 
@@ -269,7 +339,7 @@ mod tests {
 
         // Restart into a new context remembers English even when system is Russian.
         let restarted = egui::Context::default();
-        restore_with(&restarted, Some(folder.clone()), Language::Russian);
+        restore_with(&restarted, Some(folder.clone()), || Language::Russian);
         assert_eq!(
             Language::preference(&restarted),
             LanguagePreference::English
@@ -284,7 +354,7 @@ mod tests {
         frame(&restarted, vec![]);
         assert_eq!(Language::of(&restarted), Language::Russian);
         let third = egui::Context::default();
-        restore_with(&third, Some(folder.clone()), Language::English);
+        restore_with(&third, Some(folder.clone()), || Language::English);
         assert_eq!(Language::preference(&third), LanguagePreference::Russian);
         assert_eq!(Language::of(&third), Language::Russian);
 
