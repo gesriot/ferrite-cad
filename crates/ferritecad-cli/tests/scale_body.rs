@@ -266,7 +266,19 @@ fn shrinkage_saved_edit_fillet_hole_and_exchange() -> Result<()> {
             .expect("warning")
             .contains("ellipses")
     );
-    check_volume(&stretched, 54000. - (4. - PI + 9. * PI) * 12.);
+    let unequal_volume = 54000. - (4. - PI + 9. * PI) * 12.;
+    check_volume(&stretched, unequal_volume);
+    assert_eq!(faces(&finished), faces(&stretched));
+    for element in stretched["measurements"]["bodies"][0]["entities"]
+        .as_array()
+        .expect("named elements")
+    {
+        assert!(
+            element["properties"].get("unavailable").is_none(),
+            "{element}"
+        );
+    }
+    step_roundtrip::check(&path("stretched"), unequal_volume)?;
     for (i, expected) in [75., 60., 12.].into_iter().enumerate() {
         let actual = properties(&stretched)["dimensions"][i]
             .as_f64()
@@ -322,6 +334,8 @@ fn shrinkage_saved_edit_fillet_hole_and_exchange() -> Result<()> {
             path("edited"),
             path("finished"),
             path("finished").with_extension("step"),
+            path("stretched"),
+            path("stretched").with_extension("step"),
             svg,
         ] {
             std::fs::copy(&file, dir.join(file.file_name().expect("file")))?;

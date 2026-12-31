@@ -2553,6 +2553,22 @@ FcOcctStatus fc_occt_scale(FcOcctSession *session, uint64_t target,
     } else {
       const gp_Mat factors(m[0], 0., 0., 0., m[5], 0., 0., 0., m[10]);
       BRepBuilderAPI_GTransform op(source.shape, gp_GTrsf(factors, translation), true);
+      // GTransform converts even flat supports to splines. A later drill
+      // can then split each circular rim into two indistinguishable arcs.
+      // Restore the planes on the independent result before prepare_result
+      // builds their planar pcurves. Keep the builder's face identities.
+      if (op.IsDone()) {
+        BRep_Builder builder;
+        for (TopExp_Explorer f(source.shape, TopAbs_FACE); f.More(); f.Next()) {
+          const auto original = TopoDS::Face(f.Current());
+          if (BRepAdaptor_Surface(original).GetType() != GeomAbs_Plane) continue;
+          const auto face = TopoDS::Face(op.ModifiedShape(original));
+          const auto plane = ferritecad::face_plane(BRepAdaptor_Surface(face));
+          if (plane)
+            builder.UpdateFace(face, new Geom_Plane(*plane), TopLoc_Location(),
+                               BRep_Tool::Tolerance(face));
+        }
+      }
       publish(op);
     }
     const auto id = session->next_shape++;
