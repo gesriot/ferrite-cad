@@ -859,3 +859,6 @@ fn a_hole_that_encloses_nothing_is_refused() {
 
 #[path = "support/between.rs"]
 mod between;
+
+#[path = "support/perforated.rs"]
+mod perforated;

@@ -567,6 +567,80 @@ impl HoleTool {
     }
 }
 
+fn packed_mesh(shape: ShapeHandle, mesh: ffi::RawMesh, context: &OperationContext) -> Result<Mesh> {
+    let faces = mesh
+        .face_shapes
+        .iter()
+        .zip(mesh.face_first.iter().zip(mesh.face_index_count.iter()))
+        .map(|(id, (first, count))| MeshFaceRange {
+            face: SubShapeHandle::new(shape, SubShapeKind::Face, *id),
+            first_index: *first,
+            index_count: *count,
+        })
+        .collect();
+
+    // Read from the same meshing pass the triangles came from, so the
+    // segments index the vertices that are actually here. Which segment
+    // belongs to which edge is Open CASCADE's own answer, taken from the
+    // polyline it records for each edge of each face; nothing here joins
+    // vertices by where they happen to be.
+    let ranges = mesh
+        .edge_shapes
+        .iter()
+        .zip(
+            mesh.edge_first_segment
+                .iter()
+                .zip(mesh.edge_segment_count.iter()),
+        )
+        .map(|(id, (first, count))| MeshEdgeRange {
+            edge: SubShapeHandle::new(shape, SubShapeKind::Edge, *id),
+            first_segment: *first,
+            segment_count: *count,
+        })
+        .collect();
+
+    // Which packed positions are which corner, on the same terms: Open
+    // CASCADE's own answer, read from each edge's polyline and each edge's
+    // topological ends. One corner shared by three faces is one identifier
+    // owning three occurrences, not three corners.
+    let corners = mesh
+        .vertex_shapes
+        .iter()
+        .zip(
+            mesh.vertex_first
+                .iter()
+                .zip(mesh.vertex_occurrence_count.iter()),
+        )
+        .map(|(id, (first, count))| MeshVertexRange {
+            vertex: SubShapeHandle::new(shape, SubShapeKind::Vertex, *id),
+            first_occurrence: *first,
+            occurrence_count: *count,
+        })
+        .collect();
+
+    let mesh = Mesh {
+        topological_vertices: Some(MeshVertices {
+            occurrences: mesh.vertex_occurrences,
+            ranges: corners,
+        }),
+        positions: mesh.positions,
+        normals: mesh.normals,
+        indices: mesh.indices,
+        faces,
+        edges: Some(MeshEdges {
+            segments: mesh.edge_segments,
+            ranges,
+        }),
+    };
+
+    // Checked here rather than trusted: a mesh that fails this renders as
+    // garbage or takes a driver down, and the cause would be a long way
+    // from the symptom.
+    mesh.validate()?;
+    context.check_cancelled()?;
+    Ok(mesh)
+}
+
 impl GeometryKernel for OcctKernel {
     fn identity(&self) -> &KernelIdentity {
         &self.identity
@@ -2002,85 +2076,21 @@ impl GeometryKernel for OcctKernel {
         context.check_cancelled()?;
         let raw = self.raw(shape)?;
 
-        let mesh = self.session.tessellate(
-            raw,
-            params.linear_deflection(),
-            params.angular_deflection(),
-            params.relative(),
-            context.cancel(),
-        )?;
+        let mesh = self.session.mesh(raw, *params, false, context.cancel())?;
+        packed_mesh(shape, mesh, context)
+    }
 
-        let faces = mesh
-            .face_shapes
-            .iter()
-            .zip(mesh.face_first.iter().zip(mesh.face_index_count.iter()))
-            .map(|(id, (first, count))| MeshFaceRange {
-                face: SubShapeHandle::new(shape, SubShapeKind::Face, *id),
-                first_index: *first,
-                index_count: *count,
-            })
-            .collect();
-
-        // Read from the same meshing pass the triangles came from, so the
-        // segments index the vertices that are actually here. Which segment
-        // belongs to which edge is Open CASCADE's own answer, taken from the
-        // polyline it records for each edge of each face; nothing here joins
-        // vertices by where they happen to be.
-        let ranges = mesh
-            .edge_shapes
-            .iter()
-            .zip(
-                mesh.edge_first_segment
-                    .iter()
-                    .zip(mesh.edge_segment_count.iter()),
-            )
-            .map(|(id, (first, count))| MeshEdgeRange {
-                edge: SubShapeHandle::new(shape, SubShapeKind::Edge, *id),
-                first_segment: *first,
-                segment_count: *count,
-            })
-            .collect();
-
-        // Which packed positions are which corner, on the same terms: Open
-        // CASCADE's own answer, read from each edge's polyline and each edge's
-        // topological ends. One corner shared by three faces is one identifier
-        // owning three occurrences, not three corners.
-        let corners = mesh
-            .vertex_shapes
-            .iter()
-            .zip(
-                mesh.vertex_first
-                    .iter()
-                    .zip(mesh.vertex_occurrence_count.iter()),
-            )
-            .map(|(id, (first, count))| MeshVertexRange {
-                vertex: SubShapeHandle::new(shape, SubShapeKind::Vertex, *id),
-                first_occurrence: *first,
-                occurrence_count: *count,
-            })
-            .collect();
-
-        let mesh = Mesh {
-            topological_vertices: Some(MeshVertices {
-                occurrences: mesh.vertex_occurrences,
-                ranges: corners,
-            }),
-            positions: mesh.positions,
-            normals: mesh.normals,
-            indices: mesh.indices,
-            faces,
-            edges: Some(MeshEdges {
-                segments: mesh.edge_segments,
-                ranges,
-            }),
-        };
-
-        // Checked here rather than trusted: a mesh that fails this renders as
-        // garbage or takes a driver down, and the cause would be a long way
-        // from the symptom.
-        mesh.validate()?;
+    fn tessellate_for_view(
+        &mut self,
+        shape: ShapeHandle,
+        params: &TessellationParams,
+        context: &OperationContext,
+    ) -> Result<Mesh> {
         context.check_cancelled()?;
-        Ok(mesh)
+        let raw = self.raw(shape)?;
+
+        let mesh = self.session.mesh(raw, *params, true, context.cancel())?;
+        packed_mesh(shape, mesh, context)
     }
 
     fn encode_shape_with(

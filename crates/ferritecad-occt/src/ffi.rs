@@ -942,6 +942,7 @@ unsafe extern "C" {
         linear_deflection: f64,
         angular_deflection: f64,
         relative: u8,
+        viewport: u8,
         cancel: Option<CancelFn>,
         cancel_context: *mut c_void,
         out_mesh: *mut *mut RawMeshHandle,
@@ -2997,12 +2998,32 @@ impl Session {
 
     /// Triangles, their normals, and which face, edge and vertex each element
     /// belongs to, produced in a single meshing and packing pass.
+    #[cfg(test)]
     pub(crate) fn tessellate(
         &mut self,
         shape: u64,
         linear_deflection: f64,
         angular_deflection: f64,
         relative: bool,
+        cancel: &CancelToken,
+    ) -> Result<RawMesh> {
+        self.mesh(
+            shape,
+            ferritecad_kernel::TessellationParams::new(
+                linear_deflection,
+                angular_deflection,
+                relative,
+            )?,
+            false,
+            cancel,
+        )
+    }
+
+    pub(crate) fn mesh(
+        &mut self,
+        shape: u64,
+        params: ferritecad_kernel::TessellationParams,
+        viewport: bool,
         cancel: &CancelToken,
     ) -> Result<RawMesh> {
         let context = cancel as *const CancelToken as *mut c_void;
@@ -3015,9 +3036,10 @@ impl Session {
             fc_occt_tessellate(
                 self.raw,
                 shape,
-                linear_deflection,
-                angular_deflection,
-                u8::from(relative),
+                params.linear_deflection(),
+                params.angular_deflection(),
+                u8::from(params.relative()),
+                u8::from(viewport),
                 Some(cancel_trampoline),
                 context,
                 &mut handle,
@@ -4120,6 +4142,7 @@ mod tests {
                 shape,
                 0.01,
                 0.5,
+                0,
                 0,
                 Some(cancel_on_third_poll),
                 &polls as *const AtomicUsize as *mut c_void,

@@ -103,6 +103,7 @@ struct Drag {
     sample: Option<Request>,
     frozen: Option<Arc<Request>>,
     held: bool,
+    immediate: bool,
 }
 
 #[derive(Debug, Default)]
@@ -159,6 +160,12 @@ impl Handles {
             .is_some_and(|d| d.held && d.frozen.is_some())
     }
 
+    pub(crate) fn interim(&mut self, shown: bool) {
+        if let Some(drag) = &mut self.drag {
+            drag.immediate = shown;
+        }
+    }
+
     // One outstanding sample at a time prevents an uninterrupted stream of
     // motion from restarting the preview debounce indefinitely. A rigid
     // translation can reuse the exact mesh until release.
@@ -169,7 +176,8 @@ impl Handles {
         if let Some(frozen) = &d.frozen {
             return (**frozen).clone();
         }
-        if matches!(feedback, Feedback::Pending)
+        if !d.immediate
+            && matches!(feedback, Feedback::Pending)
             && let Some(previous) = &d.sample
         {
             return previous.clone();
@@ -292,6 +300,7 @@ impl Editor {
                     sample: None,
                     frozen,
                     held: true,
+                    immediate: false,
                 });
                 input.forget_pending();
             }

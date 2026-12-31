@@ -1226,6 +1226,7 @@ void put_validation_diagnostic(std::vector<uint8_t> &out, uint32_t &count,
 
 #include "between.hpp"
 #include "drawing.hpp"
+#include "perforated.hpp"
 #include "thread.hpp"
 
 extern "C" {
@@ -6241,7 +6242,8 @@ FcOcctStatus fc_occt_shape_is_valid(FcOcctSession *session, uint64_t shape,
 
 FcOcctStatus fc_occt_tessellate(
     FcOcctSession *session, uint64_t shape, double linear_deflection,
-    double angular_deflection, uint8_t relative, FcOcctCancelFn cancel,
+    double angular_deflection, uint8_t relative, uint8_t viewport,
+    FcOcctCancelFn cancel,
     void *cancel_context, FcOcctMesh **out_mesh,
     FcOcctError *out_error) noexcept {
   return guarded(out_error, [&]() -> FcOcctStatus {
@@ -6256,6 +6258,10 @@ FcOcctStatus fc_occt_tessellate(
         !std::isfinite(angular_deflection) || angular_deflection <= 0.0) {
       write_error(out_error,
                   "tessellation needs positive, finite deflections");
+      return FC_OCCT_INVALID_INPUT;
+    }
+    if (viewport > 1) {
+      write_error(out_error, "viewport tessellation must be encoded as 0 or 1");
       return FC_OCCT_INVALID_INPUT;
     }
     if (relative > 1) {
@@ -6301,33 +6307,44 @@ FcOcctStatus fc_occt_tessellate(
     // that parallel and serial runs produce bit-identical meshes. The remaining OCCT
     // defaults are covered by the kernel build identity and therefore by every
     // mesh cache key.
-    BRepMesh_IncrementalMesh mesher;
-    mesher.SetShape(record.shape);
     IMeshTools_Parameters parameters;
     parameters.Deflection = linear_deflection;
     parameters.Angle = angular_deflection;
     parameters.Relative = relative != 0;
     parameters.InParallel = !session->force_serial_mesh;
-    mesher.ChangeParameters() = parameters;
-    ++session->pass_counts.mesh_performs;
-    if (mesher.ChangeParameters().InParallel) {
-      ++session->pass_counts.mesh_in_parallel;
-    }
-    // The default context reads CSF_MeshAlgo. An explicit Watson context
-    // keeps the same triangulation regardless of the process environment.
-    Handle(BRepMesh_Context) context = new BRepMesh_Context(IMeshTools_MeshAlgoType_Watson);
-    context->SetFaceDiscret(new BRepMesh_FaceDiscret(new ferritecad::SplineMeshFactory));
-    mesher.Perform(context, indicator->Start());
-
-    const Standard_Integer mesh_status = mesher.GetStatusFlags();
-    if ((mesh_status & IMeshData_UserBreak) != 0 ||
-        cancelled(cancel, cancel_context)) {
-      return FC_OCCT_CANCELLED;
-    }
     const Standard_Integer bad_status =
         IMeshData_OpenWire | IMeshData_SelfIntersectingWire |
-        IMeshData_Failure | IMeshData_UnorientedWire |
-        IMeshData_TooFewPoints;
+        IMeshData_Failure | IMeshData_UnorientedWire | IMeshData_TooFewPoints;
+    auto perform = [&](bool batch) {
+      BRepMesh_IncrementalMesh mesher;
+      mesher.SetShape(record.shape);
+      mesher.ChangeParameters() = parameters;
+      ++session->pass_counts.mesh_performs;
+      if (parameters.InParallel) ++session->pass_counts.mesh_in_parallel;
+      // An explicit context is independent of CSF_MeshAlgo.
+      Handle(BRepMesh_Context) context = new BRepMesh_Context(IMeshTools_MeshAlgoType_Watson);
+      if (batch)
+        context->SetFaceDiscret(new BRepMesh_FaceDiscret(new PerforatedFactory));
+      else
+        context->SetFaceDiscret(new BRepMesh_FaceDiscret(new ferritecad::SplineMeshFactory));
+      mesher.Perform(context, indicator->Start());
+      return mesher.GetStatusFlags() | (mesher.IsDone() ? 0 : IMeshData_Failure);
+    };
+    bool batch = false;
+    for (TopExp_Explorer it(record.shape, TopAbs_FACE); viewport && !batch && it.More(); it.Next())
+      batch = perforated_plane(TopoDS::Face(it.Current()));
+    auto mesh_status = perform(batch);
+    if ((mesh_status & IMeshData_UserBreak) || cancelled(cancel, cancel_context))
+      return FC_OCCT_CANCELLED;
+    if (batch && session->after_batch_mesh) session->after_batch_mesh(record.shape);
+    if (batch && ((mesh_status & bad_status) ||
+                  !complete_view(record.shape, cancel, cancel_context))) {
+      if (cancelled(cancel, cancel_context)) return FC_OCCT_CANCELLED;
+      BRepTools::Clean(record.shape);
+      mesh_status = perform(false);
+      if ((mesh_status & IMeshData_UserBreak) || cancelled(cancel, cancel_context))
+        return FC_OCCT_CANCELLED;
+    }
     if ((mesh_status & bad_status) != 0) {
       write_error(out_error, "Open CASCADE could not tessellate every face; status " +
                                  std::to_string(mesh_status));

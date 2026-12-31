@@ -3420,7 +3420,7 @@ impl ApplicationHandler<AppEvent> for App {
                     (Some(_), Some(read)) => elapsed_line(&live.egui, &line, read.started),
                     _ => line.as_str().into(),
                 };
-                let document_line = self.sessions.activity_line(&live.egui);
+                let (line, document_line) = self.sessions.activity_rows(&live.egui, &line);
                 let activity = Activity {
                     line: &line,
                     progress: self.loads.status().fraction(),
@@ -3784,6 +3784,19 @@ impl ApplicationHandler<AppEvent> for App {
                                     result: Box::new(result),
                                 });
                             });
+                        if let Some(request) = self.sessions.take_interim() {
+                            let picture = sessions::preview::interim::picture(
+                                &live.scene,
+                                live.scene.prepared.snapshot(),
+                                request,
+                            )
+                            .and_then(|s| live.renderer.prepare(Arc::new(s)).ok());
+                            self.creates.sketch.handles.interim(picture.is_some());
+                            if let Some(picture) = picture {
+                                live.preview = Some((picture, Visibility::default()));
+                                self.request_frame_now(event_loop);
+                            }
+                        }
                         if let Some(deadline) = deadline {
                             self.request_frame_at(event_loop, deadline);
                         }
