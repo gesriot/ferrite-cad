@@ -1213,6 +1213,75 @@ fn run<K: GeometryKernel + ?Sized>(
                     }
                     state.keys.insert(*id, key);
                 }
+                ObjectPayload::Lip(_) | ObjectPayload::Groove(_) => {
+                    let (lip_id, lip, mate) = match &object.payload {
+                        ObjectPayload::Lip(l) => (*id, l, None),
+                        ObjectPayload::Groove(g) => {
+                            let Some(ObjectRecord {
+                                payload: ObjectPayload::Lip(l),
+                                suppressed: false,
+                                ..
+                            }) = objects.get(&g.lip)
+                            else {
+                                return Err(CadError::input(
+                                    "Select an active lip for the groove.",
+                                ));
+                            };
+                            (g.lip, l, Some(g))
+                        }
+                        _ => unreachable!(),
+                    };
+                    let previous = mate.map_or(lip.previous, |g| g.previous);
+                    let face = |owner, at, faces: &[ferritecad_document::EntityReference]| {
+                        let resolved = state.topology.resolve(
+                            ferritecad_document::EntityKind::Face,
+                            owner,
+                            at,
+                            faces,
+                        )?;
+                        match resolved.as_slice() {
+                            [face] => Ok(*face),
+                            _ => Err(CadError::input("Select one planar rim face.")),
+                        }
+                    };
+                    let rim = face(lip_id, lip.previous, &lip.faces)?;
+                    let lid = mate.map(|g| face(*id, previous, &g.faces)).transpose()?;
+                    let payload =
+                        lip.cache_key(scoped.tolerance(), mate.map(|g| (g, state.keys[&g.lip])));
+                    let key =
+                        edge_archive_key(source.identity(kernel), &state.keys[&previous], payload);
+                    let key = state.topology.cache_key(*id, key);
+                    if !source.feature(kernel, &scoped, key, *id, state, events)? {
+                        let [height, thickness, clearance, draft, fillet] = lip.dimensions.values();
+                        let result = kernel.lip(
+                            &ferritecad_kernel::LipRequest {
+                                rim,
+                                lid,
+                                height,
+                                thickness,
+                                clearance,
+                                draft,
+                                fillet,
+                            },
+                            &scoped,
+                        )?;
+                        state.owned.push(result.shape);
+                        let mut inputs = vec![&state.topology.features[&previous]];
+                        if mate.is_some() {
+                            inputs.push(&state.topology.features[&lip.previous]);
+                        }
+                        let names =
+                            state
+                                .topology
+                                .name_operation(*id, result.shape, &inputs, kernel)?;
+                        state.topology.insert_feature(*id, names)?;
+                        state.shapes.insert(*id, result.shape);
+                        if let Source::Sidecar(cache) = &mut source {
+                            store(kernel, cache, key, *id, state, events);
+                        }
+                    }
+                    state.keys.insert(*id, key);
+                }
                 ObjectPayload::Combine(c) => {
                     let inputs = combine::Inputs::resolve(
                         *id,

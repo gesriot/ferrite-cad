@@ -1559,6 +1559,8 @@ impl GeometryKernel for OcctKernel {
             Some(NamingOperation::Sweep) => "Sweep",
             Some(NamingOperation::Helix) => "Helix",
             Some(NamingOperation::DeleteFaces) => "Delete faces",
+            Some(NamingOperation::Lip) => "Lip",
+            Some(NamingOperation::Groove) => "Groove",
             Some(NamingOperation::Thread) => "Thread",
             Some(NamingOperation::MoveFaces) => "Move faces",
             Some(NamingOperation::Draft) => "Draft",
@@ -1726,6 +1728,44 @@ impl GeometryKernel for OcctKernel {
         }
         self.naming_operations
             .insert(shape, ferritecad_kernel::NamingOperation::DeleteFaces);
+        Ok(OperationResult {
+            shape,
+            removed_volume,
+        })
+    }
+
+    fn lip(
+        &mut self,
+        request: &ferritecad_kernel::LipRequest,
+        context: &OperationContext,
+    ) -> Result<OperationResult> {
+        use ferritecad_kernel::NamingOperation;
+        context.check_cancelled()?;
+        if request.rim.kind() != SubShapeKind::Face
+            || request
+                .lid
+                .is_some_and(|f| f.kind() != SubShapeKind::Face || f.shape() == request.rim.shape())
+        {
+            return Err(CadError::input("Choose rim faces on two different solids."));
+        }
+        let rim = self.raw(request.rim.shape())?;
+        let target = self.raw(request.lid.unwrap_or(request.rim).shape())?;
+        context.progress().report(0.);
+        let (raw, removed_volume) = self.session.lip(rim, target, request, context.cancel())?;
+        let shape = ShapeHandle::new(self.session_id, raw);
+        context.progress().report(1.);
+        if let Err(error) = context.check_cancelled() {
+            self.release(shape);
+            return Err(error);
+        }
+        self.naming_operations.insert(
+            shape,
+            if request.lid.is_some() {
+                NamingOperation::Groove
+            } else {
+                NamingOperation::Lip
+            },
+        );
         Ok(OperationResult {
             shape,
             removed_volume,

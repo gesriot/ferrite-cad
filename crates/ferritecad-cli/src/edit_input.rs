@@ -1532,6 +1532,14 @@ pub(super) enum Feature {
         source: PatternSource,
         transform: PatternInput,
     },
+    Lip {
+        faces: Vec<Reference>,
+        dimensions: ferritecad_document::LipDimensions<Measure>,
+    },
+    Groove {
+        faces: Vec<Reference>,
+        lip: ObjectId,
+    },
     Thread {
         faces: Vec<Reference>,
         spec: ferritecad_document::ThreadSpec,
@@ -1748,6 +1756,29 @@ impl Feature {
             Self::Pattern { source, transform } => F::Pattern {
                 source,
                 transform: transform.convert()?,
+            },
+            Self::Lip {
+                faces,
+                dimensions: d,
+            } => F::Lip {
+                faces: faces
+                    .into_iter()
+                    .map(Reference::into_reference)
+                    .collect::<Result<_>>()?,
+                dimensions: Box::new(ferritecad_document::LipDimensions {
+                    height: d.height.read(Dimension::Length)?,
+                    thickness: d.thickness.read(Dimension::Length)?,
+                    clearance: d.clearance.read(Dimension::Length)?,
+                    draft: d.draft.read(Dimension::Angle)?,
+                    fillet: d.fillet.read(Dimension::Length)?,
+                }),
+            },
+            Self::Groove { faces, lip } => F::Groove {
+                faces: faces
+                    .into_iter()
+                    .map(Reference::into_reference)
+                    .collect::<Result<_>>()?,
+                lip,
             },
             Self::Thread { faces, spec } => F::Thread {
                 faces: faces

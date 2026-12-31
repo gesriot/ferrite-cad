@@ -180,6 +180,18 @@ pub struct BossRequest {
     pub limit: FacePlane,
 }
 
+/// Build a lip from a rim or cut its mate into an opposing face.
+#[derive(Debug, Clone, Copy)]
+pub struct LipRequest {
+    pub rim: SubShapeHandle,
+    pub lid: Option<SubShapeHandle>,
+    pub height: f64,
+    pub thickness: f64,
+    pub clearance: f64,
+    pub draft: f64,
+    pub fillet: f64,
+}
+
 /// Geometry of an unbroken cylindrical wall. Axis points from the entry rim into the part.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ThreadCylinder {

@@ -331,6 +331,15 @@ See [import and export](import-export.md) for what remains in a partial file.
 | `list-checkpoints` | `document_id`, `content_version`, `checkpoints`. Each row has `checkpoint_id`, `name`, `created_at`, `bytes`, `holds_current_model`. |
 | `create-checkpoint`, `delete-checkpoint`, `extract-checkpoint` | `destination`, `document_id`, resulting `content_version`, and the affected `checkpoint` with `checkpoint_id`, `name`, `created_at` and `bytes`. |
 
+## Lip and groove
+
+With [Lip and groove](lip-and-groove.md), inspect and cold rebuild
+include a `rims` array. Each entry gives `feature_id`, `previous_feature_id`,
+`kind` and `faces`. A `lip` carries `dimensions`, with `source` and evaluated
+`value` in millimetres or radians for each dimension. A `groove` carries
+`lip`, the identifier of the driving feature. Documents without these
+features omit the array.
+
 ## Part sizes
 
 The [sizes command](cli.md#part-sizes) uses operation `sizes`. Create, import

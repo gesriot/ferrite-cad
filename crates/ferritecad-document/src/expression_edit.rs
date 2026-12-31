@@ -79,6 +79,11 @@ pub enum ExpressionSlot {
     MoveAngle,
     /// Offset of the selected faces along their outward normals.
     MoveFacesDistance,
+    LipHeight,
+    LipThickness,
+    LipClearance,
+    LipDraft,
+    LipFillet,
     ShellThickness,
     RevolveAngle,
     TextHeight {
@@ -133,6 +138,7 @@ impl ExpressionSlot {
             | Self::HelixTurns => Dimension::Scalar,
             Self::RibDraft
             | Self::BossDraft
+            | Self::LipDraft
             | Self::HoleTipAngle
             | Self::HoleHeadAngle
             | Self::MoveAngle
@@ -199,6 +205,11 @@ impl std::fmt::Display for ExpressionSlot {
             Self::MoveAngle => ("move_angle", None),
             Self::DraftAngle => ("draft_angle", None),
             Self::MoveFacesDistance => ("move_faces_distance", None),
+            Self::LipHeight => ("lip_height", None),
+            Self::LipThickness => ("lip_thickness", None),
+            Self::LipClearance => ("lip_clearance", None),
+            Self::LipDraft => ("lip_draft", None),
+            Self::LipFillet => ("lip_fillet", None),
             Self::ShellThickness => ("shell_thickness", None),
             Self::RevolveAngle => ("revolve_angle", None),
             Self::TextHeight { curve } => ("text_height", Some(curve)),
@@ -726,6 +737,14 @@ pub enum FeatureAddition {
         source: crate::PatternSource,
         transform: crate::PatternTransform,
     },
+    Lip {
+        faces: Vec<crate::EntityReference>,
+        dimensions: Box<crate::LipDimensions>,
+    },
+    Groove {
+        faces: Vec<crate::EntityReference>,
+        lip: ObjectId,
+    },
     Thread {
         faces: Vec<crate::EntityReference>,
         spec: crate::ThreadSpec,
@@ -966,6 +985,16 @@ impl FeatureAddition {
                 previous: previous.ok_or_else(|| CadError::input("Pattern needs a predecessor"))?,
                 source: source.clone(),
                 transform: transform.clone(),
+            }),
+            Self::Lip { faces, dimensions } => ObjectPayload::Lip(crate::Lip {
+                previous: previous.ok_or_else(|| CadError::input("Lip needs a wall"))?,
+                faces: faces.clone(),
+                dimensions: *dimensions.clone(),
+            }),
+            Self::Groove { faces, lip } => ObjectPayload::Groove(crate::Groove {
+                previous: previous.ok_or_else(|| CadError::input("Groove needs a lid"))?,
+                faces: faces.clone(),
+                lip: *lip,
             }),
             Self::Thread { faces, spec } => ObjectPayload::Thread(crate::Thread {
                 previous: previous.ok_or_else(|| CadError::input("Thread needs a predecessor"))?,
@@ -1426,6 +1455,12 @@ impl EditChange {
                 return Ok(());
             }
             Self::SetFaces { faces, .. } => {
+                if let ObjectPayload::Lip(crate::Lip { faces: target, .. })
+                | ObjectPayload::Groove(crate::Groove { faces: target, .. }) = payload
+                {
+                    target.clone_from(faces);
+                    return Ok(());
+                }
                 if let ObjectPayload::Thread(t) = payload {
                     t.faces.clone_from(faces);
                     return Ok(());
@@ -1961,6 +1996,14 @@ crate::PatternTransform::AlongCurve(c) => {
             ObjectPayload::MoveFaces(crate::MoveFaces { distance_mm, .. }) => {
                 $visit(S::MoveFacesDistance, distance_mm)
             }
+            ObjectPayload::Lip(crate::Lip { dimensions: crate::LipDimensions { height, thickness, clearance, draft, fillet }, .. }) => {
+                $visit(S::LipHeight, height);
+                $visit(S::LipThickness, thickness);
+                $visit(S::LipClearance, clearance);
+                $visit(S::LipDraft, draft);
+                $visit(S::LipFillet, fillet);
+            }
+            ObjectPayload::Groove(_) => {}
             ObjectPayload::Thread(_) | ObjectPayload::DeleteFaces(_) => {}
             ObjectPayload::Draft(crate::Draft { angle, .. }) => $visit(S::DraftAngle, angle),
             ObjectPayload::Shell(crate::Shell { thickness_mm, .. }) => {

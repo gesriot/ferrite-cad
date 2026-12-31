@@ -136,6 +136,8 @@ pub enum NamingOperation {
     /// An offset along the material normal of each selected face.
     MoveFaces,
     Thread,
+    Lip,
+    Groove,
     Rib,
     Boss,
     /// Tapered faces about a neutral plane.
@@ -177,6 +179,8 @@ impl NamingOperation {
             Self::Rib => 19,
             Self::Boss => 20,
             Self::Thread => 21,
+            Self::Lip => 22,
+            Self::Groove => 23,
         }
     }
 
@@ -205,6 +209,8 @@ impl NamingOperation {
             Self::Rib,
             Self::Boss,
             Self::Thread,
+            Self::Lip,
+            Self::Groove,
         ]
         .into_iter()
         .find(|operation| operation.tag() == tag)

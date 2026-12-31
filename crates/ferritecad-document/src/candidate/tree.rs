@@ -291,6 +291,8 @@ fn set_previous(payload: &mut ObjectPayload, previous: Option<ObjectId>) {
         ObjectPayload::Pattern(p) => p.previous = previous.expect("predecessor"),
         ObjectPayload::MoveFaces(feature) => feature.previous = previous.expect("predecessor"),
         ObjectPayload::Thread(feature) => feature.previous = previous.expect("predecessor"),
+        ObjectPayload::Lip(feature) => feature.previous = previous.expect("predecessor"),
+        ObjectPayload::Groove(feature) => feature.previous = previous.expect("predecessor"),
         ObjectPayload::DeleteFaces(feature) => feature.previous = previous.expect("predecessor"),
         ObjectPayload::Draft(feature) => feature.previous = previous.expect("predecessor"),
         ObjectPayload::Shell(feature) => feature.previous = previous.expect("predecessor"),

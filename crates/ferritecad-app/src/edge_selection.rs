@@ -162,7 +162,8 @@ pub(crate) struct Picker {
     pub(crate) vertex: bool,
     picture: Option<PickId>,
     suggestions: Option<Vec<Vec<ReferenceMeaning>>>,
-    outlines: BTreeMap<u32, Vec<[u32; 2]>>,
+    outlines: BTreeMap<(usize, u32), Vec<[u32; 2]>>,
+    face_owners: Option<BTreeMap<ReferenceMeaning, ObjectId>>,
     names: BTreeMap<ReferenceMeaning, Marked>,
     choices: [Vec<ReferenceMeaning>; 3],
     cursor: [usize; 3],
@@ -296,6 +297,7 @@ impl Picker {
             picture: None,
             suggestions: None,
             outlines: Default::default(),
+            face_owners: None,
             names: Default::default(),
             choices: Default::default(),
             cursor: [0; 3],
@@ -310,6 +312,13 @@ impl Picker {
         }
     }
 
+    pub(crate) fn across_bodies(mut self, enabled: bool) -> Self {
+        self.face_owners = enabled.then(BTreeMap::new);
+        self
+    }
+    pub(crate) fn face_owner(&self, face: ReferenceMeaning) -> Option<ObjectId> {
+        self.face_owners.as_ref()?.get(&face).copied()
+    }
     pub(crate) fn suggest_details(mut self, enabled: bool) -> Self {
         self.suggestions = enabled.then(Vec::new);
         self
@@ -368,6 +377,9 @@ impl Picker {
             }
             self.names.clear();
             self.outlines.clear();
+            if let Some(owners) = &mut self.face_owners {
+                owners.clear();
+            }
             self.choices.iter_mut().for_each(Vec::clear);
             self.picture = None;
         }
@@ -377,14 +389,17 @@ impl Picker {
         self.picture = picture;
         // Index each named entity once on opening the form, not for every motion.
         for (definition, entry) in scene.catalogue.iter().enumerate() {
-            if !matches!(entry.item, ferritecad_scene::SceneItem::Body(id) if id == self.body) {
+            let ferritecad_scene::SceneItem::Body(body) = entry.item else {
+                continue;
+            };
+            if self.face_owners.is_none() && body != self.body {
                 continue;
             }
             let Some(mesh) = snapshot.meshes().get(definition) else {
                 continue;
             };
             if self.primary == Kind::Face {
-                self.index_faces(snapshot, definition, &scene.faces);
+                self.index_body_faces(snapshot, definition, &scene.faces, body);
             } else {
                 self.index_edges(snapshot, definition, &scene.edges);
                 for i in 0..mesh.corner_count().unwrap_or_default() {
@@ -414,6 +429,22 @@ impl Picker {
         }
     }
 
+    pub(crate) fn index_body_faces(
+        &mut self,
+        snapshot: &RenderSnapshot,
+        definition: usize,
+        faces: &ferritecad_scene::FaceNames,
+        body: ObjectId,
+    ) {
+        let first = self.choices[Kind::Face as usize].len();
+        self.index_faces(snapshot, definition, faces);
+        if let Some(owners) = &mut self.face_owners {
+            for &name in &self.choices[Kind::Face as usize][first..] {
+                owners.insert(name, body);
+            }
+        }
+    }
+
     pub(crate) fn index_faces(
         &mut self,
         snapshot: &RenderSnapshot,
@@ -425,7 +456,7 @@ impl Picker {
         for pair in mesh.line_indices().as_chunks::<2>().0 {
             let face = mesh.faces_of_vertices()[pair[0] as usize];
             self.outlines
-                .entry(face)
+                .entry((definition, face))
                 .or_default()
                 .push([pair[0], pair[1]]);
         }

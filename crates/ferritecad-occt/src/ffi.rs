@@ -872,6 +872,23 @@ unsafe extern "C" {
         geometry: *mut f64,
         error: *mut RawError,
     ) -> i32;
+    fn fc_occt_lip(
+        session: *mut RawSession,
+        rim: u64,
+        rim_face: u64,
+        target: u64,
+        target_face: u64,
+        height: f64,
+        thickness: f64,
+        clearance: f64,
+        draft: f64,
+        fillet: f64,
+        cancel: Option<CancelFn>,
+        cancel_context: *mut c_void,
+        out_shape: *mut u64,
+        removed: *mut f64,
+        error: *mut RawError,
+    ) -> i32;
     fn fc_occt_thread(
         session: *mut RawSession,
         shape: u64,
@@ -2840,6 +2857,39 @@ impl Session {
             through: through != 0.,
         })
     }
+    pub(crate) fn lip(
+        &mut self,
+        rim: u64,
+        target: u64,
+        r: &ferritecad_kernel::LipRequest,
+        cancel: &CancelToken,
+    ) -> Result<(u64, f64)> {
+        let mut error = RawError::empty();
+        let (mut out, mut removed) = (0, 0.);
+        // SAFETY: the token and all output slots outlive the synchronous builder.
+        let status = unsafe {
+            fc_occt_lip(
+                self.raw,
+                rim,
+                r.rim.index(),
+                target,
+                r.lid.unwrap_or(r.rim).index(),
+                r.height,
+                r.thickness,
+                r.clearance,
+                r.draft,
+                r.fillet,
+                Some(cancel_trampoline),
+                cancel as *const CancelToken as *mut c_void,
+                &mut out,
+                &mut removed,
+                &mut error,
+            )
+        };
+        interpret(status, &error, "Could not build the lip and groove")?;
+        Ok((out, removed))
+    }
+
     pub(crate) fn thread(
         &mut self,
         shape: u64,

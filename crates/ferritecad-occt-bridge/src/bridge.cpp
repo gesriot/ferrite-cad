@@ -1281,6 +1281,7 @@ void put_validation_diagnostic(std::vector<uint8_t> &out, uint32_t &count,
 #include "between.hpp"
 #include "perforated.hpp"
 #include "thread.hpp"
+#include "lip.hpp"
 
 namespace {
 // Use the same boundary sampling for the viewport, exports and drawings.
@@ -5788,6 +5789,96 @@ static bool roll_faces(const ShapeRecord &input, const FaceNeighbours &adjacent,
   for (size_t i = 0; i < current.size(); ++i)
     if (!current[i].IsNull()) links.emplace_back(i, current[i]);
   return true;
+}
+
+FcOcctStatus fc_occt_lip(FcOcctSession *session, uint64_t rim, uint64_t rim_face,
+                         uint64_t target, uint64_t target_face, double height, double thickness,
+                         double clearance, double draft, double fillet, FcOcctCancelFn cancel,
+                         void *token, uint64_t *out_shape, double *removed, FcOcctError *error) noexcept {
+  return guarded(error, [&]() -> FcOcctStatus {
+    if (!session || !out_shape || !removed || !std::isfinite(height + thickness + clearance + draft + fillet)
+        || height <= 0. || thickness <= 0. || clearance < 0. || draft < 0. || draft >= std::acos(0.)
+        || fillet < 0. || thickness <= 2. * (height * std::tan(draft) + fillet))
+      return FC_OCCT_INVALID_INPUT;
+    if (!session->shapes.count(rim) || !session->shapes.count(target)) return FC_OCCT_UNKNOWN_HANDLE;
+    if (cancelled(cancel, token)) return FC_OCCT_CANCELLED;
+    auto &source = session->shapes.at(rim), &stock = session->shapes.at(target);
+    naming_inventory(source);
+    naming_inventory(stock);
+    const auto face = [](const ShapeRecord &s, uint64_t i) {
+      if (i >= s.sub_shapes.size() || s.sub_shapes[i].ShapeType() != TopAbs_FACE)
+        throw std::invalid_argument("Choose a planar wall end.");
+      return TopoDS::Face(s.sub_shapes[i]);
+    };
+    const auto wall = face(source, rim_face), support = face(stock, target_face);
+    const auto normal = lip::outward(wall);
+    const bool groove = rim != target;
+    if (groove && (normal.Dot(lip::outward(support)) > -1. + 1.e-12 ||
+        BRepAdaptor_Surface(wall).Plane().Distance(BRepAdaptor_Surface(support).Plane().Location()) > lip::eps)) {
+      write_error(error, "The lid and rim must meet in one plane with opposite normals.");
+      return FC_OCCT_INVALID_INPUT;
+    }
+    lip::Tool tool;
+    try {
+      tool = lip::section(wall, normal, height + (groove ? clearance : 0.), thickness,
+                          groove ? clearance : 0., draft, groove ? 0. : fillet);
+    } catch (const std::invalid_argument &e) {
+      write_error(error, e.what());
+      return FC_OCCT_INVALID_INPUT;
+    }
+    if (cancelled(cancel, token)) return FC_OCCT_CANCELLED;
+    TopTools_ListOfShape objects, tools;
+    objects.Append(stock.shape);
+    tools.Append(tool.solid);
+    BRepAlgoAPI_BooleanOperation operation;
+    operation.SetNonDestructive(true);
+    operation.SetArguments(objects);
+    operation.SetTools(tools);
+    operation.SetOperation(groove ? BOPAlgo_CUT : BOPAlgo_FUSE);
+    Handle(CancelIndicator) indicator = new CancelIndicator(cancel, token);
+    operation.Build(indicator->Start());
+    if (cancelled(cancel, token)) return FC_OCCT_CANCELLED;
+    if (!operation.IsDone() || operation.Modified(support).IsEmpty()) {
+      write_error(error, "The lip and groove must fit on the selected wall ends.");
+      return FC_OCCT_KERNEL;
+    }
+    ShapeRecord result;
+    result.replace_shape(operation.Shape());
+    if (checked_result(result, groove ? "Groove" : "Lip", true, error) != FC_OCCT_OK)
+      return FC_OCCT_KERNEL;
+    *removed = input_volume(stock, session->input_integral) - result.properties->volume;
+    const double expected = volume_integral(tool.solid);
+    double contact = measured_area(support);
+    for (const auto &remaining : operation.Modified(support)) contact -= measured_area(remaining);
+    if (std::abs(contact - tool.footprint) > lip::eps * std::max(1., tool.footprint) ||
+        (groove && operation.IsDeleted(tool.links.back().second))) {
+      write_error(error, "The groove needs a complete floor and the full profile must fit on the selected face.");
+      return FC_OCCT_KERNEL;
+    }
+    if (result.properties->count != stock.properties->count ||
+        std::abs((groove ? *removed : -*removed) - expected) > lip::eps * std::max(1., expected)) {
+      write_error(error, "The full profile does not fit. Check the wall width and lid depth.");
+      return FC_OCCT_KERNEL;
+    }
+    naming_inventory(result);
+    prepare_result(result, {stock.shape}, [&] {
+      naming_operation(result, operation, target, stock);
+      if (groove) {
+        for (size_t i = 0; i < source.sub_shapes.size(); ++i)
+          naming_deleted(result, rim, i, naming_kind(source.sub_shapes[i]));
+      }
+      for (const auto &[from, part] : tool.links) {
+        const auto index = source_slot(source, from);
+        naming_link(result, rim, index, naming_kind(from), 2, part);
+        for (const auto &out : operation.Modified(part))
+          naming_link(result, rim, index, naming_kind(from), 2, out);
+      }
+    });
+    if (cancelled(cancel, token)) return FC_OCCT_CANCELLED;
+    *out_shape = session->next_shape++;
+    session->shapes.emplace(*out_shape, std::move(result));
+    return FC_OCCT_OK;
+  });
 }
 
 FcOcctStatus fc_occt_thread_cylinder(FcOcctSession *session, uint64_t shape, uint64_t face,

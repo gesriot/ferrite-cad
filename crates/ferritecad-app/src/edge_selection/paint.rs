@@ -79,7 +79,7 @@ impl Picker {
 type Marks<'a> = (
     &'a [Marked],
     Option<Marked>,
-    &'a BTreeMap<u32, Vec<[u32; 2]>>,
+    &'a BTreeMap<(usize, u32), Vec<[u32; 2]>>,
 );
 
 pub(crate) fn paint_marks(
@@ -199,7 +199,8 @@ pub(crate) fn paint_marks(
                     }
                     painter.add(egui::Shape::mesh(fill));
                     if let Some(&v) = indices.first()
-                        && let Some(lines) = outlines.get(&mesh.faces_of_vertices()[v as usize])
+                        && let Some(lines) =
+                            outlines.get(&(definition, mesh.faces_of_vertices()[v as usize]))
                     {
                         for &[a, b] in lines {
                             if let Some([a, b]) = segment(a, b) {

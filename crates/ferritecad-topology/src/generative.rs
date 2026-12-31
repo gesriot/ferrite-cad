@@ -344,6 +344,11 @@ impl ModelNaming {
                     self.pattern_indices.insert(object.id, indices);
                     NamingOperation::Pattern
                 }
+                ObjectPayload::Lip(_) => NamingOperation::Lip,
+                ObjectPayload::Groove(g) => {
+                    self.tool_sources.insert(object.id, vec![g.lip]);
+                    NamingOperation::Groove
+                }
                 ObjectPayload::Thread(_) => NamingOperation::Thread,
                 ObjectPayload::MoveFaces(_) => NamingOperation::MoveFaces,
                 ObjectPayload::DeleteFaces(_) => NamingOperation::DeleteFaces,
