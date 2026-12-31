@@ -67,6 +67,8 @@ struct Form {
     version: DocumentVersion,
     object: ObjectId,
     name: String,
+    /// Free names for a new plane, axis or point.
+    fresh: [String; 3],
     saved: Option<Plane>,
     history: History,
     names: ObjectLabels,
@@ -99,6 +101,8 @@ impl Editor {
             return false;
         }
         let object = edit.unwrap_or_else(ObjectId::new);
+        let fresh =
+            ["Plane", "Axis", "Point"].map(|kind| crate::object_names::next(&source.objects, kind));
         let mut form = Form {
             axes: vec![],
             points: vec![],
@@ -107,7 +111,8 @@ impl Editor {
             path: path.into(),
             version: source.version,
             object,
-            name: crate::object_names::next(&source.objects, "Plane"),
+            name: fresh[0].clone(),
+            fresh,
             saved: None,
             history: History::before(source, object),
             names: source.model_tree.labels.clone(),

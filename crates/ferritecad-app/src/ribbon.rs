@@ -163,6 +163,7 @@ pub(crate) enum Tile {
     Quick,
 }
 
+#[derive(Clone, Copy)]
 pub(crate) struct Group<T: 'static>(pub &'static str, pub &'static [T]);
 
 #[derive(Clone, Copy, PartialEq)]
@@ -170,6 +171,17 @@ enum Look {
     Named,
     Icons,
     Menu,
+}
+
+/// Whether every command keeps its caption.
+pub(crate) fn all_named<T: Copy>(
+    ui: &Ui,
+    groups: &[Group<T>],
+    command: impl Fn(T) -> Command,
+) -> bool {
+    let captions = groups.iter().flat_map(|g| g.1);
+    let captions: f32 = captions.map(|&item| command(item).width(ui)).sum();
+    captions + 9. * (groups.len() - 1) as f32 <= ui.available_width()
 }
 
 /// Preserve the viewport when switching tabs or resizing. The first `named`

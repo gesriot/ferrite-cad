@@ -182,7 +182,20 @@ impl Form {
         })
     }
 
+    pub(super) fn switch(&mut self, method: Method) {
+        self.method = method;
+        self.inputs = [None; 3];
+        self.active = 0;
+        self.problem = None;
+        self.number = if method == Angle {
+            crate::quantity::shown(30f64.to_radians(), self.values.angle())
+        } else {
+            "0".into()
+        };
+    }
+
     pub(super) fn fields(&mut self, ui: &mut egui::Ui) {
+        self.kinds(ui);
         ui.horizontal_wrapped(|ui| {
             let choices: &[(Method, &str)] = match self.method.construction_title() {
                 Some("Axis") => &[
@@ -207,15 +220,9 @@ impl Form {
                 ],
             };
             for &(kind, label) in choices {
-                if ui.selectable_value(&mut self.method, kind, label).changed() {
-                    self.inputs = [None; 3];
-                    self.active = 0;
-                    self.problem = None;
-                    self.number = if kind == Angle {
-                        crate::quantity::shown(30f64.to_radians(), self.values.angle())
-                    } else {
-                        "0".into()
-                    };
+                if ui.selectable_label(self.method == kind, label).clicked() && self.method != kind
+                {
+                    self.switch(kind);
                 }
             }
         });

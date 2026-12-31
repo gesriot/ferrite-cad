@@ -634,14 +634,19 @@ fn construction_commands_use_earlier_points_and_reopen() -> Result<()> {
     let mut ui = Ui::new(&mut w);
     let mut points = vec![];
     for z in ["0", "20"] {
-        ui.press(&mut w, "Point…", false);
+        // This window has no room for Axis and Point in the ribbon.
+        ui.press(&mut w, "Plane…", false);
+        ui.press(&mut w, "Point", false);
+        assert!(form(&w).name.starts_with("Point"));
         w.creates.sketch.planes.form.as_mut().expect("point").xyz[2] = z.into();
         points.push(form(&w).object);
         ui.press(&mut w, "Apply", true);
         let req = w.creates.sketch.planes.pending.take().expect("apply");
         parity(&mut w, req);
     }
-    ui.press(&mut w, "Axis…", false);
+    ui.press(&mut w, "Plane…", false);
+    ui.press(&mut w, "Axis", false);
+    assert!(form(&w).name.starts_with("Axis"));
     for p in points {
         w.creates.sketch.planes.row(p);
     }

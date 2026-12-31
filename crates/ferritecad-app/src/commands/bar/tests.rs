@@ -457,14 +457,17 @@ fn rectangles(w: &mut Window, ui: &mut Ui) -> Vec<egui::Rect> {
     for old in ["Fillet edge of ", "Chamfer edge of ", "Cut circle into "] {
         assert!(!labels.iter().any(|l| l.starts_with(old)));
     }
+    let shown = |t: &Tool| {
+        ui.ctx
+            .data(|d| d.get_temp(egui::Id::new(("top button", t.label()))))
+    };
+    // The plane form starts these two when the row is this narrow.
+    assert_eq!(shown(&Axis).or(shown(&Point)), None);
     GROUPS
         .iter()
         .flat_map(|g| g.1)
-        .map(|t| {
-            ui.ctx
-                .data(|d| d.get_temp(egui::Id::new(("top button", t.label()))))
-                .expect("command is present")
-        })
+        .filter(|t| !matches!(t, Axis | Point))
+        .map(|t| shown(t).expect("command is present"))
         .collect()
 }
 

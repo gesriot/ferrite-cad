@@ -18,12 +18,37 @@ impl Editor {
             return false;
         }
         let f = self.form.as_mut().expect("opened");
-        f.method = if axis { AxisPoints } else { Coordinates };
-        f.name = crate::object_names::next(&source.objects, if axis { "Axis" } else { "Point" });
+        f.start(usize::from(!axis) + 1);
         true
     }
 }
 impl Form {
+    /// A new plane, axis or point, by its place in `fresh`.
+    fn start(&mut self, kind: usize) {
+        self.name.clone_from(&self.fresh[kind]);
+        self.switch([Angle, AxisPoints, Coordinates][kind]);
+    }
+
+    // A narrow ribbon has room for Plane alone. The other two start here.
+    pub(super) fn kinds(&mut self, ui: &mut egui::Ui) {
+        if self.saved.is_some() || self.original.is_some() {
+            return;
+        }
+        let current = match self.method.construction_title() {
+            None => 0,
+            Some("Axis") => 1,
+            Some(_) => 2,
+        };
+        ui.horizontal(|ui| {
+            for (kind, label) in ["Plane", "Axis", "Point"].into_iter().enumerate() {
+                if ui.selectable_label(kind == current, label).clicked() && kind != current {
+                    self.start(kind);
+                }
+            }
+        });
+        ui.separator();
+    }
+
     pub(super) fn restore_construction(&mut self, payload: &ObjectPayload) {
         let (method, a, b) = match payload {
             ObjectPayload::DatumAxis(axis) => match *axis {

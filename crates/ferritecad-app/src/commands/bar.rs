@@ -45,8 +45,6 @@ tools! {
         NewSketch(ModelEdit::NewSketch.label(), Sketch, "Start a sketch on a plane or a selected planar face.", "K"),
         Sketch(ModelEdit::Sketch.label(), Edit, "Edit the geometry and dimensions of a sketch.", ""),
         Plane("Plane…", Plane, "Create a reference plane for a sketch or feature.", ""),
-        Axis("Axis…", Axis, "Construct an axis for rotations and patterns.", ""),
-        Point("Point…", DatumPoint, "Construct a point for paths and reference geometry.", ""),
     ],
     "Create" => [
         Extrude(ModelEdit::Extrude.label(), Extrude, "Extend a profile in a straight line.", "E"),
@@ -83,6 +81,10 @@ tools! {
         Thread(ModelEdit::Thread.label(), Thread, "Thread a shaft or a hole on a cylindrical face.", ""),
         MoveFaces(ModelEdit::MoveFaces.label(), MoveFaces, "Push or pull faces of a body along their normals.", "Q"),
         DeleteFaces(ModelEdit::DeleteFaces.label(), DeleteFaces, "Remove a hole, a pocket or a round and close the gap.", ""),
+    ],
+    "Reference" => [
+        Axis("Axis…", Axis, "Construct an axis for rotations and patterns.", ""),
+        Point("Point…", DatumPoint, "Construct a point for paths and reference geometry.", ""),
     ],
     "Data" => [Parameters("Parameters…", Parameters, "View and edit named parameters.", "")],
     // Last, so a narrow window drops the names of these self-evident icons first.
@@ -484,8 +486,14 @@ impl<'frame, 'a> Context<'frame, 'a> {
 
     pub(crate) fn bar(&self, ui: &mut egui::Ui) -> Option<Press<'a>> {
         let mut pressed = None;
+        // The form of a plane also starts an axis or a point. Leave their
+        // group out where it would cost another one its names.
+        let mut groups = GROUPS.to_vec();
+        if !ribbon::all_named(ui, GROUPS, Tool::command) {
+            groups.retain(|g| !g.1.contains(&Axis));
+        }
         // A window of any width names the sketches, features and rounds.
-        ribbon::strip(ui, 2, GROUPS, Tool::command, |ui, tool, tile| {
+        ribbon::strip(ui, 3, &groups, Tool::command, |ui, tool, tile| {
             self.button(ui, tool, tile, &mut pressed);
         });
         pressed

@@ -331,6 +331,8 @@ fn the_row_fits_and_shapes_are_the_first_to_lose_their_captions() {
                 assert!(named("Shapes") && end <= width - 8., "{labels:?}");
                 continue;
             }
+            // Axes and points show once no other command loses its name.
+            assert_eq!(named("Axis"), width == 1920., "{width}: {labels:?}");
             for label in ["Box", "Cylinder", "Sphere", "Cone", "Torus"] {
                 let rect = ui.command_rect(&format!("{label}…"));
                 assert!(rect.left() >= end && rect.right() < width && rect.width() >= 20.);
