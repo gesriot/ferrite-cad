@@ -67,7 +67,15 @@ fn gpu_mode_hides_only_its_saved_drawing_and_uploads_once_per_transition() -> Re
     let geometry = renderer.geometry_uploads();
     let mut editor = Editor::default();
     assert!(editor.begin_with(&f.path, &source, &accepted, f.sketch));
-    sync(&mut renderer, &mut prepared, &mut accepted, &editor)?;
+    sync(
+        &mut renderer,
+        &mut prepared,
+        &mut accepted,
+        &editor,
+        &arrival.visibility,
+        &arrival.catalogue,
+        Some(&source),
+    )?;
     assert_eq!(renderer.sketch_uploads(), uploads + 1);
     let hidden = render(&mut renderer, &prepared, &camera);
     assert_ne!(
@@ -84,7 +92,15 @@ fn gpu_mode_hides_only_its_saved_drawing_and_uploads_once_per_transition() -> Re
         let d = editor.draft.as_mut().expect("draft");
         d.tool = Tool::Point;
         d.click(point(i as f64, 1.));
-        sync(&mut renderer, &mut prepared, &mut accepted, &editor)?;
+        sync(
+            &mut renderer,
+            &mut prepared,
+            &mut accepted,
+            &editor,
+            &arrival.visibility,
+            &arrival.catalogue,
+            Some(&source),
+        )?;
         let mut output = ctx.run_ui(
             egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(
@@ -128,13 +144,29 @@ fn gpu_mode_hides_only_its_saved_drawing_and_uploads_once_per_transition() -> Re
         );
     }
     editor = Editor::default();
-    sync(&mut renderer, &mut prepared, &mut accepted, &editor)?;
+    sync(
+        &mut renderer,
+        &mut prepared,
+        &mut accepted,
+        &editor,
+        &arrival.visibility,
+        &arrival.catalogue,
+        Some(&source),
+    )?;
     assert_eq!(renderer.sketch_uploads(), uploads + 2);
     assert_eq!(
         render(&mut renderer, &prepared, &camera).colour(),
         full.colour()
     );
-    sync(&mut renderer, &mut prepared, &mut accepted, &editor)?;
+    sync(
+        &mut renderer,
+        &mut prepared,
+        &mut accepted,
+        &editor,
+        &arrival.visibility,
+        &arrival.catalogue,
+        Some(&source),
+    )?;
     assert_eq!(renderer.sketch_uploads(), uploads + 2);
     Ok(())
 }

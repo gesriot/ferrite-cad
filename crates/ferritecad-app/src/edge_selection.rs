@@ -109,6 +109,7 @@ pub(crate) fn update(
             }
         }
     }
+    editor.shells.bind_stock(scene, scene.prepared.snapshot());
     editor.fillets.set_session(can_begin, apply[0]);
     editor.chamfers.set_session(can_begin, apply[1]);
     editor.fillets.set_add(add[0]);
@@ -148,6 +149,7 @@ impl crate::sketch::Editor {
     }
 }
 
+pub(crate) type Ray = ([f64; 3], [f64; 3]);
 type Choice = Result<PickedEntity, String>;
 
 /// A draft owns its input, including the keyboard cursor. The index belongs
@@ -169,6 +171,7 @@ pub(crate) struct Picker {
     cursor: [usize; 3],
     /// Clicks since the last drawn frame, in order. A slow frame can bring several.
     pending: Vec<(Kind, Choice)>,
+    face_click: Option<(EntityReference, Ray)>,
     groups: Vec<(chains::Batch, Option<Marked>)>,
     pointer: Hovered,
     hot: Option<Marked>,
@@ -302,6 +305,7 @@ impl Picker {
             choices: Default::default(),
             cursor: [0; 3],
             pending: Vec::new(),
+            face_click: None,
             groups: Vec::new(),
             pointer: Hovered::Nothing,
             hot: None,
@@ -362,7 +366,15 @@ impl Picker {
         scene: &crate::LiveScene<crate::PreparedSnapshot>,
         current: Option<DocumentVersion>,
     ) {
-        let snapshot = scene.prepared.snapshot();
+        self.bind_snapshot(scene, scene.prepared.snapshot(), current);
+    }
+
+    pub(crate) fn bind_snapshot<P>(
+        &mut self,
+        scene: &crate::LiveScene<P>,
+        snapshot: &RenderSnapshot,
+        current: Option<DocumentVersion>,
+    ) {
         self.pointer = scene.hovered;
         self.stale = current != Some(self.version)
             || scene.edit_source.as_ref().map(|s| s.version) != current;
@@ -530,14 +542,39 @@ impl Picker {
         }
     }
 
-    /// Called only for a completed primary click, never by hover or redraw.
+    pub(crate) fn named_faces(
+        &self,
+    ) -> impl Iterator<Item = (ReferenceMeaning, ferritecad_viewport::FacePickId)> + '_ {
+        self.choices[Kind::Face as usize]
+            .iter()
+            .filter_map(|&key| Some((key, self.face(key)?)))
+    }
+
+    pub(crate) fn ray(&self, face: EntityReference) -> Option<Ray> {
+        self.face_click
+            .filter(|(f, _)| *f == face)
+            .map(|(_, ray)| ray)
+    }
+
+    #[cfg(test)]
     pub(crate) fn click(
         &mut self,
         scene: &crate::LiveScene<crate::PreparedSnapshot>,
         current: Option<DocumentVersion>,
         mark: Marked,
     ) {
-        let snapshot = scene.prepared.snapshot();
+        self.click_at(scene, scene.prepared.snapshot(), current, mark, None);
+    }
+
+    /// Bind the ray to this use of the name. Keyboard choices have no pixel.
+    pub(crate) fn click_at<P>(
+        &mut self,
+        scene: &crate::LiveScene<P>,
+        snapshot: &RenderSnapshot,
+        current: Option<DocumentVersion>,
+        mark: Marked,
+        ray: Option<Ray>,
+    ) {
         let shown = scene.edit_source.as_ref().map(|s| s.version);
         if self.view_only || self.blocked.is_some() {
             return;
@@ -571,6 +608,9 @@ impl Picker {
             let item = kind.pick(shown, current, Some(names))?;
             if self.names.get(&item.reference.meaning) != Some(&mark) {
                 return Err("Choose geometry on this body.".into());
+            }
+            if kind == Kind::Face {
+                self.face_click = ray.map(|r| (item.reference, r));
             }
             Ok(item)
         })();

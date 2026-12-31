@@ -23,6 +23,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
+mod fitting;
 mod grid;
 mod joint;
 mod lip;
@@ -134,6 +135,7 @@ struct Form {
     faces: Vec<PickedEntity>,
     dimension: String,
     settings: Settings,
+    stock: Option<fitting::Stock>,
     picker: edge_selection::Picker,
     labels: edge_selection::Labels,
     dismissed: Option<String>,
@@ -141,6 +143,33 @@ struct Form {
 }
 
 impl Form {
+    fn fit(&mut self) {
+        let Some(stock) = &self.stock else { return };
+        let Some(first) = self.faces.first() else {
+            return;
+        };
+        let base = stock.faces.get(&first.reference.meaning).copied();
+        if let Settings::Snap(s) = &mut self.settings {
+            s.locate(
+                stock,
+                base,
+                &self.picker,
+                matches!(self.target, Target::Add(_)),
+            );
+            return;
+        }
+        let Some(face) = base else { return };
+        if !matches!(self.target, Target::Add(_)) {
+            return;
+        }
+        match &mut self.settings {
+            Settings::Joint(j) => j.fit(stock, face),
+            Settings::Lip(l) => l.fit(stock, face),
+            Settings::Grid(g) => g.fit(stock, face),
+            _ => {}
+        }
+    }
+
     fn faces(&self) -> Vec<EntityReference> {
         self.faces.iter().map(|face| face.reference).collect()
     }
@@ -325,9 +354,25 @@ pub(crate) struct Editor {
 }
 
 impl Editor {
-    pub(crate) fn size(&mut self) -> Option<crate::size_handles::Field<'_>> {
+    pub(crate) fn placing_hook(&self) -> bool {
+        self.form.as_ref().is_some_and(|f| {
+            matches!(f.settings, Settings::Snap(_)) && matches!(f.target, Target::Add(_))
+        })
+    }
+
+    pub(crate) fn row(&self) -> Option<snap::Row> {
+        let Settings::Snap(form) = &self.form.as_ref()?.settings else {
+            return None;
+        };
+        form.row()
+    }
+
+    pub(crate) fn size(&mut self, slot: usize) -> Option<crate::size_handles::Field<'_>> {
         use crate::size_handles::{Anchor, Field};
         let f = self.form.as_mut()?;
+        if slot != 0 && !matches!(f.settings, Settings::Snap(_)) {
+            return None;
+        }
         let face = f
             .faces
             .get(f.page)
@@ -344,6 +389,12 @@ impl Editor {
                 ));
             }
             Settings::Snap(l) => {
+                if l.row().is_some() {
+                    return l.handle(slot, &mut f.refusal);
+                }
+                if slot != 0 {
+                    return None;
+                }
                 return Some(Field::length(
                     "Length",
                     &mut l.length,
@@ -595,7 +646,7 @@ impl Editor {
             faces,
             dimension,
             settings,
-
+            stock: None,
             refusal: None,
         });
         true
@@ -688,6 +739,9 @@ impl Editor {
                     })
                     .inner
             };
+            if changed {
+                form.fit();
+            }
             if let Settings::Thread(t) = &mut form.settings {
                 t.select(&form.faces);
             }

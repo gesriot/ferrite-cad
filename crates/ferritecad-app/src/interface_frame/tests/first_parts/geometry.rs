@@ -51,7 +51,7 @@ fn volumes(path: &Path, mut expected: Vec<f64>) {
 
 // Inspect the published binary triangles after the conversion to f32.
 // Every oriented edge must occur once, with exactly one reverse.
-fn closed(path: &Path) -> f64 {
+pub(super) fn closed(path: &Path) -> f64 {
     let bytes = fs::read(path).expect("STL");
     let count = u32::from_le_bytes(bytes[80..84].try_into().expect("triangle count")) as usize;
     assert!(count > 0);

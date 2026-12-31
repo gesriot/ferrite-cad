@@ -9,7 +9,7 @@ impl Driver {
     pub(super) fn prepare(&mut self, name: &str) {
         if matches!(
             name,
-            "snap" | "sizes" | "curve" | "grid" | "honeycomb" | "joint"
+            "snap" | "lip" | "sizes" | "curve" | "grid" | "honeycomb" | "joint"
         ) {
             self.fixture(name);
         }
@@ -26,10 +26,11 @@ impl Driver {
             use ferritecad_fixtures::joint;
             let mut doc = Document::create(&path).expect("plates");
             joint::stock(&mut doc, 3., 40.).expect("plates");
-            let mut kernel = ferritecad_occt::OcctKernel::new().expect("kernel");
-            let faces = joint::faces(&doc, &mut kernel).expect("plate ends");
-            doc.write_changes(&joint::pair(faces, joint::dimensions()))
-                .expect("joint");
+            doc.close().expect("close");
+        } else if kind == "lip" {
+            use crate::shells::lip_model;
+            let doc =
+                lip_model::stock(&path, lip_model::profile(2, 3., 6.).expect("rim")).expect("box");
             doc.close().expect("close");
         } else if matches!(kind, "grid" | "honeycomb") {
             let doc = plate(&path, 60.).expect("plate");
@@ -66,38 +67,15 @@ impl Driver {
         self.lesson.frame.ctx.set_theme(egui::Theme::Light);
         let w = &mut self.lesson.frame.window;
         w.input.resize(self.size.0, self.size.1);
-        if kind == "snap" {
-            sketch_mode::tests::window::enter(w, id(2), ferritecad_ui::ModelEdit::Snap);
-            let picker = w.creates.sketch.shells.picker().expect("faces");
-            for (index, entry) in w.scene.catalogue.iter().enumerate() {
-                if let ferritecad_scene::SceneItem::Body(body) = entry.item {
-                    picker.index_body_faces(
-                        &self.lesson.frame.snapshot,
-                        index,
-                        &w.scene.faces,
-                        body,
-                    );
-                }
-            }
-        } else if kind == "joint" {
-            sketch_mode::tests::window::enter(
-                w,
-                ferritecad_fixtures::joint::id(8),
-                ferritecad_ui::ModelEdit::EditFingers,
-            );
-        } else if matches!(kind, "grid" | "honeycomb") {
-            sketch_mode::tests::window::enter(w, id(2), ferritecad_ui::ModelEdit::Grid);
-            let picker = w.creates.sketch.shells.picker().expect("faces");
-            for (index, entry) in w.scene.catalogue.iter().enumerate() {
-                if let ferritecad_scene::SceneItem::Body(body) = entry.item {
-                    picker.index_body_faces(
-                        &self.lesson.frame.snapshot,
-                        index,
-                        &w.scene.faces,
-                        body,
-                    );
-                }
-            }
+        if matches!(kind, "joint" | "lip") {
+            let other = if kind == "joint" {
+                id(6)
+            } else {
+                crate::shells::lip_model::id(6)
+            };
+            self.lesson.hide_part(other);
+        } else if matches!(kind, "snap" | "grid" | "honeycomb") {
+            // The ribbon opens the face chooser from an empty selection.
         } else if kind == "sizes" {
             assert!(
                 w.creates
@@ -402,7 +380,7 @@ fn check_result(d: &Driver, name: &str, edits: usize) {
         }
         "snap" => {
             assert!(objects.clone().any(
-                |o| matches!(o,P::Hook(h) if h.style==ferritecad_document::SnapStyle::Window)
+                |o| matches!(o,P::Hook(h) if h.style==ferritecad_document::SnapStyle::Window && (h.dimensions.y.value()+6.).abs()<0.2)
             ));
             assert!(objects.any(|o| matches!(o, P::Catch(_))));
             1
@@ -413,6 +391,11 @@ fn check_result(d: &Driver, name: &str, edits: usize) {
         }
         "grid" => {
             assert!(objects.any(|o|matches!(o,P::Grid(g) if !g.through && g.cell==ferritecad_document::CellShape::Triangle)));
+            1
+        }
+        "lip" => {
+            assert!(objects.clone().any(|o| matches!(o, P::Lip(_))));
+            assert!(objects.any(|o| matches!(o, P::Groove(_))));
             1
         }
         "joint" => {

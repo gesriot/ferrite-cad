@@ -1267,10 +1267,12 @@ impl crate::App {
                     &scene.edges,
                     &scene.vertices,
                 );
-                picker.click(
+                picker.click_at(
                     scene,
+                    scene.prepared.snapshot(),
                     self.sessions.export_source().map(|s| s.version()),
                     selection.marked(),
+                    self.input.camera().pixel_ray([x.into(), y.into()]),
                 );
                 self.input.request_redraw();
             }
@@ -1322,10 +1324,12 @@ impl crate::App {
             && let Some(picker) = self.creates.sketch.picker()
             && can_pick
         {
-            picker.click(
+            picker.click_at(
                 &live.scene,
+                snapshot,
                 self.sessions.export_source().map(|s| s.version()),
                 live.scene.selection.marked(),
+                self.input.camera().pixel_ray([x.into(), y.into()]),
             );
         }
         let Some(source) = live.scene.edit_source.as_ref() else {

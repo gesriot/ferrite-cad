@@ -5,6 +5,7 @@ use ferritecad_document::{CellShape, Grid, GridDimensions};
 
 #[derive(Debug)]
 pub(super) struct Form {
+    fitted: bool,
     cell: CellShape,
     pub through: bool,
     saved: (CellShape, bool),
@@ -19,6 +20,7 @@ impl Form {
         let field = |slot, value| Field::new(&inputs, source, edit.map(|e| e.0), slot, value);
         let saved = edit.map_or((CellShape::Hexagon, true), |(_, g)| (g.cell, g.through));
         Box::new(Self {
+            fitted: false,
             cell: saved.0,
             through: saved.1,
             saved,
@@ -28,6 +30,25 @@ impl Form {
             depth: field(ExpressionSlot::GridDepth, 1.),
         })
     }
+    pub fn fit(&mut self, stock: &fitting::Stock, face: fitting::Face) {
+        if std::mem::replace(&mut self.fitted, true) {
+            return;
+        }
+        let [a, b] = stock.spans(face);
+        // Leave several complete cells across the short side. On large
+        // plates keep the starting row count below the 1000 opening limit.
+        let scale = (a.min(b) / 32.).min(1.).max((a * b).sqrt() / 160.);
+        let depth = stock.thickness(face, stock.centre(face)).unwrap_or(2.);
+        for (field, value) in [
+            (&mut self.size, 6. * scale),
+            (&mut self.wall, scale),
+            (&mut self.margin, 2. * scale),
+            (&mut self.depth, (0.5 * depth).min(1.)),
+        ] {
+            field.text = crate::quantity::shown(value, field.unit);
+        }
+    }
+
     fn dimensions(&self) -> Result<GridDimensions> {
         let d = GridDimensions {
             size: self.size.expression()?,
