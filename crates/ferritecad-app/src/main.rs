@@ -64,6 +64,7 @@ mod macos_quit;
 mod material;
 mod numeric;
 mod operation;
+mod pipe;
 mod placement;
 mod planes;
 mod quantity;
@@ -5610,6 +5611,7 @@ impl App {
             && !self.creates.sketch.placement.active()
             && !self.creates.sketch.split.active()
             && !self.creates.sketch.planes.active()
+            && !self.creates.sketch.pipe.active()
             && self.creates.sketch.picker().is_none()
         {
             return;

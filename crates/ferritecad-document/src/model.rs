@@ -37,6 +37,8 @@ pub enum ObjectKind {
     Loft,
     /// One section swept along a planar path.
     Sweep,
+    /// A round or sketch section along a spatial path.
+    Pipe,
     /// A section swept around and along an axis.
     Helix,
     /// One edge of an earlier feature's result, rounded (§28A).
@@ -84,6 +86,7 @@ impl ObjectKind {
             Self::Revolve => "feature.revolve",
             Self::Loft => "feature.loft",
             Self::Sweep => "feature.sweep",
+            Self::Pipe => "feature.pipe",
             Self::Helix => "feature.helix",
             Self::Fillet => "feature.fillet",
             Self::Chamfer => "feature.chamfer",
@@ -118,6 +121,7 @@ impl ObjectKind {
             "feature.revolve" => Some(Self::Revolve),
             "feature.loft" => Some(Self::Loft),
             "feature.sweep" => Some(Self::Sweep),
+            "feature.pipe" => Some(Self::Pipe),
             "feature.helix" => Some(Self::Helix),
             "feature.fillet" => Some(Self::Fillet),
             "feature.chamfer" => Some(Self::Chamfer),
@@ -148,6 +152,7 @@ impl ObjectKind {
                 | Self::Revolve
                 | Self::Loft
                 | Self::Sweep
+                | Self::Pipe
                 | Self::Helix
                 | Self::Fillet
                 | Self::Chamfer
@@ -181,6 +186,7 @@ impl ObjectKind {
             Self::Revolve => "Revolve",
             Self::Loft => "Loft",
             Self::Sweep => "Sweep",
+            Self::Pipe => "Pipe",
             Self::Helix => "Helix",
             Self::Fillet => "Fillet",
             Self::Chamfer => "Chamfer",
@@ -2328,6 +2334,7 @@ pub enum ObjectPayload {
     Loft(Loft),
     /// One section swept along a planar path.
     Sweep(Sweep),
+    Pipe(crate::Pipe),
     /// A section swept around and along an axis.
     Helix(Helix),
     /// One rounded edge of an earlier result (§28A).
@@ -2389,6 +2396,17 @@ impl ObjectPayload {
                 references.extend(e.end_condition.support().map(|id| (id, R::Support)));
             }
             Self::Revolve(r) => references.push((r.profile, R::Profile)),
+            Self::Pipe(p) => {
+                if let crate::PipeSection::Sketch { profile } = p.section {
+                    references.push((profile, R::Profile));
+                }
+                for source in p.references() {
+                    let edge = source.dependency();
+                    if !references.contains(&edge) {
+                        references.push(edge);
+                    }
+                }
+            }
             Self::Sweep(s) => references.extend([(s.profile, R::Profile), (s.path, R::Profile)]),
             Self::Helix(h) => references.push((h.profile, R::Profile)),
             Self::Loft(loft) => references.extend(loft.profiles.iter().map(|id| (*id, R::Profile))),
@@ -2474,6 +2492,7 @@ impl ObjectPayload {
             Self::Revolve(_) => ObjectKind::Revolve.as_str(),
             Self::Loft(_) => ObjectKind::Loft.as_str(),
             Self::Sweep(_) => ObjectKind::Sweep.as_str(),
+            Self::Pipe(_) => ObjectKind::Pipe.as_str(),
             Self::Helix(_) => ObjectKind::Helix.as_str(),
             Self::Fillet(_) => ObjectKind::Fillet.as_str(),
             Self::Chamfer(_) => ObjectKind::Chamfer.as_str(),
@@ -2530,6 +2549,7 @@ impl ObjectPayload {
             Self::Revolve(v) => Envelope::encode(name, v)?,
             Self::Loft(v) => Envelope::encode(name, v)?,
             Self::Sweep(v) => Envelope::encode(name, v)?,
+            Self::Pipe(v) => Envelope::encode(name, v)?,
             Self::Helix(v) => Envelope::encode(name, v)?,
             Self::Fillet(v) => Envelope::encode(name, v)?,
             Self::Chamfer(v) => Envelope::encode(name, v)?,
@@ -2585,6 +2605,7 @@ impl ObjectPayload {
             ObjectKind::Revolve => Self::Revolve(envelope.decode()?),
             ObjectKind::Loft => Self::Loft(envelope.decode()?),
             ObjectKind::Sweep => Self::Sweep(envelope.decode()?),
+            ObjectKind::Pipe => Self::Pipe(envelope.decode()?),
             ObjectKind::Helix => Self::Helix(envelope.decode()?),
             ObjectKind::Fillet => Self::Fillet(envelope.decode()?),
             ObjectKind::Chamfer => Self::Chamfer(envelope.decode()?),
@@ -2695,6 +2716,15 @@ impl ObjectPayload {
                     ));
                 }
                 Ok(())
+            }
+            Self::Pipe(_) => {
+                let mut result = Ok(());
+                crate::expression_edit::read_expressions(self, |_, e| {
+                    if result.is_ok() {
+                        result = e.validate()
+                    }
+                });
+                result
             }
             Self::Sweep(_) => Ok(()),
             Self::Loft(_) => Ok(()),
@@ -2830,6 +2860,10 @@ impl ObjectPayload {
                 }
                 validate_sweep_history(loft.operation, loft.previous)
             }
+            Self::Pipe(p) => {
+                p.validate_path()?;
+                validate_sweep_history(p.operation, p.previous)
+            }
             Self::Sweep(s) => {
                 if s.profile == s.path {
                     return Err(CadError::input(
@@ -2889,6 +2923,7 @@ impl ObjectPayload {
             Self::Revolve(revolve) => revolve.previous,
             Self::Loft(loft) => loft.previous,
             Self::Sweep(sweep) => sweep.previous,
+            Self::Pipe(pipe) => pipe.previous,
             Self::Helix(helix) => helix.previous,
             Self::Fillet(fillet) => Some(fillet.previous),
             Self::Chamfer(chamfer) => Some(chamfer.previous),

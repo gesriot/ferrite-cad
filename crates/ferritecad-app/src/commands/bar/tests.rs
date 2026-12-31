@@ -122,7 +122,7 @@ const EMPTY: [&str; 27] = [
     "", DRAWING, "", DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, SOLID,
     SOLID, SOLID, SOLID, SOLID, SOLID, SOLID, "", SOLID, SOLID, SOLID, "", SOLID, SOLID, "", SOLID,
 ];
-const LABELS: [&str; 33] = [
+const LABELS: [&str; 34] = [
     "New sketch…",
     "Edit sketch…",
     "Plane…",
@@ -156,6 +156,7 @@ const LABELS: [&str; 33] = [
     "Cone…",
     "Torus…",
     "Text…",
+    "Pipe…",
 ];
 
 use crate::commands::Menu;
@@ -392,6 +393,7 @@ fn check(name: &str, context: &Context<'_, '_>, expected: [&str; 27]) {
         Cone,
         Torus,
         Text,
+        Pipe,
     ];
     assert_eq!(tools.iter().map(|t| t.label()).collect::<Vec<_>>(), LABELS);
     let shape = match context.idle {
@@ -404,10 +406,12 @@ fn check(name: &str, context: &Context<'_, '_>, expected: [&str; 27]) {
         Ok(_) if matches!(context.pick, Pick::Face(_, _, Some(_), _)) => "",
         Ok(_) => "Select a planar face for text.",
     };
-    for (tool, reason) in tools
-        .into_iter()
-        .zip(expected.into_iter().chain([shape; 5]).chain([lettering]))
-    {
+    for (tool, reason) in tools.into_iter().zip(
+        expected
+            .into_iter()
+            .chain([shape; 5])
+            .chain([lettering, context.idle.err().unwrap_or("")]),
+    ) {
         let answer = context.resolve(tool).map(drop);
         let want = if reason.is_empty() {
             Ok(())

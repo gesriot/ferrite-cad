@@ -185,3 +185,9 @@ impl Editor {
         }
     }
 }
+
+impl Editor {
+    pub(crate) fn pipe_point(&self, at: egui::Pos2) -> Option<Ref> {
+        self.overlay.sketch_at(at, Kind::Vertex)
+    }
+}

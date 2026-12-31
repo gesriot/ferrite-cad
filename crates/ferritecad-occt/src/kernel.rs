@@ -921,6 +921,82 @@ impl GeometryKernel for OcctKernel {
         Ok(history)
     }
 
+    fn pipe(
+        &mut self,
+        request: &ferritecad_kernel::PipeRequest,
+        context: &OperationContext,
+    ) -> Result<OperationResult> {
+        use ferritecad_kernel::{PlanarPoint, ProfileSegment, SegmentGeometry};
+        context.check_cancelled()?;
+        let profile = &request.profile;
+        if profile.regions().len() != 1 || request.runs.is_empty() {
+            return Err(CadError::input(
+                "Pipe needs one section and a nonempty path",
+            ));
+        }
+        let mut runs = Vec::new();
+        let mut path = Vec::new();
+        for r in &request.runs {
+            let a = r.start;
+            let b = r.end;
+            let mut data = [b.x - a.x, b.y - a.y, b.z - a.z, 0., 0., 0., 0., 0., 0., 0.];
+            if let Some(turn) = r.bend {
+                let c = turn.center;
+                let n = turn.axis;
+                data[3..].copy_from_slice(&[c.x, c.y, c.z, n.x, n.y, n.z, turn.angle]);
+            }
+            runs.push(data);
+            // Only the directed label and end order enter the naming table.
+            let span = SegmentGeometry::line(
+                PlanarPoint::new(0., 0.)?,
+                PlanarPoint::new(r.length(), 0.)?,
+            )?;
+            path.push(ProfileSegment::new(r.label, span));
+        }
+        let result = self.walls(
+            1 + profile.inner().len(),
+            request.closed,
+            ferritecad_kernel::NamingOperation::Sweep,
+            context,
+            |session, i| {
+                let section = contour(profile, i).segments();
+                let raw = session.pipe(
+                    plane_of(profile.plane()),
+                    &wire_segments(&section.iter().collect::<Vec<_>>()),
+                    section.len(),
+                    &runs,
+                    request.closed,
+                    context.cancel(),
+                )?;
+                Ok(Wall {
+                    raw,
+                    curves: section.iter().chain(&path).cloned().collect(),
+                    planes: request
+                        .planes
+                        .into_iter()
+                        .zip([section.len(), path.len()])
+                        .flat_map(|(plane, n)| std::iter::repeat_n(plane, n))
+                        .collect(),
+                })
+            },
+        )?;
+        if let Some(expected) = request.expected_volume {
+            let check = self.shape_stats(result.shape).and_then(|(_, volume)| {
+                if !volume.is_finite() || (volume - expected).abs() > 1.0e-6 * expected {
+                    return Err(CadError::kernel(format!(
+                        "Pipe volume {volume} differs from area times centreline length {expected}"
+                    )));
+                }
+                Ok(())
+            });
+            if let Err(e) = check {
+                self.release(result.shape);
+                return Err(e);
+            }
+        }
+        Ok(result)
+    }
+
     fn sweep_path(
         &mut self,
         request: &ferritecad_kernel::SweepPathRequest,

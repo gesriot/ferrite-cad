@@ -74,12 +74,23 @@ impl Editor {
                 }
             }
             let mut labels = Vec::new();
-            for slot in 0..3 {
+            let pipe = self.pipe.arrows();
+            let count = if self.pipe.active() { 5 } else { 3 };
+            for (slot, pipe_arrow) in pipe.into_iter().take(count).enumerate() {
                 let Some(f) = self.field(slot) else { continue };
                 let active = h.drag.as_ref().filter(|d| d.arrow.slot == slot);
                 let mut color = GOLD;
                 let numeric = f.number();
-                let (base, rate) = if let Anchor::Move(body, axis) = f.anchor {
+                let (base, rate) = if matches!(
+                    f.anchor,
+                    Anchor::Pipe(_) | Anchor::LocalBend(_) | Anchor::Station(..)
+                ) {
+                    let Some(pair) = pipe_arrow else { continue };
+                    if let Anchor::Station(_, axis) = f.anchor {
+                        color = AXES[axis];
+                    }
+                    pair
+                } else if let Anchor::Move(body, axis) = f.anchor {
                     // An unchanged saved Move has no trial yet. Its accepted
                     // body is the starting picture for a sampled drag.
                     let ((snapshot, visible), i) = match (view.preview, h.moving) {
@@ -152,7 +163,12 @@ impl Editor {
                         .signum() as f32;
                     let factor = rate.iter().map(|x| x * x).sum::<f64>().sqrt() as f32;
                     per_mm = vec2(0., -sign * factor / view.camera.world_per_pixel());
-                    at += per_mm * numeric.unwrap_or_default() as f32;
+                    if !matches!(
+                        f.anchor,
+                        Anchor::Station(..) | Anchor::LocalBend(_) | Anchor::Pipe(_)
+                    ) {
+                        at += per_mm * numeric.unwrap_or_default() as f32;
+                    }
                 }
                 if let Some(d) = active {
                     per_mm = d.arrow.per_mm;

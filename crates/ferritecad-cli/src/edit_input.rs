@@ -168,6 +168,11 @@ pub(super) enum Change {
         object: ObjectId,
         ruled: bool,
     },
+    SetPipe {
+        object: ObjectId,
+        section: ferritecad_document::PipeSection<Measure>,
+        path: PathInput,
+    },
     /// Replace the Sweep profile sketch.
     SetSweepProfile {
         object: ObjectId,
@@ -557,6 +562,15 @@ impl Change {
                 EditChange::SetLoftProfiles { object, profiles }
             }
             Self::SetLoftRuled { object, ruled } => EditChange::SetLoftRuled { object, ruled },
+            Self::SetPipe {
+                object,
+                section,
+                path,
+            } => EditChange::SetPipe {
+                object,
+                section: pipe_section(section)?,
+                path: path.read()?,
+            },
             Self::SetSweepProfile { object, profile } => {
                 EditChange::SetSweepProfile { object, profile }
             }
@@ -1390,6 +1404,11 @@ pub(super) enum Feature {
         reversed: bool,
         operation: ferritecad_document::SolidOperation,
     },
+    Pipe {
+        section: ferritecad_document::PipeSection<Measure>,
+        path: PathInput,
+        operation: Option<SolidOperation>,
+    },
     Sweep {
         profile: ObjectId,
         path: ObjectId,
@@ -1540,6 +1559,15 @@ impl Feature {
                 end_condition: end_condition.into_end()?,
                 reversed,
                 operation,
+            },
+            Self::Pipe {
+                section,
+                path,
+                operation,
+            } => F::Pipe {
+                section: pipe_section(section)?,
+                path: path.read()?,
+                operation: operation.unwrap_or(default_operation),
             },
             Self::Sweep {
                 profile,
@@ -2210,6 +2238,79 @@ impl TextInput {
         Ok(SketchGeometry::Text {
             at: self.at.into_point()?,
             text: Box::new(text),
+        })
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub(super) enum PathInput {
+    Points {
+        points: Vec<Station>,
+        radius: Measure,
+        #[serde(default)]
+        closed: bool,
+    },
+    Edges {
+        seed: PlaneInput,
+        #[serde(default)]
+        reversed: bool,
+    },
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Station {
+    id: Option<StableEntityId>,
+    anchor: Option<PlaneInput>,
+    xyz: [Measure; 3],
+    radius: Option<Measure>,
+}
+
+fn pipe_section(
+    s: ferritecad_document::PipeSection<Measure>,
+) -> Result<ferritecad_document::PipeSection> {
+    use ferritecad_document::PipeSection::*;
+    Ok(match s {
+        Sketch { profile } => Sketch { profile },
+        Round {
+            diameter,
+            thickness,
+        } => Round {
+            diameter: diameter.read(Dimension::Length)?,
+            thickness: thickness.read(Dimension::Length)?,
+        },
+    })
+}
+
+impl PathInput {
+    fn read(self) -> Result<ferritecad_document::SpacePath> {
+        use ferritecad_document::{PathPoint, SpacePath};
+        let length = |m: Measure| m.read(Dimension::Length);
+        Ok(match self {
+            Self::Edges { seed, reversed } => SpacePath::Edges {
+                seed: seed.read()?,
+                reversed,
+            },
+            Self::Points {
+                points,
+                radius,
+                closed,
+            } => SpacePath::Points {
+                radius: length(radius)?,
+                closed,
+                points: points
+                    .into_iter()
+                    .map(|p| {
+                        let [x, y, z] = p.xyz;
+                        Ok(PathPoint {
+                            id: p.id.unwrap_or_else(StableEntityId::new),
+                            xyz: [length(x)?, length(y)?, length(z)?],
+                            anchor: p.anchor.map(PlaneInput::read).transpose()?,
+                            radius: p.radius.map(length).transpose()?,
+                        })
+                    })
+                    .collect::<Result<_>>()?,
+            },
         })
     }
 }

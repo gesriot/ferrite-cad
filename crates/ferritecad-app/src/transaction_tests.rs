@@ -72,6 +72,7 @@ pub fn sketch(request: &EditRequest) -> ObjectId {
             | EditChange::SetLoftRuled { .. }
             | EditChange::SetHelixHandedness { .. }
             | EditChange::SetSweepProfile { .. }
+            | EditChange::SetPipe { .. }
             | EditChange::SetSweepPath { .. }
             | EditChange::SetHelixAxis { .. }
             | EditChange::SetOperation { .. }
@@ -246,6 +247,7 @@ pub fn constraints(request: &EditRequest) -> SketchConstraintEdits {
             | EditChange::SetLoftRuled { .. }
             | EditChange::SetHelixHandedness { .. }
             | EditChange::SetSweepProfile { .. }
+            | EditChange::SetPipe { .. }
             | EditChange::SetSweepPath { .. }
             | EditChange::SetHelixAxis { .. }
             | EditChange::SetOperation { .. }
@@ -395,6 +397,7 @@ pub fn vertices_in(request: &EditRequest, stored: &Sketch) -> Vec<SketchVertex> 
                     | EditChange::SetLoftRuled { .. }
                     | EditChange::SetHelixHandedness { .. }
                     | EditChange::SetSweepProfile { .. }
+                    | EditChange::SetPipe { .. }
                     | EditChange::SetSweepPath { .. }
                     | EditChange::SetHelixAxis { .. }
                     | EditChange::SetOperation { .. }
@@ -513,6 +516,7 @@ fn circles(request: &EditRequest) -> Vec<CircleValues> {
                     | EditChange::SetLoftRuled { .. }
                     | EditChange::SetHelixHandedness { .. }
                     | EditChange::SetSweepProfile { .. }
+                    | EditChange::SetPipe { .. }
                     | EditChange::SetSweepPath { .. }
                     | EditChange::SetHelixAxis { .. }
                     | EditChange::SetOperation { .. }

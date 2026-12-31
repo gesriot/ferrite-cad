@@ -125,7 +125,7 @@ fn project_built(
         let mut marked = Vec::new();
         let features = if objects
             .iter()
-            .any(|o| matches!(o.payload, ObjectPayload::Thread(_)))
+            .any(|o| matches!(o.payload, ObjectPayload::Thread(_) | ObjectPayload::Pipe(_)))
         {
             objects
                 .iter()
@@ -156,6 +156,30 @@ fn project_built(
                         while let Some(feature) = at.and_then(|id| features.get(&id)) {
                             if let Some(motion) = built.motion(feature.id) {
                                 placement = motion.then(&placement)?;
+                            }
+                            if !feature.suppressed
+                                && let Some(model) = model.as_deref_mut()
+                                && let Some(axis) = built.pipe_axis(feature.id)
+                                && let Some(diameter) = axis.diameter
+                            {
+                                let mut spans = Vec::new();
+                                for run in &axis.runs {
+                                    let n = run
+                                        .bend
+                                        .map_or(1, |b| (b.angle * 32.).ceil().max(2.) as u32);
+                                    let mut points = Vec::new();
+                                    for i in 0..=n {
+                                        let p = placement
+                                            .apply_to_point(run.at(f64::from(i) / f64::from(n))?)?;
+                                        points.push([p.x, p.y, p.z]);
+                                    }
+                                    spans.push(points);
+                                }
+                                model.pipes.push(supports::Pipe {
+                                    diameter,
+                                    spans,
+                                    leader: None,
+                                });
                             }
                             if let ObjectPayload::Thread(t) = &feature.payload
                                 && !feature.suppressed

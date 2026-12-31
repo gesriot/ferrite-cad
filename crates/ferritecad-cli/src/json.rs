@@ -156,6 +156,8 @@ pub struct Inspection {
     splits: Vec<serde_json::Value>,
     motions: Vec<serde_json::Value>,
     combines: Vec<serde_json::Value>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pipes: Vec<serde_json::Value>,
     sweeps: Vec<serde_json::Value>,
     helices: Vec<serde_json::Value>,
     /// Point counts and common hole dimensions.
@@ -915,6 +917,7 @@ pub fn inspect(path: &Path) -> Result<Inspection> {
         splits: split_rows(&source.objects),
         motions: motion_rows(&source.objects),
         combines: combine_rows(&source.objects),
+        pipes: pipe_rows(&source.objects, None),
         sweeps: sweep_rows(&source.objects),
         helices: helix_rows(&document, &source.objects),
         lofts: loft_rows(&source.objects),
@@ -1052,6 +1055,32 @@ pub(super) fn combine_rows(
                 "operation": c.operation,
                 "keep_tools": c.keep_tools
             }))
+        })
+        .collect()
+}
+
+pub(super) fn pipe_rows(
+    objects: &[ferritecad_document::ObjectRecord],
+    state: Option<&ferritecad_eval::RebuildResult>,
+) -> Vec<serde_json::Value> {
+    objects
+        .iter()
+        .filter_map(|o| {
+            let ferritecad_document::ObjectPayload::Pipe(p) = &o.payload else {
+                return None;
+            };
+            let mut row = serde_json::json!({
+                "feature_id": o.id, "name": o.name, "previous_feature_id": p.previous,
+                "operation": p.operation, "section": p.section, "path": p.path,
+            });
+            if let Some(axis) = state.and_then(|s| s.pipe_axis(o.id)) {
+                let length = axis.length();
+                row["axis_length_mm"] = length.into();
+                if axis.diameter.is_some() {
+                    row["developed_length_mm"] = length.into();
+                }
+            }
+            Some(row)
         })
         .collect()
 }

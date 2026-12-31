@@ -117,6 +117,7 @@ pub(crate) fn actions(source: &ExtrudeEditSource, key: ModelKey) -> Vec<ModelEdi
         Some(ObjectPayload::CopyBody(_)) => out.push(ModelEdit::EditCopy),
         Some(ObjectPayload::SplitBody(_)) => out.push(ModelEdit::EditSplit),
         Some(ObjectPayload::Combine(_)) => out.push(ModelEdit::EditCombine),
+        Some(ObjectPayload::Pipe(_)) => out.push(ModelEdit::EditPipe),
         Some(ObjectPayload::Sweep(_)) => out.push(ModelEdit::EditSweep),
         Some(ObjectPayload::Helix(_)) => out.push(ModelEdit::EditHelix),
         Some(ObjectPayload::KeepSolids(_)) => out.push(ModelEdit::EditKeepSolids),
@@ -182,6 +183,7 @@ fn open_editor(
         }
         ModelEdit::EditSplit => creates.sketch.split.edit(path, source, id),
         ModelEdit::EditCombine => creates.sketch.combine.edit(path, source, id),
+        ModelEdit::EditPipe => creates.sketch.pipe.begin(path, source, Some(id)),
         ModelEdit::EditPlane => creates.sketch.planes.begin(path, source, Some(id)),
         ModelEdit::Sketch => creates
             .sketch
@@ -649,6 +651,7 @@ pub(crate) fn offers(
                     | ModelEdit::EditSplit
                     | ModelEdit::EditCombine
                     | ModelEdit::EditPlane
+                    | ModelEdit::EditPipe
                     | ModelEdit::EditSweep
                     | ModelEdit::EditHelix
                     | ModelEdit::EditPattern
@@ -936,17 +939,22 @@ impl crate::App {
             }
             return;
         }
+        let pipe = self.creates.sketch.pipe.active();
         let planes = self.creates.sketch.planes.active();
         let idle = !self.creates.sketch.active();
         let combining = self.creates.sketch.combine.active();
         let splitting = self.creates.sketch.split.active();
         let placing = self.creates.sketch.placement.active();
-        if (planes || combining || placing || splitting) && (context || !can_pick) {
+        if (pipe || planes || combining || placing || splitting) && (context || !can_pick) {
             return;
         }
         // A plane form uses Shift to prefer sketch geometry over a model edge.
-        let picking =
-            planes || combining || placing || splitting || self.creates.sketch.picker().is_some();
+        let picking = pipe
+            || planes
+            || combining
+            || placing
+            || splitting
+            || self.creates.sketch.picker().is_some();
         let input = live.feature_input.active();
         let measuring = !context && !picking && !input;
         if (context && (live.preview.is_some() || input) && !picking) || (input && !picking) {
@@ -1039,6 +1047,23 @@ impl crate::App {
             nav.picture = false;
             nav.clear_measurement = true;
             live.scene.selection = ferritecad_scene::Selection::Nothing;
+            self.input.request_redraw();
+            return;
+        }
+        if pipe {
+            let model = live.feature_input.scene(&live.scene);
+            let at = egui::pos2(x as f32, y as f32);
+            let point = self.creates.sketch.planes.pipe_point(at);
+            self.creates.sketch.pipe.click(
+                model,
+                model.prepared.snapshot(),
+                hit.hovered(),
+                point,
+                shift,
+                at,
+                self.input.camera(),
+                live.egui.pixels_per_point(),
+            );
             self.input.request_redraw();
             return;
         }

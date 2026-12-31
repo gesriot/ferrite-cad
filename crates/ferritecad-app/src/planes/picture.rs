@@ -199,6 +199,7 @@ impl crate::sketch::Editor {
         if region.is_empty()
             || (nav.shown_planes.is_empty()
                 && !self.planes.active()
+                && self.pipe.sketch_input().is_none()
                 && self.placement.sketch_input().is_none())
         {
             return;
@@ -246,6 +247,8 @@ impl crate::sketch::Editor {
         };
         let (kind, history, selected) = if let Some(f) = form {
             (f.kind(), &f.history, f.inputs)
+        } else if let Some(history) = self.pipe.sketch_input() {
+            (Kind::Vertex, history, [None; 3])
         } else if let Some((history, axis)) = self.placement.sketch_input() {
             (Kind::Edge, history, [axis, None, None])
         } else {

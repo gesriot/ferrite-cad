@@ -134,6 +134,7 @@ impl ObjectPayload {
             | Self::CopyBody(crate::CopyBody { motion, .. }) => {
                 motion.inputs().into_iter().for_each(|(r, _)| datum(r))
             }
+            Self::Pipe(p) => p.references().into_iter().for_each(datum),
             Self::SplitBody(s) => datum(s.plane),
             Self::MoveFaces(f) => items.extend(f.faces.iter().map(|r| (f.previous, *r))),
             Self::Thread(f) => items.extend(f.faces.iter().map(|r| (f.previous, *r))),

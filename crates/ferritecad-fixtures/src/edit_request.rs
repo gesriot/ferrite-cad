@@ -134,6 +134,13 @@ fn change_json(change: &EditChange) -> Value {
         EditChange::SetRegions { object, regions } => json!({
             "kind":"set_regions", "object":object, "regions":regions,
         }),
+        EditChange::SetPipe {
+            object,
+            section,
+            path,
+        } => {
+            json!({"kind":"set_pipe","object":object,"section":section_json(section),"path":path_json(path)})
+        }
         EditChange::SetSweepProfile { object, profile } => {
             json!({"kind":"set_sweep_profile","object":object,"profile":profile})
         }
@@ -511,6 +518,13 @@ fn feature_json(feature: &ferritecad_document::FeatureAddition) -> Value {
             "end_condition":end_json(end_condition),
             "reversed":reversed, "operation":operation,
         }),
+        F::Pipe {
+            section,
+            path,
+            operation,
+        } => {
+            json!({"kind":"pipe","section":section_json(section),"path":path_json(path),"operation":operation})
+        }
         F::Sweep {
             profile,
             path,
@@ -819,5 +833,42 @@ fn boss_extent(extent: &ferritecad_document::BossExtent) -> Value {
         BossExtent::UpToFace { result, face } => {
             json!({"kind":"up_to_face","result":result,"face":references_json(&[*face])[0]})
         }
+    }
+}
+
+fn section_json(s: &ferritecad_document::PipeSection) -> Value {
+    use ferritecad_document::PipeSection::*;
+    match s {
+        Sketch { profile } => json!({"kind":"sketch","profile":profile}),
+        Round {
+            diameter,
+            thickness,
+        } => json!({"kind":"round","diameter":pipe_mm(diameter),"thickness":pipe_mm(thickness)}),
+    }
+}
+fn pipe_mm(e: &ferritecad_document::Expression) -> Value {
+    if e.source.parse::<f64>().is_ok() {
+        json!({"value":e.value(),"unit":"mm"})
+    } else {
+        json!({"expression":e.source})
+    }
+}
+fn path_json(path: &ferritecad_document::SpacePath) -> Value {
+    use ferritecad_document::SpacePath::*;
+    match path {
+        Edges { seed, reversed } => {
+            json!({"kind":"edges","seed":datum_input(*seed),"reversed":reversed})
+        }
+        Points {
+            points,
+            radius,
+            closed,
+        } => json!({
+            "kind": "points", "closed": closed, "radius": pipe_mm(radius),
+            "points": points.iter().map(|p| json!({
+                "id": p.id, "xyz": p.xyz.each_ref().map(pipe_mm),
+                "anchor": p.anchor.map(datum_input), "radius": p.radius.as_ref().map(pipe_mm),
+            })).collect::<Vec<_>>()
+        }),
     }
 }

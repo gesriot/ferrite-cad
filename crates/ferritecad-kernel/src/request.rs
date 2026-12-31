@@ -847,3 +847,76 @@ impl ShellRequest {
         self.thickness_mm
     }
 }
+
+/// A positive right-handed turn about the line through the bend centre.
+#[derive(Debug, Clone, Copy)]
+pub struct PathBend {
+    pub center: ferritecad_types::Point3,
+    pub axis: ferritecad_types::Vec3,
+    pub angle: f64,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct PathRun {
+    pub label: ferritecad_types::StableEntityId,
+    pub start: ferritecad_types::Point3,
+    pub end: ferritecad_types::Point3,
+    pub bend: Option<PathBend>,
+}
+impl PathRun {
+    pub fn length(&self) -> f64 {
+        let distance = |p: ferritecad_types::Point3| {
+            (p.x - self.start.x)
+                .hypot(p.y - self.start.y)
+                .hypot(p.z - self.start.z)
+        };
+        self.bend
+            .map_or_else(|| distance(self.end), |b| distance(b.center) * b.angle)
+    }
+    pub fn at(&self, fraction: f64) -> Result<ferritecad_types::Point3> {
+        let a = self.start;
+        if let Some(b) = self.bend {
+            let c = b.center;
+            let v = ferritecad_types::Vec3::new(a.x - c.x, a.y - c.y, a.z - c.z)?;
+            let r = ferritecad_types::Transform::from_rotation(b.axis, b.angle * fraction)?
+                .apply_to_vector(v)?;
+            ferritecad_types::Point3::new(c.x + r.x, c.y + r.y, c.z + r.z)
+        } else {
+            let p = self.end;
+            ferritecad_types::Point3::new(
+                a.x + (p.x - a.x) * fraction,
+                a.y + (p.y - a.y) * fraction,
+                a.z + (p.z - a.z) * fraction,
+            )
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct PipeRequest {
+    pub profile: Profile,
+    pub planes: [ferritecad_types::ObjectId; 2],
+    pub runs: Vec<PathRun>,
+    pub closed: bool,
+    /// Exact area times developed length for concentric round profiles.
+    pub expected_volume: Option<f64>,
+}
+impl PipeRequest {
+    pub fn feed(&self, h: &mut CanonicalHasher) {
+        self.profile.feed(h);
+        h.bool(self.closed).u64(self.runs.len() as u64);
+        for r in &self.runs {
+            h.bytes(&r.label.to_bytes()).bool(r.bend.is_some());
+            for p in [r.start, r.end].into_iter().chain(r.bend.map(|b| b.center)) {
+                for x in [p.x, p.y, p.z] {
+                    h.bytes(&x.to_le_bytes());
+                }
+            }
+            if let Some(b) = r.bend {
+                for x in [b.axis.x, b.axis.y, b.axis.z, b.angle] {
+                    h.bytes(&x.to_le_bytes());
+                }
+            }
+        }
+    }
+}

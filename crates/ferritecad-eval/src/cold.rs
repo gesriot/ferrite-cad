@@ -35,6 +35,8 @@ mod helix;
 mod hole;
 mod live;
 mod pattern;
+mod pipe;
+pub use pipe::{PipeAxis, round_path};
 mod rib;
 mod sweep_path;
 pub use live::LiveModel;
@@ -103,6 +105,7 @@ use crate::solve::SketchSolveReport;
 /// extrusions of one drawing.
 #[derive(Debug, Default)]
 pub struct RebuildResult {
+    pipes: BTreeMap<ObjectId, PipeAxis>,
     pub(crate) cut_exterior: BTreeMap<ObjectId, bool>,
     statuses: BTreeMap<ObjectId, RebuildStatus>,
     degraded_bodies: Vec<DegradedBody>,
@@ -128,6 +131,11 @@ pub struct RebuildResult {
 }
 
 impl RebuildResult {
+    /// Solved centreline and developed length at this history position.
+    pub fn pipe_axis(&self, id: ObjectId) -> Option<&PipeAxis> {
+        self.pipes.get(&id)
+    }
+
     /// Resolved rigid placement, for annotations attached to earlier features.
     pub fn motion(&self, object: ObjectId) -> Option<ferritecad_types::Transform> {
         self.motions.get(&object).copied()
@@ -762,6 +770,7 @@ fn run<K: GeometryKernel + ?Sized>(
                 ObjectPayload::Extrude(_)
                 | ObjectPayload::Revolve(_)
                 | ObjectPayload::Loft(_)
+                | ObjectPayload::Pipe(_)
                 | ObjectPayload::Sweep(_)
                 | ObjectPayload::Helix(_) => {
                     let previous = object.payload.previous_feature();
@@ -779,6 +788,12 @@ fn run<K: GeometryKernel + ?Sized>(
                     {
                         let request = loft_request(*id, loft, &objects, state, scoped.tolerance())?;
                         (SweepRequest::Loft(request), loft.operation, false)
+                    } else if let ObjectPayload::Pipe(p) = &object.payload {
+                        let (request, axis) =
+                            pipe::request(*id, p, &objects, state, kernel, &scoped)?;
+                        state.topology.pipe_roots(*id, &request);
+                        state.pipes.insert(*id, axis);
+                        (SweepRequest::Pipe(request), p.operation, false)
                     } else if let ObjectPayload::Sweep(s) = &object.payload {
                         let request = sweep_path::request(
                             s,
@@ -2057,6 +2072,7 @@ enum SweepRequest {
     Extrude(ferritecad_kernel::ExtrudeRequest),
     Revolve(ferritecad_kernel::RevolveRequest),
     Loft(ferritecad_kernel::LoftRequest),
+    Pipe(ferritecad_kernel::PipeRequest),
     Path(ferritecad_kernel::SweepPathRequest),
     Helix(ferritecad_kernel::HelixRequest),
 }
@@ -2085,6 +2101,14 @@ impl SweepRequest {
                 profile, reversed, ..
             } => through_all_profile_key(profile, *reversed),
             Self::Extrude(r) => extrude_archive_key(kernel, r, context),
+            Self::Pipe(request) => {
+                let mut h = ferritecad_types::CanonicalHasher::new("feature.pipe");
+                h.algorithm_version(1);
+                kernel.feed(&mut h);
+                context.tolerance().feed(&mut h);
+                request.feed(&mut h);
+                h.finish()
+            }
             Self::Path(request) => {
                 let mut h = ferritecad_types::CanonicalHasher::new("feature.sweep");
                 h.algorithm_version(1);
@@ -2158,6 +2182,7 @@ impl SweepRequest {
                 through_all_request(profile, reversed, bounds)?
             }
             Self::Extrude(r) => r,
+            Self::Pipe(r) => return kernel.pipe(&r, context),
             Self::Path(r) => return kernel.sweep_path(&r, context),
             Self::Helix(r) => return kernel.helix(&r, context),
             Self::Loft(r) => return kernel.loft(&r, context),

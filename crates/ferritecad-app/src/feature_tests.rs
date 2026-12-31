@@ -72,6 +72,7 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetLoftRuled { .. }
                 | EditChange::SetHelixHandedness { .. }
                 | EditChange::SetSweepProfile { .. }
+                | EditChange::SetPipe { .. }
                 | EditChange::SetSweepPath { .. }
                 | EditChange::SetHelixAxis { .. }
                 | EditChange::SetOperation { .. }
@@ -174,6 +175,7 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetLoftRuled { .. }
                 | EditChange::SetHelixHandedness { .. }
                 | EditChange::SetSweepProfile { .. }
+                | EditChange::SetPipe { .. }
                 | EditChange::SetSweepPath { .. }
                 | EditChange::SetHelixAxis { .. }
                 | EditChange::SetOperation { .. }
@@ -262,6 +264,7 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetLoftRuled { .. }
                 | EditChange::SetHelixHandedness { .. }
                 | EditChange::SetSweepProfile { .. }
+                | EditChange::SetPipe { .. }
                 | EditChange::SetSweepPath { .. }
                 | EditChange::SetHelixAxis { .. }
                 | EditChange::SetOperation { .. }
@@ -350,6 +353,7 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetLoftRuled { .. }
                 | EditChange::SetHelixHandedness { .. }
                 | EditChange::SetSweepProfile { .. }
+                | EditChange::SetPipe { .. }
                 | EditChange::SetSweepPath { .. }
                 | EditChange::SetHelixAxis { .. }
                 | EditChange::SetOperation { .. }
@@ -427,6 +431,7 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetLoftRuled { .. }
                 | EditChange::SetHelixHandedness { .. }
                 | EditChange::SetSweepProfile { .. }
+                | EditChange::SetPipe { .. }
                 | EditChange::SetSweepPath { .. }
                 | EditChange::SetHelixAxis { .. }
                 | EditChange::SetOperation { .. }

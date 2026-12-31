@@ -67,6 +67,8 @@ pub use polygon::{AnnularExtrusion, CircleExtrusion, FullTurnRevolution, Polygon
 pub use revolve::{RevolveChoice, RevolveSegment, revolve_choices};
 pub use sketch_changes::{SketchVertex, move_sketch_vertices, validate_sketch_changes};
 
+mod pipe;
+pub use pipe::{PathPoint, Pipe, PipeSection, SpacePath};
 mod datum;
 pub use datum::{DatumEnd, DatumReference};
 mod entity_reference;

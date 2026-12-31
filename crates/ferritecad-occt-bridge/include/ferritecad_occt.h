@@ -353,6 +353,13 @@ FcOcctStatus fc_occt_extrude_to_next(FcOcctSession *session, const FcOcctPlane *
     const size_t *regions, size_t region_count, uint64_t target, double sign,
     FcOcctCancelFn cancel, void *context, uint64_t *out_shape, FcOcctError *error) FC_OCCT_NOEXCEPT;
 
+/* Each run holds translation, centre, unit axis and angle. A zero angle
+ * translates the section. Otherwise revolve about the directed axis. */
+FcOcctStatus fc_occt_pipe(FcOcctSession *session, const FcOcctPlane *plane,
+    const FcOcctSegment *section, size_t count, size_t width, const double *runs,
+    size_t length, int32_t closed, FcOcctCancelFn cancel, void *context,
+    uint64_t *out_shape, FcOcctError *error) FC_OCCT_NOEXCEPT;
+
 /* Two planes and two edge counts in section, path order. Each segment
  * array includes its own trailing spline pole records in the total count.
  * mitres is null for a smooth path, otherwise two signed half-angle
