@@ -5,6 +5,42 @@
 #include <deque>
 
 namespace {
+// On perforated planes the incremental triangulator can spend seconds
+// inserting the rim samples without polling the progress indicator.
+constexpr int batch_holes = 16;
+bool perforated_plane(const TopoDS_Face &face) {
+  int wires = 0;
+  for (TopExp_Explorer w(face, TopAbs_WIRE); w.More(); w.Next())
+    if (++wires > batch_holes) return BRepAdaptor_Surface(face).GetType() == GeomAbs_Plane;
+  return false;
+}
+
+// Check the actual triangulation, not just OCCT's success flag. Every
+// boundary segment must have one triangle and every internal link two.
+bool complete_plane(const TopoDS_Face &face, const Handle(Poly_Triangulation) &mesh,
+                    const TopLoc_Location &location) {
+  std::unordered_map<uint64_t, int> links;
+  auto key = [](int a, int b) {
+    return (uint64_t(std::min(a, b)) << 32) | uint32_t(std::max(a, b));
+  };
+  links.reserve(2 * static_cast<size_t>(mesh->NbTriangles()));
+  for (int i = 1; i <= mesh->NbTriangles(); ++i) {
+    int a, b, c;
+    mesh->Triangle(i).Get(a, b, c);
+    ++links[key(a, b)];
+    ++links[key(b, c)];
+    ++links[key(c, a)];
+  }
+  for (TopExp_Explorer e(face, TopAbs_EDGE); e.More(); e.Next()) {
+    const auto &edge = TopoDS::Edge(e.Current());
+    const auto &poly = BRep_Tool::PolygonOnTriangulation(edge, mesh, location);
+    if (poly.IsNull() || poly->NbNodes() < 2) return false;
+    for (int j = 2; j <= poly->NbNodes(); ++j)
+      if (++links[key(poly->Node(j - 1), poly->Node(j))] != 2) return false;
+  }
+  return std::all_of(links.begin(), links.end(), [](const auto &link) { return link.second == 2; });
+}
+
 // Sweep the sampled plane without inserting any vertices. At a sweep
 // position the interior consists of disjoint intervals. Each interval
 // keeps the two outgoing rim edges and the chain still to triangulate,

@@ -1225,8 +1225,8 @@ void put_validation_diagnostic(std::vector<uint8_t> &out, uint32_t &count,
 }  // namespace
 
 #include "between.hpp"
-#include "drawing.hpp"
 #include "perforated.hpp"
+#include "drawing.hpp"
 #include "thread.hpp"
 
 extern "C" {

@@ -81,7 +81,8 @@ saved ratio for their shared mesh.
 On a part with a plane containing at least 16 openings, use 0.018 mm
 linear deflection times the inverse scale clamped to 0.02–100, with an
 angular limit of 0.5 rad. Spatial tubes keep the settings of ADR 0053.
-Triangulate these perforated planes with the batch algorithm in TKMesh.
+Triangulate these perforated planes by a sweep over the sampled boundary,
+as in the [viewport](../build-occt.md#what-meshing-does-and-does-not-do).
 Check one triangle per boundary segment and two per internal link.
 If the mesh is incomplete, clean the private copy and retry with Watson.
 Other faces retain the ordinary mesher. The choice affects only drawing

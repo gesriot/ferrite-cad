@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: MIT
-#include <BRepMesh_DelabellaBaseMeshAlgo.hxx>
 #include <HLRAlgo_PolyShellData.hxx>
 
 // Called only inside guarded(). The caller owns all line storage.
@@ -108,65 +107,6 @@ bool spatial_tube(const TopoDS_Shape &shape) {
   return false;
 }
 
-// On perforated planes the incremental triangulator can spend seconds
-// inserting the rim samples without polling the progress indicator.
-constexpr int batch_holes = 16;
-bool perforated_plane(const TopoDS_Face &face) {
-  int wires = 0;
-  for (TopExp_Explorer w(face, TopAbs_WIRE); w.More(); w.Next())
-    if (++wires > batch_holes) return BRepAdaptor_Surface(face).GetType() == GeomAbs_Plane;
-  return false;
-}
-
-class DrawingPlane final : public IMeshTools_MeshAlgo {
-public:
-  void Perform(const IMeshData::IFaceHandle &face, const IMeshTools_Parameters &params,
-               const Message_ProgressRange &progress) override {
-    if (perforated_plane(face->GetFace())) {
-      BRepMesh_DelabellaBaseMeshAlgo plane;
-      plane.Perform(face, params, progress);
-    } else {
-      BRepMesh_DelaunayBaseMeshAlgo plane;
-      plane.Perform(face, params, progress);
-    }
-  }
-};
-
-class DrawingFactory final : public IMeshTools_MeshAlgoFactory {
-public:
-  Handle(IMeshTools_MeshAlgo) GetAlgo(GeomAbs_SurfaceType type,
-                                      const IMeshTools_Parameters &params) const override {
-    if (type == GeomAbs_Plane) return new DrawingPlane;
-    return ferritecad::SplineMeshFactory().GetAlgo(type, params);
-  }
-};
-
-// Check the actual triangulation, not just OCCT's success flag. Every
-// boundary segment must have one triangle and every internal link two.
-bool complete_plane(const TopoDS_Face &face, const Handle(Poly_Triangulation) &mesh,
-                    const TopLoc_Location &location) {
-  std::unordered_map<uint64_t, int> links;
-  auto key = [](int a, int b) {
-    return (uint64_t(std::min(a, b)) << 32) | uint32_t(std::max(a, b));
-  };
-  links.reserve(2 * static_cast<size_t>(mesh->NbTriangles()));
-  for (int i = 1; i <= mesh->NbTriangles(); ++i) {
-    int a, b, c;
-    mesh->Triangle(i).Get(a, b, c);
-    ++links[key(a, b)];
-    ++links[key(b, c)];
-    ++links[key(c, a)];
-  }
-  for (TopExp_Explorer e(face, TopAbs_EDGE); e.More(); e.Next()) {
-    const auto &edge = TopoDS::Edge(e.Current());
-    const auto &poly = BRep_Tool::PolygonOnTriangulation(edge, mesh, location);
-    if (poly.IsNull() || poly->NbNodes() < 2) return false;
-    for (int j = 2; j <= poly->NbNodes(); ++j)
-      if (++links[key(poly->Node(j - 1), poly->Node(j))] != 2) return false;
-  }
-  return std::all_of(links.begin(), links.end(), [](const auto &link) { return link.second == 2; });
-}
-
 class DrawingIndicator final : public CancelIndicator {
 public:
   DrawingIndicator(FcOcctCancelFn cancel, void *token, FcOcctProgressFn report,
@@ -246,7 +186,7 @@ FcOcctStatus drawing_lines(FcOcctSession *session, const FcOcctDrawingPart *part
         mesh.ChangeParameters() = params;
         Handle(BRepMesh_Context) context = new BRepMesh_Context(IMeshTools_MeshAlgoType_Watson);
         if (batch)
-          context->SetFaceDiscret(new BRepMesh_FaceDiscret(new DrawingFactory));
+          context->SetFaceDiscret(new BRepMesh_FaceDiscret(new PerforatedFactory));
         else
           context->SetFaceDiscret(new BRepMesh_FaceDiscret(new ferritecad::SplineMeshFactory));
         Handle(DrawingIndicator) indicator =

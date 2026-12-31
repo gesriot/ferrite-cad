@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 use super::*;
-use ferritecad_kernel::Mesh;
+use ferritecad_kernel::{DrawingPart, DrawingView, LineKind, Mesh};
 use std::collections::HashMap;
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
@@ -54,7 +54,7 @@ fn caps(mesh: &Mesh) -> Option<[f64; 2]> {
 }
 
 #[test]
-fn perforated_view_keeps_both_rims_closed_and_within_chord_error() -> Result<()> {
+fn perforated_planes_stay_closed_in_the_view_and_whole_on_sheets() -> Result<()> {
     if !ferritecad_fixtures::native_dependencies(&[(is_available(), "OCCT")]) {
         return Ok(());
     }
@@ -126,6 +126,24 @@ fn perforated_view_keeps_both_rims_closed_and_within_chord_error() -> Result<()>
             assert_eq!(picks(&mesh), picks(&export));
             mesh.indices.truncate(mesh.indices.len() - 3);
             assert!(caps(&mesh).is_none());
+        }
+        // A sheet samples the same plane more finely and hides its lines.
+        let part = DrawingPart {
+            shape,
+            placement: Transform::IDENTITY,
+        };
+        for scale in [0.2, 1., 5.] {
+            let lines = kernel.sheet_drawing(&[part], &[DrawingView::Top], scale, &ctx)?;
+            let drawn: f64 = lines.views[0]
+                .iter()
+                .filter(|l| l.kind == LineKind::Visible)
+                .map(|l| (l.end[0] - l.start[0]).hypot(l.end[1] - l.start[1]))
+                .sum();
+            assert!(
+                (0. ..=0.011 * perimeter).contains(&(240. + perimeter - drawn + 1e-6)),
+                "trial {trial} at {scale}: drew {drawn} of {}",
+                240. + perimeter
+            );
         }
         kernel.release(shape);
     }
