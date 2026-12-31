@@ -11,7 +11,7 @@ use std::{path::PathBuf, process::ExitCode};
 #[derive(Debug, clap::Args)]
 pub(crate) struct Args {
     path: PathBuf,
-    /// body:ID, KIND:BODY:FEATURE:DIGEST or step:OCCURRENCE[:KIND:NUMBER].
+    /// point:ID, axis:ID, body:ID, KIND:BODY:FEATURE:DIGEST or step:OCCURRENCE[:KIND:NUMBER].
     first: String,
     /// Another reference, in the same document.
     second: String,
@@ -45,6 +45,10 @@ pub(super) fn reference(text: &str) -> Result<ElementRef> {
                 )),
                 _ => return Err(invalid()),
             },
+        },
+        [kind @ ("axis" | "point"), id] => ElementRef::Datum {
+            object: id.parse().map_err(|_| invalid())?,
+            axis: *kind == "axis",
         },
         ["body", body] => ElementRef::Native(MeasureTarget {
             body: body.parse().map_err(|_| invalid())?,

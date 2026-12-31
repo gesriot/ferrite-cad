@@ -198,6 +198,7 @@ impl Form {
                 count: count()?,
                 angle: self.angle.value(&self.inputs, self.inputs.angle())?,
             },
+            PatternGeometry::AlongCurve(c) => PatternTransform::AlongCurve(c),
             PatternGeometry::Mirror { plane } => PatternTransform::Mirror { plane },
         })
     }
@@ -276,13 +277,13 @@ impl Form {
                 object,
                 source,
                 geometry,
-            } => self.edits(*object, source, *geometry),
+            } => self.edits(*object, source, geometry.clone()),
         }
     }
 
     fn use_edge(&mut self, mut edge: PickedEntity) {
         // Re-selecting the same meaning must not replace its diagnostic UUID.
-        if let Target::Edit { geometry, .. } = self.target
+        if let Target::Edit { geometry, .. } = &self.target
             && let PatternGeometry::Linear {
                 direction: PatternDirection::Edge { reference },
                 ..
@@ -293,7 +294,7 @@ impl Form {
             } = geometry
             && edge.reference.meaning == reference.meaning
         {
-            edge.reference = reference;
+            edge.reference = *reference;
         }
         self.edge = Some(edge);
         self.refusal = None;
@@ -403,6 +404,7 @@ impl Editor {
                         spacing = Number::saved(spacing_mm, source.sketch_units.length_unit());
                         direction = match *d {
                             PatternDirection::Vector { x, y, z } => Some(Vec3 { x, y, z }),
+                            PatternDirection::Datum { .. } => return false,
                             PatternDirection::Edge { .. } => None,
                         };
                         PatternGeometry::Linear {
@@ -428,6 +430,7 @@ impl Editor {
                                 origin = point;
                                 Some(direction)
                             }
+                            PatternAxis::Datum { .. } => return false,
                             PatternAxis::Edge { .. } => None,
                         };
                         PatternGeometry::Circular {
@@ -435,6 +438,7 @@ impl Editor {
                             reversed,
                         }
                     }
+                    PatternTransform::AlongCurve(_) => return false,
                     PatternTransform::Mirror { plane: p } => {
                         kind = Kind::Mirror;
                         let PatternPlane::Datum { object } = *p;

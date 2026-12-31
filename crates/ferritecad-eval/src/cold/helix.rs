@@ -13,12 +13,16 @@ pub(super) fn request(
     profile: &Profile,
     drawing: &SketchPresentation,
     tolerance: Tolerance,
+    state: &crate::RebuildResult,
 ) -> Result<HelixRequest> {
-    let axis = crate::convert::sweep_axis(h.axis, drawing).map_err(|error| CadError::Context {
-        kind: error.kind(),
-        message: format!("Helix {id}: {error}").into(),
-        source: Box::new(error),
-    })?;
+    let axis =
+        crate::convert::sweep_axis(h.axis, drawing, Some((state, tolerance))).map_err(|error| {
+            CadError::Context {
+                kind: error.kind(),
+                message: format!("Helix {id}: {error}").into(),
+                source: Box::new(error),
+            }
+        })?;
     let (origin, dx, dy) = match axis {
         RevolveAxis::PlaneX => (PlanarPoint::ORIGIN, 1., 0.),
         RevolveAxis::PlaneY => (PlanarPoint::ORIGIN, 0., 1.),

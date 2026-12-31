@@ -282,7 +282,9 @@ pub(crate) fn reference_label(
     r: Ref,
 ) -> String {
     match r {
-        Ref::Plane { object } => names.get(object).into(),
+        Ref::Axis { object } | Ref::DatumPoint { object } | Ref::Plane { object } => {
+            names.get(object).into()
+        }
         Ref::Model { entity, .. } => names.reference(entity),
         Ref::Curve { sketch, curve } => format!(
             "{} · {}",

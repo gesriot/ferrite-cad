@@ -319,3 +319,25 @@ assert abs(volume - expected) < 1e-6, (volume, expected)
 
 print("DATUM_PLANES_OK boss, offset body, moving support and atomic refusal")
 ```
+
+## Axes and points
+
+Choose **Axis…** for two points, the intersection of two planes, the axis of
+a cylinder, or the normal to a flat face or plane through a point. Choose
+**Point…** for coordinates, a vertex, the centre of a circle, or the
+intersection of an axis and a plane. Use the tree to show or hide a reference.
+Edit a support to update the objects that depend on it.
+
+An axis can drive a pattern, a rotation or an in-plane revolve. A point
+can locate a construction plane or a Pipe station. For measurements, use
+`point:<UUID>` and `axis:<UUID>` in the same positions as model references.
+
+For edits use `add_datum_point` or `set_datum_point` with `object` and
+`point`. The choices for `point.kind` are `coordinates` (three lengths
+in `xyz`), `vertex` (a vertex reference), `center` (a `circle` reference)
+and `intersection` (an `axis` and a `plane`). For `add_datum_axis` or
+`set_datum_axis` supply `object` and `axis`. Use `points` or `planes`
+with `first` and `second`, `cylinder` with `face`, or `normal` with
+`point` and `plane`. Reference the resulting objects as
+`{"kind":"datum_point","object":"<point UUID>"}` and
+`{"kind":"axis","object":"<axis UUID>"}`.

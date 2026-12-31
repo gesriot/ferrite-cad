@@ -63,7 +63,11 @@ pub fn sketch(request: &EditRequest) -> ObjectId {
             | EditChange::SetCombineTools { .. }
             | EditChange::SetKeepTools { .. }
             | EditChange::SetKeepSelection { .. }
+            | EditChange::AddDatumPoint { .. }
+            | EditChange::AddDatumAxis { .. }
             | EditChange::AddDatumPlane { .. }
+            | EditChange::SetDatumPoint { .. }
+            | EditChange::SetDatumAxis { .. }
             | EditChange::SetDatumPlane { .. }
             | EditChange::SetDatumFace { .. }
             | EditChange::AddBody { .. }
@@ -238,7 +242,11 @@ pub fn constraints(request: &EditRequest) -> SketchConstraintEdits {
             | EditChange::SetCombineTools { .. }
             | EditChange::SetKeepTools { .. }
             | EditChange::SetKeepSelection { .. }
+            | EditChange::AddDatumPoint { .. }
+            | EditChange::AddDatumAxis { .. }
             | EditChange::AddDatumPlane { .. }
+            | EditChange::SetDatumPoint { .. }
+            | EditChange::SetDatumAxis { .. }
             | EditChange::SetDatumPlane { .. }
             | EditChange::SetDatumFace { .. }
             | EditChange::AddBody { .. }
@@ -388,7 +396,11 @@ pub fn vertices_in(request: &EditRequest, stored: &Sketch) -> Vec<SketchVertex> 
                     | EditChange::SetCombineTools { .. }
                     | EditChange::SetKeepTools { .. }
                     | EditChange::SetKeepSelection { .. }
+                    | EditChange::AddDatumPoint { .. }
+                    | EditChange::AddDatumAxis { .. }
                     | EditChange::AddDatumPlane { .. }
+                    | EditChange::SetDatumPoint { .. }
+                    | EditChange::SetDatumAxis { .. }
                     | EditChange::SetDatumPlane { .. }
                     | EditChange::SetDatumFace { .. }
                     | EditChange::AddBody { .. }
@@ -507,7 +519,11 @@ fn circles(request: &EditRequest) -> Vec<CircleValues> {
                     | EditChange::SetCombineTools { .. }
                     | EditChange::SetKeepTools { .. }
                     | EditChange::SetKeepSelection { .. }
+                    | EditChange::AddDatumPoint { .. }
+                    | EditChange::AddDatumAxis { .. }
                     | EditChange::AddDatumPlane { .. }
+                    | EditChange::SetDatumPoint { .. }
+                    | EditChange::SetDatumAxis { .. }
                     | EditChange::SetDatumPlane { .. }
                     | EditChange::SetDatumFace { .. }
                     | EditChange::AddBody { .. }

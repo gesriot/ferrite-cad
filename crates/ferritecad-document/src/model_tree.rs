@@ -79,6 +79,8 @@ impl ObjectLabels {
             if number
                 && name.is_none_or(|s| s.trim().is_empty())
                 && let Some(prefix) = match payload {
+                    ObjectPayload::DatumAxis(_) => Some("Axis"),
+                    ObjectPayload::DatumPoint(_) => Some("Point"),
                     ObjectPayload::DatumPlane(_) => Some("Plane"),
                     ObjectPayload::Sketch(_) => Some("Sketch"),
                     _ => None,

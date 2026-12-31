@@ -390,7 +390,7 @@ pub(crate) fn focus(
             return Ok(());
         }
         Ref::Curve { sketch, .. } | Ref::Point { sketch, .. } => sketch,
-        Ref::Model { .. } => return Ok(()),
+        Ref::DatumPoint { .. } | Ref::Axis { .. } | Ref::Model { .. } => return Ok(()),
     };
     let Some(drawing) = view.sketches.and_then(|s| s.presentation(source, sketch)) else {
         return Ok(());

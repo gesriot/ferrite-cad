@@ -106,6 +106,7 @@
   - [59. Import a planar outline](decisions/0059-sketch-outline-import.md)
   - [60. Part sizes](decisions/0060-part-sizes.md)
   - [61. Pipe and spatial paths](decisions/0061-space-path.md)
+  - [62. Curve patterns, scaling and construction geometry](decisions/0062-curve-pattern-scale.md)
 - [Measurements](measurements/)
   - [§22B-1a: measured FCAD → FBX → Unity contract](measurements/fcad-fbx-unity-6000.4.10f1.md)
   - [§22B-1e1: measured Unity asset identity across a reimport](measurements/fcad-fbx-unity-identity-6000.4.10f1.md)

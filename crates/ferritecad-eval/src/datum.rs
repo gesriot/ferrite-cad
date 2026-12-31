@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pub(crate) use geometry::{cutting_plane, motion, path_point};
+pub(crate) use geometry::{axis, cutting_plane, motion, path_point, position};
 mod geometry;
 
 use ferritecad_document::{DatumPlane, EntityKind};

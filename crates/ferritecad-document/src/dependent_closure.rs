@@ -111,6 +111,10 @@ impl ObjectPayload {
                     .filter_map(|c| c.projection.as_ref().map(|p| (p.result, p.entity))),
             ),
             Self::DatumPlane(DatumPlane::Face { result, face, .. }) => items.push((*result, *face)),
+            Self::DatumAxis(_) | Self::DatumPoint(_) => self
+                .construction_inputs()
+                .into_iter()
+                .for_each(|(r, _)| datum(r)),
             Self::DatumPlane(p) => p.inputs().into_iter().for_each(|(r, _)| datum(r)),
             Self::Boss(h) => {
                 if let crate::BossExtent::UpToFace { result, face } = h.extent {
@@ -129,7 +133,12 @@ impl ObjectPayload {
                 }
             }
             Self::Chamfer(f) => items.extend(f.edges.iter().map(|r| (f.previous, *r))),
-            Self::Pattern(p) => items.extend(p.edge().map(|r| (p.previous, *r))),
+            Self::Pattern(p) => {
+                if let Some(input) = p.guide() {
+                    datum(input);
+                }
+                items.extend(p.edge().map(|r| (p.previous, *r)));
+            }
             Self::MoveBody(crate::MoveBody { motion, .. })
             | Self::CopyBody(crate::CopyBody { motion, .. }) => {
                 motion.inputs().into_iter().for_each(|(r, _)| datum(r))

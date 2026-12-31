@@ -99,7 +99,7 @@ endforeach()
 get_property(_occt_static_link_libs GLOBAL PROPERTY FCAD_OCCT_POSTORDER)
 list(REVERSE _occt_static_link_libs)
 
-add_library(ferritecad_occt_bridge STATIC src/bridge.cpp tests/step_document.cpp
+add_library(ferritecad_occt_bridge STATIC src/bridge.cpp src/scale.cpp tests/step_document.cpp
   tests/shape_session.cpp)
 if(FCAD_MEMORY_STRESS)
   target_compile_definitions(ferritecad_occt_bridge PRIVATE FCAD_MEMORY_STRESS)
@@ -134,3 +134,12 @@ endif()
 file(GENERATE
   OUTPUT "${CMAKE_BINARY_DIR}/ferritecad-bridge-info-$<CONFIG>.txt"
   CONTENT "occt_library_dir=${_rust_occt_library_dir}\nocct_version=${OpenCASCADE_VERSION}\nocct_libraries=${_occt_libs_csv}\nbridge_dir=$<TARGET_FILE_DIR:ferritecad_occt_bridge>\nconfiguration=$<CONFIG>\ngenerator=${CMAKE_GENERATOR}\ncxx_compiler_id=${CMAKE_CXX_COMPILER_ID}\ncxx_compiler_version=${CMAKE_CXX_COMPILER_VERSION}\ncxx_compiler_target=${CMAKE_CXX_COMPILER_TARGET}\ncxx_flags=${CMAKE_CXX_FLAGS}\ncxx_flags_release=${CMAKE_CXX_FLAGS_RELEASE}\n")
+
+# Optional native geometry and exchange regression, independent of the viewer.
+add_executable(ferritecad_scale_test EXCLUDE_FROM_ALL tests/scale.cpp)
+target_include_directories(ferritecad_scale_test PRIVATE
+  ${OpenCASCADE_INCLUDE_DIR} ${OpenCASCADE_INCLUDE_DIRS})
+target_link_libraries(ferritecad_scale_test PRIVATE ferritecad_occt_bridge)
+if(FCAD_MEMORY_STRESS)
+  target_compile_definitions(ferritecad_scale_test PRIVATE FCAD_MEMORY_STRESS)
+endif()

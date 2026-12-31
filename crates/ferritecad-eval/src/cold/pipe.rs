@@ -30,7 +30,7 @@ fn delta(a: P, b: P) -> Result<V> {
 fn offset(p: P, v: V, s: f64) -> Result<P> {
     P::new(p.x + v.x * s, p.y + v.y * s, p.z + v.z * s)
 }
-fn tangent(r: &Run, end: bool) -> Result<V> {
+pub(super) fn tangent(r: &Run, end: bool) -> Result<V> {
     if let Some(b) = r.bend {
         b.axis
             .cross(delta(b.center, if end { r.end } else { r.start })?)?
@@ -172,7 +172,7 @@ impl RebuildResult {
     }
 }
 
-fn chain(
+pub(super) fn chain(
     id: ObjectId,
     seed: DatumReference,
     reversed: bool,

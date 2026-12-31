@@ -302,6 +302,8 @@ fn set_previous(payload: &mut ObjectPayload, previous: Option<ObjectId>) {
         ObjectPayload::KeepSolids(feature) => feature.previous = previous.expect("predecessor"),
         ObjectPayload::Body(_)
         | ObjectPayload::Sketch(_)
+        | ObjectPayload::DatumPoint(_)
+        | ObjectPayload::DatumAxis(_)
         | ObjectPayload::DatumPlane(_)
         | ObjectPayload::Parameter(_)
         | ObjectPayload::ImportedStep(_) => {

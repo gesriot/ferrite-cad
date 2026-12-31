@@ -21,6 +21,13 @@ pub(super) fn value(
 /// The same slot words in Values and in the list of parameter consumers.
 pub(super) fn slot(source: &Source, object: ObjectId, slot: ExpressionSlot) -> String {
     let (label, constraint) = match slot {
+        ExpressionSlot::DatumX => ("Datum X", None),
+        ExpressionSlot::DatumY => ("Datum Y", None),
+        ExpressionSlot::DatumZ => ("Datum Z", None),
+        ExpressionSlot::ScaleX => ("Scale X", None),
+        ExpressionSlot::ScaleY => ("Scale Y", None),
+        ExpressionSlot::ScaleZ => ("Scale Z", None),
+        ExpressionSlot::PatternOffset => ("Start offset", None),
         ExpressionSlot::TextHeight { curve } | ExpressionSlot::TextAngle { curve } => {
             let field = if matches!(slot, ExpressionSlot::TextHeight { .. }) {
                 "height"

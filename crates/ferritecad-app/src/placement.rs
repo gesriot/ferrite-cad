@@ -176,6 +176,10 @@ impl Editor {
         f.target = link.is_none().then(|| Target::new(source, body, id));
         f.saved = Some((link, motion.clone()));
         match motion {
+            Motion::Scale { .. } => {
+                self.form = None;
+                return false;
+            }
             Motion::Translate { x, y, z } => {
                 f.xyz = [x, y, z].map(|e| text(e, f.units.length_unit()))
             }

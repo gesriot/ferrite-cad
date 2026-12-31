@@ -271,8 +271,12 @@ fn check_semantic_references(
     };
 
     match &object.payload {
-        ObjectPayload::DatumPlane(plane) => {
-            if let crate::DatumPlane::Offset { from, .. } = plane {
+        ObjectPayload::DatumPlane(_)
+        | ObjectPayload::DatumAxis(_)
+        | ObjectPayload::DatumPoint(_) => {
+            if let ObjectPayload::DatumPlane(crate::DatumPlane::Offset { from, .. }) =
+                &object.payload
+            {
                 require(
                     *from,
                     DependencyRole::Plane,
@@ -281,7 +285,9 @@ fn check_semantic_references(
                     report,
                 );
             }
-            if let crate::DatumPlane::Face { result, .. } = plane {
+            if let ObjectPayload::DatumPlane(crate::DatumPlane::Face { result, .. }) =
+                &object.payload
+            {
                 match by_id.get(result) {
                     Some(found) if found.payload.kind().is_some_and(ObjectKind::is_feature) => {}
                     _ => report.error(
@@ -302,12 +308,10 @@ fn check_semantic_references(
                 }
             }
             let expected = object.payload.dependencies(object.id);
-            for (input, _) in plane.inputs() {
+            for (input, _) in object.payload.construction_inputs() {
                 let (id, role) = input.dependency();
                 match role {
-                    DependencyRole::Plane => {
-                        require(id, role, ObjectKind::DatumPlane, "datum plane", report)
-                    }
+                    DependencyRole::Plane => require(id, role, input.datum_kind(), "datum", report),
                     DependencyRole::Profile => {
                         require(id, role, ObjectKind::Sketch, "datum plane", report)
                     }
@@ -593,7 +597,7 @@ fn check_semantic_references(
                 let (id, role) = source.dependency();
                 match role {
                     DependencyRole::Plane => {
-                        require(id, role, ObjectKind::DatumPlane, "Motion", report)
+                        require(id, role, source.datum_kind(), "Motion", report)
                     }
                     DependencyRole::Profile => {
                         require(id, role, ObjectKind::Sketch, "Motion", report)
@@ -658,6 +662,28 @@ fn check_semantic_references(
             }
         }
         ObjectPayload::Pattern(p) => {
+            if let Some(source) = p.guide() {
+                let (id, role) = source.dependency();
+                match role {
+                    DependencyRole::Plane => {
+                        require(id, role, source.datum_kind(), "Pattern", report)
+                    }
+                    DependencyRole::Profile => {
+                        require(id, role, ObjectKind::Sketch, "Pattern", report)
+                    }
+                    _ if !by_id
+                        .get(&id)
+                        .is_some_and(|o| o.payload.kind().is_some_and(ObjectKind::is_feature)) =>
+                    {
+                        report.error(
+                            "pattern.guide",
+                            Some(object.id),
+                            "Select a model edge".to_owned(),
+                        )
+                    }
+                    _ => {}
+                }
+            }
             check_sweep_predecessor(
                 object,
                 crate::SolidOperation::Cut,
@@ -729,6 +755,12 @@ fn check_semantic_references(
             report,
         ),
         ObjectPayload::Pipe(p) => {
+            for source in p.references() {
+                let (id, role) = source.dependency();
+                if role == DependencyRole::Plane {
+                    require(id, role, source.datum_kind(), "Pipe", report);
+                }
+            }
             check_sweep_predecessor(object, p.operation, p.previous, by_id, edges, report);
             for dep in object.payload.dependencies(object.id) {
                 let id = dep.dependency;
@@ -791,6 +823,15 @@ fn check_semantic_references(
         }) => {
             let helix = matches!(object.payload, ObjectPayload::Helix(_));
             check_sweep_predecessor(object, *operation, *previous, by_id, edges, report);
+            if let crate::RevolveAxis::Datum(id) = axis {
+                require(
+                    *id,
+                    DependencyRole::Plane,
+                    ObjectKind::DatumAxis,
+                    "Axis",
+                    report,
+                );
+            }
             if let crate::RevolveAxis::Line(line) = axis {
                 let found = by_id.get(profile).and_then(|o| match &o.payload {
                     ObjectPayload::Sketch(s) => s.curves.iter().find(|c| c.id == *line),

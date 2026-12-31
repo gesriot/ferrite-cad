@@ -698,6 +698,10 @@ pub fn added_constraints(
             | ferritecad_document::EditChange::SetCombineTools { .. }
             | ferritecad_document::EditChange::SetKeepTools { .. }
             | ferritecad_document::EditChange::SetKeepSelection { .. }
+            | ferritecad_document::EditChange::AddDatumAxis { .. }
+            | ferritecad_document::EditChange::SetDatumAxis { .. }
+            | ferritecad_document::EditChange::AddDatumPoint { .. }
+            | ferritecad_document::EditChange::SetDatumPoint { .. }
             | ferritecad_document::EditChange::AddDatumPlane { .. }
             | ferritecad_document::EditChange::SetDatumPlane { .. }
             | ferritecad_document::EditChange::SetDatumFace { .. }

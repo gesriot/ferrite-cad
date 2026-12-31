@@ -108,9 +108,9 @@ pub(crate) fn actions(source: &ExtrudeEditSource, key: ModelKey) -> Vec<ModelEdi
         }
         Some(ObjectPayload::Pattern(pattern)) => out.push(match pattern.transform {
             PatternTransform::Mirror { .. } => ModelEdit::EditMirror,
-            PatternTransform::Linear { .. } | PatternTransform::Circular { .. } => {
-                ModelEdit::EditPattern
-            }
+            PatternTransform::AlongCurve(_)
+            | PatternTransform::Linear { .. }
+            | PatternTransform::Circular { .. } => ModelEdit::EditPattern,
         }),
         Some(ObjectPayload::Loft(_)) => out.push(ModelEdit::EditLoft),
         Some(ObjectPayload::MoveBody(_)) => out.push(ModelEdit::EditMove),
