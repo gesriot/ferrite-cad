@@ -36,6 +36,7 @@
 - [Expressions and named parameters](expressions.md)
 - [Native document format](file-format.md)
 - [Navigate the window](window.md)
+- [Russian interface](russian-interface.md)
 - [Work with a document](document-session.md)
 - [Work with several documents](document-tabs.md)
 - [Leave a form unfinished](unfinished-work.md)

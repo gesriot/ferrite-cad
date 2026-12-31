@@ -484,14 +484,19 @@ fn every_model_command_has_a_group_a_name_an_icon_and_help() {
     let mut icons = Vec::new();
     let context = egui::Context::default();
     for Group(title, items) in GROUPS {
-        assert!(!title.is_empty() && !items.is_empty());
+        assert!(!title.en.is_empty() && !title.ru.is_empty() && !items.is_empty());
         for item in *items {
             let cmd = item.command();
-            assert!(!cmd.help.is_empty() && !cmd.name.is_empty());
+            assert!(
+                !cmd.help.en.is_empty()
+                    && !cmd.help.ru.is_empty()
+                    && !cmd.name.en.is_empty()
+                    && !cmd.name.ru.is_empty()
+            );
             assert!(
                 !icons.contains(&cmd.icon),
                 "duplicate icon for {}",
-                cmd.name
+                cmd.name.en
             );
             let mut out = context.run_ui(egui::RawInput::default(), |ui| {
                 cmd.icon.paint(
@@ -508,10 +513,10 @@ fn every_model_command_has_a_group_a_name_an_icon_and_help() {
                     .iter()
                     .any(|s| !matches!(s.shape, egui::Shape::Noop)),
                 "missing icon for {}",
-                cmd.name
+                cmd.name.en
             );
             icons.push(cmd.icon);
-            names.push(cmd.name);
+            names.push(cmd.name.en);
         }
     }
     names.sort();
@@ -870,7 +875,7 @@ fn selected_sketch_explains_missing_centres_before_another_click() {
     context.row = Some((id, None, None));
     for tool in [Hole, Boss] {
         let mut editor = Editor::default();
-        Press(context.resolve(tool), tool)
+        Press(context.resolve(tool), tool, Language::English)
             .open(&shown, &mut editor)
             .expect("chooser");
         let ctx = egui::Context::default();

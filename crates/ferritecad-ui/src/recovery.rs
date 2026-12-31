@@ -4,6 +4,8 @@
 //! be recovered and what recovering it does belong to the window and the
 //! library behind it.
 
+use crate::i18n::{Language, ui_tr};
+
 /// The section's heading.
 pub const RECOVER_HEADING: &str = "Recover unsaved work";
 /// Opens the copy as a new unsaved document.
@@ -52,32 +54,37 @@ pub enum RecoveryChoice {
 
 /// Draws the list (when there is anything in it) and the copy line.
 pub fn recovery_panel(ui: &mut egui::Ui, panel: RecoveryPanel<'_>) -> RecoveryChoice {
+    let lang = Language::from_ui(ui);
     let mut choice = RecoveryChoice::Waiting;
     if !panel.offers.is_empty() || !panel.refused.is_empty() {
         ui.separator();
-        ui.strong(RECOVER_HEADING);
+        ui.strong(ui_tr!(lang, "Recover unsaved work"));
         if !panel.offers.is_empty() {
             ui.add(
-                egui::Label::new(
-                    "FerriteCAD ended without these documents being saved. Recovering one \
-                     opens its last recovery copy as a new unsaved document; your files are \
-                     not changed.",
-                )
+                egui::Label::new(ui_tr!(
+                    lang,
+                    "FerriteCAD ended without these documents being saved. Recovering one opens its last recovery copy as a new unsaved document; your files are not changed."
+                ))
                 .wrap(),
             );
         }
         for (index, offer) in panel.offers.iter().enumerate() {
             ui.horizontal_wrapped(|ui| {
-                ui.label(format!("{} – copy written {}", offer.name, offer.written))
-                    .on_hover_text(&offer.exact);
+                let line = match lang {
+                    Language::English => format!("{} – copy written {}", offer.name, offer.written),
+                    Language::Russian => {
+                        format!("{} – копия записана {}", offer.name, offer.written)
+                    }
+                };
+                ui.label(line).on_hover_text(&offer.exact);
                 if ui
-                    .add_enabled(panel.can_act, egui::Button::new(RECOVER))
+                    .add_enabled(panel.can_act, egui::Button::new(ui_tr!(lang, "Recover")))
                     .clicked()
                 {
                     choice = RecoveryChoice::Recover(index);
                 }
                 if ui
-                    .add_enabled(panel.can_act, egui::Button::new(DELETE_RECOVERY))
+                    .add_enabled(panel.can_act, egui::Button::new(ui_tr!(lang, "Delete…")))
                     .clicked()
                 {
                     choice = RecoveryChoice::Delete(index);
@@ -87,7 +94,7 @@ pub fn recovery_panel(ui: &mut egui::Ui, panel: RecoveryPanel<'_>) -> RecoveryCh
         for refused in panel.refused {
             ui.colored_label(ui.visuals().error_fg_color, refused);
         }
-        if ui.button(LATER).clicked() {
+        if ui.button(ui_tr!(lang, "Later")).clicked() {
             choice = RecoveryChoice::Later;
         }
     }

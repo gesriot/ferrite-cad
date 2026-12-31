@@ -45,10 +45,15 @@ pub(super) fn over_control(ctx: &egui::Context, point: egui::Pos2) -> bool {
     })
 }
 
-fn control(ui: &mut egui::Ui, rect: egui::Rect, name: &'static str) -> egui::Response {
+fn control(
+    ui: &mut egui::Ui,
+    rect: egui::Rect,
+    id: &'static str,
+    label: &'static str,
+) -> egui::Response {
     overlay(ui.ctx(), Hit::Button(rect));
-    let button = ui.interact(rect, ui.id().with(name), egui::Sense::click());
-    button.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, name));
+    let button = ui.interact(rect, ui.id().with(id), egui::Sense::click());
+    button.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, label));
     button
 }
 

@@ -44,9 +44,10 @@ pub(crate) enum Feedback {
 
 impl Feedback {
     pub(crate) fn draw(&self, ui: &mut egui::Ui, input: &Request, directional: bool) {
+        let lang = ferritecad_ui::Language::from_ui(ui);
         match self {
             Self::Ready(old) if **old == *input => {
-                ui.label("Preview shown.");
+                ui.label(crate::language::tr!(lang, "Preview shown."));
             }
             Self::Failed(old, reason) if **old == *input => {
                 let hint = directional
@@ -58,7 +59,7 @@ impl Feedback {
             // Nothing was started, for example because the form is out of date.
             Self::Idle => {}
             _ => {
-                ui.label("Calculating preview…");
+                ui.label(crate::language::tr!(lang, "Calculating preview…"));
             }
         }
     }
@@ -115,15 +116,23 @@ impl Sessions {
 
     /// Display a running time without replacing the saved outcome of the last command.
     pub(crate) fn activity_line(&self, ctx: &egui::Context) -> std::borrow::Cow<'_, str> {
+        let lang = ferritecad_ui::Language::of(ctx);
         if let Some(op) = &self.operation {
-            return crate::elapsed_line(ctx, &self.status, op.started);
+            let status = crate::language::phrases::translate_status(lang, &self.status);
+            return crate::elapsed_line(ctx, &status, op.started)
+                .into_owned()
+                .into();
         }
         if let Some(trial) = &self.trial
             && matches!(trial.phase, Phase::Computing(_) | Phase::Waiting(_))
         {
-            return crate::elapsed_line(ctx, "Calculating preview…", trial.started);
+            return crate::elapsed_line(
+                ctx,
+                crate::language::tr!(lang, "Calculating preview…"),
+                trial.started,
+            );
         }
-        self.status.as_str().into()
+        crate::language::phrases::translate_status(lang, &self.status)
     }
 
     /// Keep the viewport height stable when a drag starts and finishes.
@@ -133,6 +142,8 @@ impl Sessions {
         ctx: &egui::Context,
         line: &'a str,
     ) -> (std::borrow::Cow<'a, str>, std::borrow::Cow<'a, str>) {
+        let lang = ferritecad_ui::Language::of(ctx);
+        let line = crate::language::phrases::translate_status(lang, line);
         let document = self.activity_line(ctx);
         if self.status.is_empty()
             && self.operation.is_none()
@@ -140,7 +151,7 @@ impl Sessions {
         {
             (format!("{line}   {document}").into(), "".into())
         } else {
-            (line.into(), document)
+            (line, document)
         }
     }
 

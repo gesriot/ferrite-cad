@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! View-local selection tools. Only an explicit request traverses occluded geometry.
 mod ray;
+use crate::language::{Language, tr};
 use egui::Pos2;
 use ferritecad_viewport::{
     Camera, EdgePickId, FacePickId, Hovered, Marked, PickId, PixelRect, RenderSnapshot,
@@ -21,13 +22,13 @@ enum Filter {
 }
 
 impl Filter {
-    fn label(self) -> &'static str {
+    fn label(self, lang: Language) -> &'static str {
         match self {
-            Self::Any => "Selection filter",
-            Self::Vertices => "Vertices only",
-            Self::Edges => "Edges only",
-            Self::Faces => "Faces only",
-            Self::Bodies => "Bodies only",
+            Self::Any => tr!(lang, "Selection filter"),
+            Self::Vertices => tr!(lang, "Vertices only"),
+            Self::Edges => tr!(lang, "Edges only"),
+            Self::Faces => tr!(lang, "Faces only"),
+            Self::Bodies => tr!(lang, "Bodies only"),
         }
     }
     fn allows(self, kind: Self) -> bool {
@@ -170,8 +171,9 @@ impl Other {
         self.filter.apply(hit.into())
     }
     pub(crate) fn menu(&mut self, ui: &mut egui::Ui) -> bool {
+        let lang = Language::from_ui(ui);
         if let Some(at) = self.context
-            && ui.button("Select other…").clicked()
+            && ui.button(tr!(lang, "Select other…")).clicked()
         {
             self.requested = Some(at);
             ui.ctx().request_repaint();
@@ -197,6 +199,7 @@ impl Other {
     }
 
     fn controls(&mut self, ctx: &egui::Context, at: Pos2) {
+        let lang = Language::of(ctx);
         let old = self.filter;
         egui::Area::new(egui::Id::new("pick filter"))
             .fixed_pos(at)
@@ -204,7 +207,7 @@ impl Other {
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
                     let selected = self.filter != Filter::Any;
-                    let label = egui::RichText::new(self.filter.label());
+                    let label = egui::RichText::new(self.filter.label(lang));
                     let label = if selected {
                         label.strong().color(ui.visuals().warn_fg_color)
                     } else {
@@ -224,14 +227,14 @@ impl Other {
                                     &mut self.filter,
                                     f,
                                     if f == Filter::Any {
-                                        "All geometry"
+                                        tr!(lang, "All geometry")
                                     } else {
-                                        f.label()
+                                        f.label(lang)
                                     },
                                 );
                             }
                         });
-                    if selected && ui.button("Reset").clicked() {
+                    if selected && ui.button(tr!(lang, "Reset")).clicked() {
                         self.filter = Filter::Any;
                     }
                 });
@@ -322,6 +325,7 @@ impl Other {
             self.list = None;
             return;
         }
+        let lang = Language::of(ctx);
         let mut hot = None;
         let mut close = ctx.input(|i| i.key_pressed(egui::Key::Escape));
         let area = egui::Area::new(egui::Id::new("select other"))
@@ -331,13 +335,13 @@ impl Other {
             .show(ctx, |ui| {
                 egui::Frame::popup(ui.style()).show(ui, |ui| {
                     ui.horizontal(|ui| {
-                        ui.strong("Select other");
-                        if ui.small_button("Close").clicked() {
+                        ui.strong(tr!(lang, "Select other"));
+                        if ui.small_button(tr!(lang, "Close")).clicked() {
                             close = true;
                         }
                     });
                     if list.entries.is_empty() {
-                        ui.label("No matching geometry.");
+                        ui.label(tr!(lang, "No matching geometry."));
                     }
                     egui::ScrollArea::vertical()
                         .max_height(240.)
@@ -345,15 +349,19 @@ impl Other {
                             for entry in &list.entries {
                                 let s = entry.sample;
                                 let (kind, id) = match s.kind() {
-                                    Filter::Vertices => ("Vertex", s.vertex.to_raw()),
-                                    Filter::Edges => ("Edge", s.edge.to_raw()),
-                                    Filter::Faces => ("Face", s.face.to_raw()),
-                                    Filter::Bodies => ("Body", s.body.to_raw()),
+                                    Filter::Vertices => (tr!(lang, "Vertex"), s.vertex.to_raw()),
+                                    Filter::Edges => (tr!(lang, "Edge"), s.edge.to_raw()),
+                                    Filter::Faces => (tr!(lang, "Face"), s.face.to_raw()),
+                                    Filter::Bodies => (tr!(lang, "Body"), s.body.to_raw()),
                                     Filter::Any => continue,
                                 };
                                 let button = ui.selectable_label(
                                     false,
-                                    format!("{kind} {id}  ·  Part {}", entry.draw + 1),
+                                    format!(
+                                        "{kind} {id}  ·  {} {}",
+                                        tr!(lang, "Part"),
+                                        entry.draw + 1
+                                    ),
                                 );
                                 if button.hovered() {
                                     hot = Some(s);

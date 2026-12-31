@@ -449,14 +449,24 @@ impl Tabs {
         }
     }
 
+    #[cfg(test)]
     pub(crate) fn description(&self, active: &Sessions, tab: TabId) -> String {
+        self.description_in(active, tab, ferritecad_ui::Language::English)
+    }
+
+    pub(crate) fn description_in(
+        &self,
+        active: &Sessions,
+        tab: TabId,
+        lang: ferritecad_ui::Language,
+    ) -> String {
         self.all(active)
             .find(|s| s.tab() == tab)
             .and_then(Sessions::export_source)
             .map(|snapshot| {
                 let accepted = crate::dates::unix_ms(snapshot.accepted_at);
-                let date = crate::dates::Date::new(accepted, crate::dates::now());
-                format!("{} · Loaded {}", snapshot.contents, date.short)
+                let date = crate::dates::Date::new_in(accepted, crate::dates::now(), lang);
+                crate::language::phrases::tab_description(lang, &snapshot.contents, &date.short)
             })
             .unwrap_or_default()
     }

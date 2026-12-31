@@ -3,6 +3,8 @@
 //! and buttons only: which files there were, whether they may be reopened now and
 //! what reopening does belong to the window.
 
+use crate::i18n::{Language, ui_tr};
+
 /// The section's heading.
 pub const REOPEN_HEADING: &str = "Files open when FerriteCAD was last quit";
 /// Reopens the listed files, as saved on disk now.
@@ -52,20 +54,25 @@ pub fn reopen_panel(ui: &mut egui::Ui, panel: ReopenPanel<'_>) -> ReopenChoice {
     if panel.rows.is_empty() && panel.refused.is_none() && panel.report.is_empty() {
         return choice;
     }
+    let lang = Language::from_ui(ui);
     ui.separator();
     if !panel.rows.is_empty() {
-        ui.strong(REOPEN_HEADING);
+        ui.strong(ui_tr!(lang, "Files open when FerriteCAD was last quit"));
         ui.add(
-            egui::Label::new(
-                "Reopening opens each file as it is saved on disk now. Changes that were \
-                 discarded or never saved are not part of it; work a crash interrupted is \
-                 offered under Recover unsaved work.",
-            )
+            egui::Label::new(ui_tr!(
+                lang,
+                "Reopening opens each file as it is saved on disk now. Changes that were discarded or never saved are not part of it; work a crash interrupted is offered under Recover unsaved work."
+            ))
             .wrap(),
         );
         for row in panel.rows {
-            let shown = if row.shown { " (shown)" } else { "" };
-            ui.add(egui::Label::new(format!("{}{shown} – {}", row.name, row.folder)).wrap());
+            let line = match (lang, row.shown) {
+                (Language::English, true) => format!("{} (shown) – {}", row.name, row.folder),
+                (Language::English, false) => format!("{} – {}", row.name, row.folder),
+                (Language::Russian, true) => format!("{} (открыт) – {}", row.name, row.folder),
+                (Language::Russian, false) => format!("{} – {}", row.name, row.folder),
+            };
+            ui.add(egui::Label::new(line).wrap());
         }
     }
     if let Some(refused) = panel.refused {
@@ -77,12 +84,15 @@ pub fn reopen_panel(ui: &mut egui::Ui, panel: ReopenPanel<'_>) -> ReopenChoice {
     ui.horizontal_wrapped(|ui| {
         if !panel.rows.is_empty()
             && ui
-                .add_enabled(panel.can_act, egui::Button::new(REOPEN))
+                .add_enabled(
+                    panel.can_act,
+                    egui::Button::new(ui_tr!(lang, "Reopen saved files")),
+                )
                 .clicked()
         {
             choice = ReopenChoice::Reopen;
         }
-        if !panel.running && ui.button(NOT_NOW).clicked() {
+        if !panel.running && ui.button(ui_tr!(lang, "Not now")).clicked() {
             choice = ReopenChoice::NotNow;
         }
     });

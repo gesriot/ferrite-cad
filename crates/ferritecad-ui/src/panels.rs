@@ -10,6 +10,7 @@
 //! That split is what keeps a panel from becoming a second place where the
 //! camera moves.
 
+use crate::i18n::{Language, ui_tr};
 use ferritecad_viewport::{PickId, StandardView};
 
 /// What the command row was asked for while it was on screen.
@@ -372,7 +373,67 @@ impl Selected<'_> {
 
 // Name-only rows for the list. A STEP file may use the same name and basename
 // as another source. Keep both entries and disambiguate in catalogue order.
+fn translate_row_key(lang: Language, label: &'static str) -> &'static str {
+    match label {
+        "Kind" => ui_tr!(lang, "Kind"),
+        "Name" => ui_tr!(lang, "Name"),
+        "Object" => ui_tr!(lang, "Object"),
+        "Body" => ui_tr!(lang, "Body"),
+        "File" => ui_tr!(lang, "File"),
+        "Source" => ui_tr!(lang, "Source"),
+        "Definition" => ui_tr!(lang, "Definition"),
+        "Solids" => ui_tr!(lang, "Solids"),
+        "Geometry" => ui_tr!(lang, "Geometry"),
+        "Finding entity" => ui_tr!(lang, "Finding entity"),
+        "Validation" => ui_tr!(lang, "Validation"),
+        "Tessellation" => ui_tr!(lang, "Tessellation"),
+        "Feature" => ui_tr!(lang, "Feature"),
+        "Entity" => ui_tr!(lang, "Entity"),
+        "Digest" => ui_tr!(lang, "Digest"),
+        "Derivation" => ui_tr!(lang, "Derivation"),
+        "Tree row" => ui_tr!(lang, "Tree row"),
+        "Finding" => ui_tr!(lang, "Finding"),
+        "Refusal" => ui_tr!(lang, "Refusal"),
+        "Placement" => ui_tr!(lang, "Placement"),
+        "Bytes" => ui_tr!(lang, "Bytes"),
+        "Nodes" => ui_tr!(lang, "Nodes"),
+        "Geometries" => ui_tr!(lang, "Geometries"),
+        "Materials" => ui_tr!(lang, "Materials"),
+        "Sketch" => ui_tr!(lang, "Sketch"),
+        "Status" => ui_tr!(lang, "Status"),
+        "Degrees of freedom" => ui_tr!(lang, "Degrees of freedom"),
+        "Redundant" => ui_tr!(lang, "Redundant"),
+        other => other,
+    }
+}
+
+fn translate_row_value<'a>(lang: Language, label: &str, value: &'a str) -> &'a str {
+    if lang == Language::English {
+        return value;
+    }
+    match (label, value) {
+        ("Kind", "Body") => ui_tr!(lang, "Body"),
+        ("Kind", "Face") => ui_tr!(lang, "Face"),
+        ("Kind", "Edge") => ui_tr!(lang, "Edge"),
+        ("Kind", "Vertex") => ui_tr!(lang, "Vertex"),
+        ("Kind", "Imported definition") => ui_tr!(lang, "Imported definition"),
+        ("Geometry", "Imported geometry unavailable") => {
+            ui_tr!(lang, "Imported geometry unavailable")
+        }
+        ("Sketch", "Unnamed sketch") => ui_tr!(lang, "Unnamed sketch"),
+        ("Status", "Fully constrained") => ui_tr!(lang, "Fully constrained"),
+        ("Status", "Under-constrained") => ui_tr!(lang, "Under-constrained"),
+        ("Redundant", "None") => ui_tr!(lang, "None"),
+        _ => value,
+    }
+}
+
+#[cfg(test)]
 fn definition_labels(definitions: &[Selected<'_>]) -> Vec<String> {
+    definition_labels_in(definitions, Language::English)
+}
+
+fn definition_labels_in(definitions: &[Selected<'_>], lang: Language) -> Vec<String> {
     let mut labels = Vec::with_capacity(definitions.len());
     let mut seen = std::collections::HashMap::<String, (usize, usize)>::new();
     for definition in definitions {
@@ -383,20 +444,27 @@ fn definition_labels(definitions: &[Selected<'_>]) -> Vec<String> {
                 geometry_unavailable,
                 ..
             } => {
-                let mut line = name.unwrap_or("Imported definition").to_owned();
+                let mut line = name
+                    .unwrap_or_else(|| ui_tr!(lang, "Imported definition"))
+                    .to_owned();
                 if let Some(file) = source_file {
                     line.push_str(" · ");
                     line.push_str(file);
                 }
                 if geometry_unavailable.is_some() {
-                    line.push_str(" · geometry unavailable");
+                    line.push_str(match lang {
+                        Language::English => " · geometry unavailable",
+                        Language::Russian => " · геометрия недоступна",
+                    });
                 }
                 line
             }
             Selected::Body { name, .. }
             | Selected::Face { name, .. }
             | Selected::Edge { name, .. }
-            | Selected::Vertex { name, .. } => name.unwrap_or("Body").to_owned(),
+            | Selected::Vertex { name, .. } => {
+                name.unwrap_or_else(|| ui_tr!(lang, "Body")).to_owned()
+            }
         };
         let (first, count) = seen.entry(label.clone()).or_insert((labels.len(), 0));
         *count += 1;
@@ -427,11 +495,12 @@ pub fn definitions_panel(
     chosen: Option<usize>,
     offers: &[RowVisibility],
 ) -> Rows {
+    let lang = Language::from_ui(ui);
     let mut rows = Rows::default();
     if definitions.is_empty() {
         // A document with nothing in it says so. Offering an empty list with
         // no explanation would look like a list that failed to load.
-        ui.label("No definitions");
+        ui.label(ui_tr!(lang, "No definitions"));
         return rows;
     }
 
@@ -441,9 +510,12 @@ pub fn definitions_panel(
             let mut layout = crate::scroll_rows::ScrollRows::new(ui, viewport);
             let control_width =
                 |label| layout.button_size(ui, label).x + ui.spacing().item_spacing.x;
-            let hide_width = control_width("Hide");
-            let show_width = control_width("Show");
-            for (row, label) in definition_labels(definitions).into_iter().enumerate() {
+            let hide_width = control_width(ui_tr!(lang, "Hide"));
+            let show_width = control_width(ui_tr!(lang, "Show"));
+            for (row, label) in definition_labels_in(definitions, lang)
+                .into_iter()
+                .enumerate()
+            {
                 // Every definition, whether or not it is being drawn: a list
                 // that dropped what was hidden would be a list with no way
                 // back to it, and the hidden ones are exactly what a person
@@ -454,7 +526,10 @@ pub fn definitions_panel(
                 let original = label.clone();
                 let mut summary = label;
                 if is_hidden {
-                    summary.push_str(" · hidden");
+                    summary.push_str(match lang {
+                        Language::English => " · hidden",
+                        Language::Russian => " · скрыто",
+                    });
                 }
                 let mut size = layout.button_size(ui, &summary);
                 size.x += match offer {
@@ -471,7 +546,7 @@ pub fn definitions_panel(
                 // this draws what it was given and reports what was pressed.
                 let response = ui
                     .horizontal(|ui| {
-                        if let Some((label, _)) = offer.control()
+                        if let Some((label, _)) = offer.control(lang)
                             && ui.small_button(label).clicked()
                         {
                             rows.visibility = Some(offer);
@@ -563,11 +638,11 @@ impl RowVisibility {
     }
 
     /// What the control on this row says, and what pressing it asks for.
-    fn control(self) -> Option<(&'static str, PickId)> {
+    fn control(self, lang: Language) -> Option<(&'static str, PickId)> {
         match self {
             Self::Neither => None,
-            Self::Hide(pick) => Some(("Hide", pick)),
-            Self::Show(pick) => Some(("Show", pick)),
+            Self::Hide(pick) => Some((ui_tr!(lang, "Hide"), pick)),
+            Self::Show(pick) => Some((ui_tr!(lang, "Show"), pick)),
         }
     }
 }
@@ -578,10 +653,11 @@ impl RowVisibility {
 /// clicking away from the model; a panel that could change the selection would
 /// be a second place where it is decided.
 pub fn selection_inspector(ui: &mut egui::Ui, selected: Option<Selected<'_>>) {
+    let lang = Language::from_ui(ui);
     let Some(selected) = selected else {
         // Said rather than left blank: an empty strip is indistinguishable
         // from an interface that has stopped working.
-        ui.label("Nothing selected");
+        ui.label(ui_tr!(lang, "Nothing selected"));
         return;
     };
 
@@ -590,6 +666,7 @@ pub fn selection_inspector(ui: &mut egui::Ui, selected: Option<Selected<'_>>) {
 
 /// Keep the owning history row and the picked topology under one disclosure.
 pub fn selection_with_row(ui: &mut egui::Ui, selected: Selected<'_>, row: Option<String>) {
+    let lang = Language::from_ui(ui);
     let mut rows = selected.rows();
     if let Some(id) = row
         && !rows.iter().any(|(_, value)| *value == id)
@@ -612,27 +689,31 @@ pub fn selection_with_row(ui: &mut egui::Ui, selected: Selected<'_>, row: Option
     };
     for (label, value) in &rows {
         if !private(label) {
-            ui.label(format!("{label}  {value}"));
+            let shown_label = translate_row_key(lang, label);
+            let shown_value = translate_row_value(lang, label, value);
+            ui.label(format!("{shown_label}  {shown_value}"));
         }
     }
-    ui.collapsing("Identifiers", |ui| {
-        if ui.small_button("Copy definition").clicked() {
-            ui.ctx().copy_text(selected.summary());
-        }
-        for (i, (label, value)) in rows.iter().enumerate() {
-            if private(label) {
-                ui.push_id(i, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.label(*label);
-                        if ui.small_button("Copy").clicked() {
-                            ui.ctx().copy_text(value.clone());
-                        }
-                    });
-                    ui.add(egui::Label::new(egui::RichText::new(value).monospace()).wrap());
-                });
+    egui::CollapsingHeader::new(ui_tr!(lang, "Identifiers"))
+        .id_salt("Identifiers")
+        .show(ui, |ui| {
+            if ui.small_button(ui_tr!(lang, "Copy definition")).clicked() {
+                ui.ctx().copy_text(selected.summary());
             }
-        }
-    });
+            for (i, (label, value)) in rows.iter().enumerate() {
+                if private(label) {
+                    ui.push_id(i, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.label(translate_row_key(lang, label));
+                            if ui.small_button(ui_tr!(lang, "Copy")).clicked() {
+                                ui.ctx().copy_text(value.clone());
+                            }
+                        });
+                        ui.add(egui::Label::new(egui::RichText::new(value).monospace()).wrap());
+                    });
+                }
+            }
+        });
 }
 
 /// What one solve found out about one sketch, in words a window can print.
@@ -773,16 +854,6 @@ pub struct ExportOutcome<'a> {
     pub omissions: &'a [OmittedDefinition<'a>],
 }
 
-/// What a section reporting an export calls itself.
-const EXPORT: &str = "Export";
-
-/// What the part of that section listing what is not in the file calls itself.
-///
-/// Said as its own heading rather than folded into the line above: a file was
-/// published, which is one fact, and that it is not the whole document is
-/// another.
-const MISSING_GEOMETRY: &str = "Missing geometry";
-
 /// What the last export is doing or did, and nothing else.
 ///
 /// Read-only, like every other section here: no row can be chosen and there is
@@ -793,7 +864,8 @@ pub fn export_panel(ui: &mut egui::Ui, outcome: Option<ExportOutcome<'_>>) {
     let Some(outcome) = outcome else {
         return;
     };
-    ui.label(EXPORT);
+    let lang = Language::from_ui(ui);
+    ui.label(ui_tr!(lang, "Export"));
     if let Some(details) = outcome.step {
         ui.add(egui::Label::new(outcome.line).wrap());
         ui.add(egui::Label::new(details).wrap());
@@ -805,7 +877,7 @@ pub fn export_panel(ui: &mut egui::Ui, outcome: Option<ExportOutcome<'_>>) {
             .num_columns(2)
             .show(ui, |ui| {
                 for (label, value) in file.rows() {
-                    ui.label(label);
+                    ui.label(translate_row_key(lang, label));
                     ui.add(egui::Label::new(value).truncate());
                     ui.end_row();
                 }
@@ -814,10 +886,10 @@ pub fn export_panel(ui: &mut egui::Ui, outcome: Option<ExportOutcome<'_>>) {
     if let Some(file) = outcome.stl {
         egui::Grid::new("stl published file").show(ui, |ui| {
             for (label, value) in [
-                ("File", file.destination.to_owned()),
-                ("Body", file.body.to_owned()),
-                ("Triangles", file.triangles.to_string()),
-                ("Bytes", file.bytes.to_string()),
+                (ui_tr!(lang, "File"), file.destination.to_owned()),
+                (ui_tr!(lang, "Body"), file.body.to_owned()),
+                (ui_tr!(lang, "Triangles"), file.triangles.to_string()),
+                (ui_tr!(lang, "Bytes"), file.bytes.to_string()),
             ] {
                 ui.label(label);
                 ui.label(value);
@@ -826,7 +898,7 @@ pub fn export_panel(ui: &mut egui::Ui, outcome: Option<ExportOutcome<'_>>) {
         });
     }
     if !outcome.omissions.is_empty() {
-        ui.label(MISSING_GEOMETRY);
+        ui.label(ui_tr!(lang, "Missing geometry"));
         // Scrolled rather than cut short: a partial export of a large assembly
         // can be missing more definitions than fit, and every one of them has
         // to be reachable.
@@ -839,7 +911,7 @@ pub fn export_panel(ui: &mut egui::Ui, outcome: Option<ExportOutcome<'_>>) {
                         .num_columns(2)
                         .show(ui, |ui| {
                             for (label, value) in omission.rows() {
-                                ui.label(label);
+                                ui.label(translate_row_key(lang, label));
                                 ui.add(egui::Label::new(value).truncate());
                                 ui.end_row();
                             }
@@ -882,9 +954,6 @@ pub const CREATE_DOCUMENT: &str = "Create document";
 /// is a number somebody has to guess about, and lengths are stored in
 /// millimetres whatever the document is later asked to display.
 pub const LENGTH_UNIT: &str = "mm";
-
-/// What a section reporting a new document calls itself.
-const CREATED: &str = "New document";
 
 /// What a new document is to contain, as far as the form is concerned.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -1020,7 +1089,8 @@ pub fn create_panel(ui: &mut egui::Ui, line: Option<&str>) {
     let Some(line) = line else {
         return;
     };
-    ui.label(CREATED);
+    let lang = Language::from_ui(ui);
+    ui.label(ui_tr!(lang, "New document"));
     ui.add(egui::Label::new(line).wrap());
     ui.separator();
 }
@@ -1080,9 +1150,6 @@ pub fn replace_confirmation(ui: &mut egui::Ui, destination: Option<&str>) -> Rep
 /// either.
 const UNNAMED: &str = "Unnamed sketch";
 
-/// What a section with nothing to report says.
-const NOTHING_SOLVED: &str = "No solved constrained sketches";
-
 impl SolvedSketch<'_> {
     /// The lines to put on screen, in order.
     ///
@@ -1136,9 +1203,13 @@ pub fn sketch_solves_panel(
     sketches: &[SolvedSketch<'_>],
     conflicts: &[ConflictedSketch<'_>],
 ) {
-    ui.label("Sketch solves");
+    let lang = Language::from_ui(ui);
+    ui.label(ui_tr!(lang, "Sketch solves"));
     for sketch in conflicts {
-        ui.label(format!("{} · Constraint conflict", sketch.name));
+        ui.label(match lang {
+            Language::English => format!("{} · Constraint conflict", sketch.name),
+            Language::Russian => format!("{} · Конфликт ограничений", sketch.name),
+        });
         ui.monospace(sketch.object);
         for constraint in sketch.constraints {
             ui.label(constraint.says);
@@ -1149,7 +1220,7 @@ pub fn sketch_solves_panel(
         // Said rather than left blank, for the same reason an empty list of
         // definitions says so: a section that draws nothing is
         // indistinguishable from one that failed.
-        ui.label(NOTHING_SOLVED);
+        ui.label(ui_tr!(lang, "No solved constrained sketches"));
         return;
     }
 
@@ -1168,7 +1239,7 @@ pub fn sketch_solves_panel(
                 .round_to_pixels(ui.pixels_per_point());
             let row_height = line.max(ui.spacing().interact_size.y);
             for sketch in sketches {
-                let report = ReportLayout::measure(ui, sketch, row_height);
+                let report = ReportLayout::measure(ui, sketch, row_height, lang);
                 #[cfg(test)]
                 crate::scroll_rows::tests::report_size(report.size);
                 if layout.place(ui, report.size, false, 1) {
@@ -1191,7 +1262,7 @@ struct ReportLayout {
 }
 
 impl ReportLayout {
-    fn measure(ui: &egui::Ui, sketch: &SolvedSketch<'_>, height: f32) -> Self {
+    fn measure(ui: &egui::Ui, sketch: &SolvedSketch<'_>, height: f32, lang: Language) -> Self {
         use egui::emath::GuiRounding as _;
         let gap = ui.spacing().item_spacing;
         let min_width = ui.spacing().interact_size.x;
@@ -1213,9 +1284,11 @@ impl ReportLayout {
             .rows()
             .into_iter()
             .map(|(label, value)| {
-                let label = measure(label, egui::TextWrapMode::Extend, f32::INFINITY);
+                let shown_label = translate_row_key(lang, label);
+                let shown_value = translate_row_value(lang, label, &value).to_owned();
+                let label = measure(shown_label, egui::TextWrapMode::Extend, f32::INFINITY);
                 labels = labels.max(label.size().x.round_ui());
-                (label, value)
+                (label, shown_value)
             })
             .collect();
         let available = (ui.available_width() - labels - gap.x).max(0.);
@@ -1348,6 +1421,7 @@ pub struct Activity<'a> {
 /// Keep activity below the controls so a failed first Open remains visible
 /// even in a narrow window. File names and errors may need several lines.
 pub fn activity_lines(ui: &mut egui::Ui, activity: Activity<'_>) -> Chosen {
+    let lang = Language::from_ui(ui);
     let mut chosen = Chosen::default();
     let stoppable = activity.progress.is_some()
         || activity.can_cancel_create
@@ -1356,24 +1430,27 @@ pub fn activity_lines(ui: &mut egui::Ui, activity: Activity<'_>) -> Chosen {
     if stoppable {
         ui.horizontal_wrapped(|ui| {
             if let Some(fraction) = activity.progress {
-                chosen.cancel = ui.button("Cancel").clicked();
+                chosen.cancel = ui.button(ui_tr!(lang, "Cancel")).clicked();
                 ui.add(egui::ProgressBar::new(fraction).desired_width(80.0));
             }
             if activity.can_cancel_create {
-                chosen.cancel_create = ui.button("Cancel creation").clicked();
+                chosen.cancel_create = ui.button(ui_tr!(lang, "Cancel creation")).clicked();
             }
             if activity.can_cancel_document {
-                chosen.cancel_document = ui.button("Cancel operation").clicked();
+                chosen.cancel_document = ui.button(ui_tr!(lang, "Cancel operation")).clicked();
             }
             if activity.can_cancel_export {
-                chosen.cancel_export = ui.button(CANCEL_EXPORT).clicked();
+                chosen.cancel_export = ui.button(ui_tr!(lang, "Cancel export")).clicked();
             }
         });
     }
     ui.horizontal_wrapped(|ui| {
         ui.add(egui::Label::new(activity.line).wrap());
         if activity.dirty {
-            ui.label("Unsaved changes: the file on disk is unchanged until you Save.");
+            ui.label(ui_tr!(
+                lang,
+                "Unsaved changes: the file on disk is unchanged until you Save."
+            ));
         }
     });
     if !activity.document_line.is_empty() {

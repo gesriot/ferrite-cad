@@ -213,7 +213,7 @@ fn command_buttons_route_one_press_and_stay_put_when_busy() {
             );
         };
         for action in files(ready) {
-            check(action.command.name, action.apply);
+            check(action.command.name.en, action.apply);
         }
         assert!(bounds("Export STEP…").bottom() <= bounds(panel::EXPORT_FBX).top());
         assert!(bounds(panel::EXPORT_FBX).bottom() <= bounds("Export STL…").top());

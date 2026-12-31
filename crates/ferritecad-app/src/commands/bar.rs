@@ -20,6 +20,7 @@ use ferritecad_ui::{ModelEdit, ModelKey, ModelNavigation};
 use ferritecad_viewport::RenderSnapshot;
 pub(crate) use target::Target;
 
+use crate::language::{Language, phrases, text, tr};
 use crate::ribbon::{self, Command, Group, Icon, Tile};
 use crate::step_import::Next;
 
@@ -29,75 +30,75 @@ macro_rules! tools {
         #[derive(Clone, Copy, Debug, PartialEq, Eq)]
         pub(crate) enum Tool { $($($tool,)+)+ }
         use Tool::*;
-        const GROUPS: &[Group<Tool>] = &[$(Group($group, &[$($tool,)+]),)+];
+        const GROUPS: &[Group<Tool>] = &[$(Group(text!($group), &[$($tool,)+]),)+];
         impl Tool {
             pub(crate) fn command(self) -> Command {
-                match self { $($($tool => Command::new($name, Icon::$icon, $help, $key),)+)+ }
+                match self { $($($tool => Command::new($name, Icon::$icon, text!($help), $key),)+)+ }
             }
             #[cfg(test)]
-            fn label(self) -> &'static str { self.command().name }
+            fn label(self) -> &'static str { self.command().name.en }
         }
     };
 }
 
 tools! {
     "Sketches" => [
-        NewSketch(ModelEdit::NewSketch.label(), Sketch, "Start a sketch on a plane or a selected planar face.", "K"),
-        Sketch(ModelEdit::Sketch.label(), Edit, "Edit the geometry and dimensions of a sketch.", ""),
-        Plane("Plane…", Plane, "Create a reference plane, axis or point.", ""),
+        NewSketch(ModelEdit::NewSketch.text(), Sketch, "Start a sketch on a plane or a selected planar face.", "K"),
+        Sketch(ModelEdit::Sketch.text(), Edit, "Edit the geometry and dimensions of a sketch.", ""),
+        Plane(text!("Plane…"), Plane, "Create a reference plane, axis or point.", ""),
     ],
     "Create" => [
-        Extrude(ModelEdit::Extrude.label(), Extrude, "Extend a profile in a straight line.", "E"),
-        Revolve(ModelEdit::Revolve.label(), Revolve, "Turn a profile around an axis.", "R"),
-        Rib("Rib…", Rib, "Make a reinforcing web from an open sketch between walls.", ""),
-        Boss("Boss…", Boss, "Build solid or hollow posts at sketch points.", ""),
-        Text("Text…", Text, "Emboss or engrave text on the selected planar face.", ""),
-        Hole("Hole…", Hole, "Make holes at sketch points.", "H"),
-        Sweep(ModelEdit::Sweep.label(), Sweep, "Carry a section along a path.", ""),
-        Pipe("Pipe…", Pipe, "Bend a tube, rod or sketch section through points or along edges.", ""),
-        Loft(ModelEdit::Loft.label(), Loft, "Join a series of profiles into a solid.", ""),
-        Helix(ModelEdit::Helix.label(), Helix, "Sweep a section along a helix.", ""),
+        Extrude(ModelEdit::Extrude.text(), Extrude, "Extend a profile in a straight line.", "E"),
+        Revolve(ModelEdit::Revolve.text(), Revolve, "Turn a profile around an axis.", "R"),
+        Rib(text!("Rib…"), Rib, "Make a reinforcing web from an open sketch between walls.", ""),
+        Boss(text!("Boss…"), Boss, "Build solid or hollow posts at sketch points.", ""),
+        Text(text!("Text…"), Text, "Emboss or engrave text on the selected planar face.", ""),
+        Hole(text!("Hole…"), Hole, "Make holes at sketch points.", "H"),
+        Sweep(ModelEdit::Sweep.text(), Sweep, "Carry a section along a path.", ""),
+        Pipe(text!("Pipe…"), Pipe, "Bend a tube, rod or sketch section through points or along edges.", ""),
+        Loft(ModelEdit::Loft.text(), Loft, "Join a series of profiles into a solid.", ""),
+        Helix(ModelEdit::Helix.text(), Helix, "Sweep a section along a helix.", ""),
     ],
     "Modify" => [
-        Fillet("Fillet…", Fillet, "Round edges on a body.", "F"),
-        Chamfer("Chamfer…", Chamfer, "Bevel edges on a body.", "C"),
-        Shell(ModelEdit::Shell.label(), Shell, "Hollow a body and set its wall thickness.", "W"),
-        Draft(ModelEdit::Draft.label(), Draft, "Tilt faces by a draft angle.", ""),
-        Cut("Cut…", Cut, "Remove material with a circular cut.", ""),
+        Fillet(text!("Fillet…"), Fillet, "Round edges on a body.", "F"),
+        Chamfer(text!("Chamfer…"), Chamfer, "Bevel edges on a body.", "C"),
+        Shell(ModelEdit::Shell.text(), Shell, "Hollow a body and set its wall thickness.", "W"),
+        Draft(ModelEdit::Draft.text(), Draft, "Tilt faces by a draft angle.", ""),
+        Cut(text!("Cut…"), Cut, "Remove material with a circular cut.", ""),
     ],
     "Repeat" => [
-        Pattern(ModelEdit::Pattern.label(), Pattern, "Repeat a feature or body in a pattern.", ""),
-        Mirror(ModelEdit::Mirror.label(), Mirror, "Reflect a feature or body across a plane.", ""),
+        Pattern(ModelEdit::Pattern.text(), Pattern, "Repeat a feature or body in a pattern.", ""),
+        Mirror(ModelEdit::Mirror.text(), Mirror, "Reflect a feature or body across a plane.", ""),
     ],
     "Bodies" => [
-        Combine("Combine…", Combine, "Join, subtract or intersect bodies.", ""),
-        Move("Move…", Move, "Translate or rotate a body.", "M"),
-        Scale("Scale…", Scale, "Resize a body or compensate for shrinkage.", ""),
-        Copy("Copy…", Copy, "Place a copy of a body or feature.", ""),
-        Split("Split…", Split, "Divide a body with a plane.", ""),
-        Keep("Keep solid pieces", Keep, "Keep all solids or the piece containing a selected face.", ""),
+        Combine(text!("Combine…"), Combine, "Join, subtract or intersect bodies.", ""),
+        Move(text!("Move…"), Move, "Translate or rotate a body.", "M"),
+        Scale(text!("Scale…"), Scale, "Resize a body or compensate for shrinkage.", ""),
+        Copy(text!("Copy…"), Copy, "Place a copy of a body or feature.", ""),
+        Split(text!("Split…"), Split, "Divide a body with a plane.", ""),
+        Keep(text!("Keep solid pieces"), Keep, "Keep all solids or the piece containing a selected face.", ""),
     ],
     "Faces" => [
-        Thread(ModelEdit::Thread.label(), Thread, "Thread a shaft or a hole on a cylindrical face.", ""),
-        Lip(ModelEdit::Lip.label(), Lip, "Add a lip to a wall and cut a matching groove in the lid.", ""),
-        Snap(ModelEdit::Snap.label(), Snap, "Add a hook and a matching window or ledge on another body.", ""),
-        Joint(ModelEdit::Joint.label(), Joint, "Add fingers and matching sockets to two plate ends.", ""),
-        Grid(ModelEdit::Grid.label(), Grid, "Cut a grid of openings in a flat face.", ""),
-        MoveFaces(ModelEdit::MoveFaces.label(), MoveFaces, "Push or pull faces of a body along their normals.", "Q"),
-        DeleteFaces(ModelEdit::DeleteFaces.label(), DeleteFaces, "Remove a hole, a pocket or a round and close the gap.", ""),
+        Thread(ModelEdit::Thread.text(), Thread, "Thread a shaft or a hole on a cylindrical face.", ""),
+        Lip(ModelEdit::Lip.text(), Lip, "Add a lip to a wall and cut a matching groove in the lid.", ""),
+        Snap(ModelEdit::Snap.text(), Snap, "Add a hook and a matching window or ledge on another body.", ""),
+        Joint(ModelEdit::Joint.text(), Joint, "Add fingers and matching sockets to two plate ends.", ""),
+        Grid(ModelEdit::Grid.text(), Grid, "Cut a grid of openings in a flat face.", ""),
+        MoveFaces(ModelEdit::MoveFaces.text(), MoveFaces, "Push or pull faces of a body along their normals.", "Q"),
+        DeleteFaces(ModelEdit::DeleteFaces.text(), DeleteFaces, "Remove a hole, a pocket or a round and close the gap.", ""),
     ],
     "Reference" => [
-        Axis("Axis…", Axis, "Construct an axis for rotations and patterns.", ""),
-        Point("Point…", DatumPoint, "Construct a point for paths and reference geometry.", ""),
+        Axis(text!("Axis…"), Axis, "Construct an axis for rotations and patterns.", ""),
+        Point(text!("Point…"), DatumPoint, "Construct a point for paths and reference geometry.", ""),
     ],
-    "Data" => [Parameters("Parameters…", Parameters, "View and edit named parameters.", "")],
+    "Data" => [Parameters(text!("Parameters…"), Parameters, "View and edit named parameters.", "")],
     // Last, so a narrow window drops the names of these self-evident icons first.
     "Shapes" => [
-        Block("Box…", Block, "Set the length, width and height of a box.", ""),
-        Cylinder("Cylinder…", Cylinder, "Extrude a circle to a given height.", ""),
-        Sphere("Sphere…", Sphere, "Turn a semicircle about its diameter.", ""),
-        Cone("Cone…", Cone, "Set the base radius and height of a cone.", ""),
-        Torus("Torus…", Torus, "Set the major radius and tube radius of a ring.", ""),
+        Block(text!("Box…"), Block, "Set the length, width and height of a box.", ""),
+        Cylinder(text!("Cylinder…"), Cylinder, "Extrude a circle to a given height.", ""),
+        Sphere(text!("Sphere…"), Sphere, "Turn a semicircle about its diameter.", ""),
+        Cone(text!("Cone…"), Cone, "Set the base radius and height of a cone.", ""),
+        Torus(text!("Torus…"), Torus, "Set the major radius and tube radius of a ring.", ""),
     ],
 }
 
@@ -159,6 +160,7 @@ pub(crate) struct Context<'frame, 'a> {
     idle: Availability,
     row: Option<ModelKey>,
     pick: Pick<'a>,
+    lang: Language,
 }
 
 #[derive(Debug, PartialEq)]
@@ -199,7 +201,17 @@ impl<'frame, 'a> Context<'frame, 'a> {
             idle,
             row: navigation.filter(|_| !picture).and_then(|nav| nav.selected),
             pick: if picture { scene.pick } else { Pick::None },
+            lang: Language::English,
         }
+    }
+
+    pub(crate) fn with_language(mut self, lang: Language) -> Self {
+        self.lang = lang;
+        self
+    }
+
+    fn err(&self, message: String) -> String {
+        phrases::translate_refusal(self.lang, &message).into_owned()
     }
 
     fn sketch(&self, source: &Source) -> Result<ObjectId, String> {
@@ -218,7 +230,7 @@ impl<'frame, 'a> Context<'frame, 'a> {
         {
             return Ok(sketch.id);
         }
-        Err("Select a sketch in the model tree.".into())
+        Err(tr!(self.lang, "Select a sketch in the model tree.").into())
     }
 
     fn body(&self, source: &Source) -> Result<ObjectId, String> {
@@ -228,23 +240,27 @@ impl<'frame, 'a> Context<'frame, 'a> {
                 .row
                 .and_then(|key| super::history_body(source, key))
                 .map(|(id, _)| id)
-                .ok_or("Select a body, a feature or geometry on the body.")?,
+                .ok_or(tr!(
+                    self.lang,
+                    "Select a body, a feature or geometry on the body."
+                ))?,
         };
         if self.scene.hidden(body) {
-            return Err("Show this body or choose a visible body.".into());
+            return Err(tr!(self.lang, "Show this body or choose a visible body.").into());
         }
         Ok(body)
     }
 
     fn resolve_input(&self, tool: Tool) -> Result<Start<'a>, String> {
+        let lang = self.lang;
         let source = self
             .scene
             .edit_source
-            .ok_or("Open or create a document first.")?;
+            .ok_or(tr!(lang, "Open or create a document first."))?;
         if self.scene.document.is_none() {
-            return Err("Wait for the current document to open.".into());
+            return Err(tr!(lang, "Wait for the current document to open.").into());
         }
-        super::editing_available(source, self.idle)?;
+        super::editing_available(source, self.idle).map_err(|e| self.err(e))?;
         match tool {
             Keep => {
                 if source.objects.iter().any(|o| {
@@ -253,12 +269,12 @@ impl<'frame, 'a> Context<'frame, 'a> {
                 }) {
                     Ok(Start::Keep)
                 } else {
-                    Err("Create a solid body first.".into())
+                    Err(tr!(lang, "Create a solid body first.").into())
                 }
             }
             Block | Cylinder | Sphere | Cone | Torus => {
                 if !ferritecad_eval::solver_available() {
-                    return Err("Driving dimensions need a sketch solver.".into());
+                    return Err(tr!(lang, "Driving dimensions need a sketch solver.").into());
                 }
                 let shape = match tool {
                     Block => Shape::Box,
@@ -268,7 +284,7 @@ impl<'frame, 'a> Context<'frame, 'a> {
                     _ => Shape::Torus,
                 };
                 if let Pick::Face(body, names, Some(frame), _) = self.pick {
-                    let name = Kind::Face.unique(names)?;
+                    let name = Kind::Face.unique(names).map_err(|e| self.err(e))?;
                     let face = Kind::Face.reference(name).reference;
                     return Ok(Start::Basic(
                         shape,
@@ -290,7 +306,7 @@ impl<'frame, 'a> Context<'frame, 'a> {
                         .datum_planes
                         .iter()
                         .find(|p| p.0 == id)
-                        .ok_or("Select a built plane.")?
+                        .ok_or(tr!(lang, "Select a built plane."))?
                         .1;
                     return Ok(Start::Basic(shape, Support::Plane(id), frame));
                 }
@@ -298,22 +314,26 @@ impl<'frame, 'a> Context<'frame, 'a> {
             }
             Text => {
                 let Pick::Face(body, names, Some(frame), _) = self.pick else {
-                    return Err("Select a planar face for text.".into());
+                    return Err(tr!(lang, "Select a planar face for text.").into());
                 };
                 if self.scene.hidden(body) {
-                    return Err("Show this body or click a visible face.".into());
+                    return Err(tr!(lang, "Show this body or click a visible face.").into());
                 }
-                Ok(Start::Lettering(body, Kind::Face.unique(names)?, frame))
+                Ok(Start::Lettering(
+                    body,
+                    Kind::Face.unique(names).map_err(|e| self.err(e))?,
+                    frame,
+                ))
             }
             NewSketch => {
                 if let Pick::Face(id, names, frame, _) = self.pick {
                     if self.scene.hidden(id) {
-                        return Err("Show this body or click a visible face.".into());
+                        return Err(tr!(lang, "Show this body or click a visible face.").into());
                     }
-                    let name = Kind::Face.unique(names)?;
+                    let name = Kind::Face.unique(names).map_err(|e| self.err(e))?;
                     return Ok(Start::Face(
                         name,
-                        frame.ok_or("Select a planar face for a sketch.")?,
+                        frame.ok_or(tr!(lang, "Select a planar face for a sketch."))?,
                     ));
                 }
                 let plane = self.row.map(|k| k.0).filter(|id| {
@@ -340,7 +360,7 @@ impl<'frame, 'a> Context<'frame, 'a> {
                 });
                 if !matches!(link, Some(ferritecad_document::CopySource::Feature(_)))
                     && !source.objects.iter().any(|o| o.id == id && matches!(&o.payload, ObjectPayload::Body(b) if b.shown_feature().is_some())) {
-                    return Err("Select a Body with a solid.".into());
+                    return Err(tr!(lang, "Select a Body with a solid.").into());
                 }
                 if tool == Split {
                     Ok(Start::Split(id))
@@ -351,16 +371,19 @@ impl<'frame, 'a> Context<'frame, 'a> {
             Combine => Ok(Start::Combine(self.body(source).ok())),
             Sketch | Extrude | Revolve | Loft | Sweep | Helix | Rib | Boss | Hole => {
                 let id = self.sketch(source)?;
-                let accepted = self.scene.sketches.ok_or("Wait for the current drawing.")?;
+                let accepted = self
+                    .scene
+                    .sketches
+                    .ok_or(tr!(lang, "Wait for the current drawing."))?;
                 if !accepted.matches_version(source.version) {
-                    return Err("Wait for the current drawing.".into());
+                    return Err(tr!(lang, "Wait for the current drawing.").into());
                 }
                 if tool == Sketch && matches!(source.sketch_start(id), Some(SketchStart::Stored(_)))
                 {
                     return Ok(Start::Edit(id));
                 }
                 if accepted.presentation(source, id).is_none() {
-                    return Err("Select a built sketch with a drawing.".into());
+                    return Err(tr!(lang, "Select a built sketch with a drawing.").into());
                 }
                 if tool == Sketch {
                     return Ok(Start::Edit(id));
@@ -371,18 +394,18 @@ impl<'frame, 'a> Context<'frame, 'a> {
                     .find(|o| o.id == id)
                     .expect("selected sketch");
                 if tool == Rib {
-                    crate::rib::available(source, object)?;
+                    crate::rib::available(source, object).map_err(|e| self.err(e))?;
                     return Ok(Start::Rib(id));
                 }
                 if tool == Boss {
-                    crate::boss::available(source, object)?;
+                    crate::boss::available(source, object).map_err(|e| self.err(e))?;
                     return Ok(Start::Boss(id));
                 }
                 if tool == Hole {
-                    crate::holes::available(source, object)?;
+                    crate::holes::available(source, object).map_err(|e| self.err(e))?;
                     return Ok(Start::Hole(id));
                 }
-                crate::sweeps::available(source, object)?;
+                crate::sweeps::available(source, object).map_err(|e| self.err(e))?;
                 let kind = if tool == Loft {
                     crate::sweeps::Kind::Loft
                 } else if tool == Sweep {
@@ -402,9 +425,9 @@ impl<'frame, 'a> Context<'frame, 'a> {
                     .cut_bodies
                     .iter()
                     .find(|c| c.body == id)
-                    .ok_or("Select a body that supports a circular cut.")?;
+                    .ok_or(tr!(lang, "Select a body that supports a circular cut."))?;
                 if let Some(reason) = &choice.refusal {
-                    return Err(reason.clone());
+                    return Err(self.err(reason.clone()));
                 }
                 Ok(Start::Cut(id))
             }
@@ -416,10 +439,10 @@ impl<'frame, 'a> Context<'frame, 'a> {
                 } else {
                     &source.fillet_bodies
                 };
-                let missing = "Select a body with a built solid.";
+                let missing = tr!(lang, "Select a body with a built solid.");
                 let choice = choices.iter().find(|c| c.body == id).ok_or(missing)?;
                 if let Some(reason) = &choice.refusal {
-                    return Err(reason.clone());
+                    return Err(self.err(reason.clone()));
                 }
                 if choice.target.is_none()
                     || !source
@@ -433,7 +456,9 @@ impl<'frame, 'a> Context<'frame, 'a> {
                 match tool {
                     Fillet | Chamfer => {
                         let edge = match self.pick {
-                            Pick::Edge(_, names) => Some(Kind::Edge.unique(names)?),
+                            Pick::Edge(_, names) => {
+                                Some(Kind::Edge.unique(names).map_err(|e| self.err(e))?)
+                            }
                             _ => None,
                         };
                         Ok(if tool == Fillet {
@@ -445,7 +470,9 @@ impl<'frame, 'a> Context<'frame, 'a> {
                     Shell | Draft | DeleteFaces | MoveFaces | Thread | Lip | Snap | Joint
                     | Grid => {
                         let face = match self.pick {
-                            Pick::Face(_, names, ..) => Some(Kind::Face.unique(names)?),
+                            Pick::Face(_, names, ..) => {
+                                Some(Kind::Face.unique(names).map_err(|e| self.err(e))?)
+                            }
                             _ => None,
                         };
                         Ok(Start::Faces(
@@ -487,10 +514,10 @@ impl<'frame, 'a> Context<'frame, 'a> {
 
     pub(crate) fn launch(&self, ui: &egui::Ui, tool: Tool) -> Option<Press<'a>> {
         if let Some(next) = self.after_make_body(tool) {
-            next.choose(ui, tool.command().name);
+            next.choose(ui, tool.command().name.get(self.lang));
             return None;
         }
-        Some(Press(self.resolve(tool), tool))
+        Some(Press(self.resolve(tool), tool, self.lang))
     }
 
     pub(crate) fn bar(&self, ui: &mut egui::Ui) -> Option<Press<'a>> {
@@ -584,11 +611,15 @@ impl<'frame, 'a> Context<'frame, 'a> {
     }
 
     fn button(&self, ui: &mut egui::Ui, tool: Tool, tile: Tile, pressed: &mut Option<Press<'a>>) {
+        let lang = Language::from_ui(ui);
         if let Some(next) = self.after_make_body(tool) {
             let command = tool.command();
-            let detail = Some("Make a body first, then continue on this STEP part.");
+            let detail = Some(tr!(
+                lang,
+                "Make a body first, then continue on this STEP part."
+            ));
             if command.button(ui, tile, None, false, detail).clicked() {
-                next.choose(ui, command.name);
+                next.choose(ui, command.name.get(lang));
             }
             return;
         }
@@ -608,7 +639,7 @@ impl<'frame, 'a> Context<'frame, 'a> {
         };
         let detail = body
             .zip(self.scene.edit_source)
-            .map(|(id, source)| format!("Body {}", source.object_name(id)));
+            .map(|(id, source)| phrases::body_target(lang, source.object_name(id)));
         let button = tool.command().button(
             ui,
             tile,
@@ -632,7 +663,7 @@ impl<'frame, 'a> Context<'frame, 'a> {
             button.show_tooltip_text(reason);
         }
         if button.clicked() || refused {
-            *pressed = Some(Press(answer, tool));
+            *pressed = Some(Press(answer, tool, lang));
             if matches!(tile, Tile::Menu) && button.clicked() {
                 ui.close_kind(egui::UiKind::Menu);
             }
@@ -641,10 +672,11 @@ impl<'frame, 'a> Context<'frame, 'a> {
 }
 
 /// A response belongs to this frame only. Both surfaces consume the same resolved input.
-pub(crate) struct Press<'a>(Result<Start<'a>, String>, Tool);
+pub(crate) struct Press<'a>(Result<Start<'a>, String>, Tool, Language);
 
 impl Press<'_> {
     pub(crate) fn open(self, scene: &Scene<'_>, editor: &mut Editor) -> Result<(), String> {
+        let lang = self.2;
         let start = self.0?;
         let path = scene.document.expect("resolved path");
         let source = scene.edit_source.expect("resolved document");
@@ -660,26 +692,28 @@ impl Press<'_> {
                     .shapes
                     .begin(path, source, shape, support, frame, bounds)
             }
-            Start::Drawing(plane) => editor.viewport.begin_new(path, source, plane),
+            Start::Drawing(plane) => editor.viewport.begin_new_in(path, source, plane, lang),
             Start::Lettering(body, name, frame) => {
-                let opened = editor.viewport.begin_face(
+                let opened = editor.viewport.begin_face_in(
                     path,
                     source,
                     name.feature,
                     Kind::Face.reference(name).reference,
                     frame,
+                    lang,
                 );
                 if opened {
                     editor.viewport.face_text(body);
                 }
                 opened
             }
-            Start::Face(name, frame) => editor.viewport.begin_face(
+            Start::Face(name, frame) => editor.viewport.begin_face_in(
                 path,
                 source,
                 name.feature,
                 Kind::Face.reference(name).reference,
                 frame,
+                lang,
             ),
             Start::Edit(id) => {
                 editor
@@ -749,6 +783,6 @@ impl Press<'_> {
         }
         opened
             .then_some(())
-            .ok_or_else(|| "Close the open form before starting another command.".into())
+            .ok_or_else(|| tr!(lang, "Close the open form before starting another command.").into())
     }
 }

@@ -22,20 +22,24 @@ impl Tool {
     }
 
     fn hint(self) -> &'static str {
+        self.hint_in(Language::English)
+    }
+
+    fn hint_in(self, lang: Language) -> &'static str {
         match self {
-            Hole => "Click a sketch with hole centres.",
-            Boss => "Click a sketch with boss centres.",
-            Rib => "Click an open sketch between walls.",
-            Fillet | Chamfer => "Click edges on one body.",
-            Lip => "Click the flat end of the housing wall.",
-            Snap => "Click the mounting face for the hook.",
-            Joint => "Click the flat end of the first plate.",
-            Grid => "Click a flat face for the grid.",
-            Thread => "Click a cylindrical shaft or hole wall.",
-            Shell | Draft | DeleteFaces | MoveFaces => "Click faces on one body.",
-            NewSketch => "Click a base plane or a planar face.",
-            _ if self.sketch() => "Click a sketch.",
-            _ => "Click a body.",
+            Hole => tr!(lang, "Click a sketch with hole centres."),
+            Boss => tr!(lang, "Click a sketch with boss centres."),
+            Rib => tr!(lang, "Click an open sketch between walls."),
+            Fillet | Chamfer => tr!(lang, "Click edges on one body."),
+            Lip => tr!(lang, "Click the flat end of the housing wall."),
+            Snap => tr!(lang, "Click the mounting face for the hook."),
+            Joint => tr!(lang, "Click the flat end of the first plate."),
+            Grid => tr!(lang, "Click a flat face for the grid."),
+            Thread => tr!(lang, "Click a cylindrical shaft or hole wall."),
+            Shell | Draft | DeleteFaces | MoveFaces => tr!(lang, "Click faces on one body."),
+            NewSketch => tr!(lang, "Click a base plane or a planar face."),
+            _ if self.sketch() => tr!(lang, "Click a sketch."),
+            _ => tr!(lang, "Click a body."),
         }
     }
 }
@@ -84,7 +88,7 @@ impl<'a> Context<'_, 'a> {
         let Some(source) = self.scene.edit_source else {
             return direct;
         };
-        super::super::editing_available(source, self.idle)?;
+        super::super::editing_available(source, self.idle).map_err(|e| self.err(e))?;
         if tool.sketch()
             && !self
                 .scene
@@ -152,8 +156,13 @@ impl Target {
         }
     }
 
-    fn resolve<'a>(&self, scene: &Scene<'a>, input: Input) -> Result<Start<'a>, String> {
-        let mut context = Context::new(scene, None, Ok(Access::Idle));
+    fn resolve<'a>(
+        &self,
+        scene: &Scene<'a>,
+        input: Input,
+        lang: Language,
+    ) -> Result<Start<'a>, String> {
+        let mut context = Context::new(scene, None, Ok(Access::Idle)).with_language(lang);
         match input {
             Input::Row(row) => context.row = Some(row),
             Input::Picture => {
@@ -169,19 +178,20 @@ impl Target {
                         | Snap | Joint | Grid | NewSketch,
                         _,
                     )
-                    | (_, Pick::None | Pick::Other) => return Err(self.tool.hint().into()),
+                    | (_, Pick::None | Pick::Other) => return Err(self.tool.hint_in(lang).into()),
                     _ => {}
                 }
                 context.pick = scene.pick;
             }
         }
         match context.resolve_input(self.tool)? {
-            Start::Choose(..) => Err(self.tool.hint().into()),
+            Start::Choose(..) => Err(self.tool.hint_in(lang).into()),
             start => Ok(start),
         }
     }
 
     pub(crate) fn form(ui: &mut egui::Ui, scene: &Scene<'_>, editor: &mut Editor, running: bool) {
+        let lang = Language::from_ui(ui);
         let Some(mut target) = editor.target.take() else {
             return;
         };
@@ -199,7 +209,7 @@ impl Target {
             return;
         }
         if !running && let Some(input) = target.input.take() {
-            match Press(target.resolve(scene, input), target.tool).open(scene, editor) {
+            match Press(target.resolve(scene, input, lang), target.tool, lang).open(scene, editor) {
                 Ok(()) => {
                     ui.ctx().request_repaint();
                     return;
@@ -207,8 +217,8 @@ impl Target {
                 Err(reason) => target.problem = Some(reason),
             }
         }
-        ui.heading(target.tool.command().name.trim_end_matches('…'));
-        ui.label(target.tool.hint());
+        ui.heading(target.tool.command().name.get(lang).trim_end_matches('…'));
+        ui.label(target.tool.hint_in(lang));
         if target.plane() {
             let mut selected = None;
             ui.horizontal_wrapped(|ui| {
@@ -223,7 +233,7 @@ impl Target {
             });
             if let (Some(base), Some(path), Some(source)) =
                 (selected, scene.document, scene.edit_source)
-                && editor.viewport.begin_base(path, source, base)
+                && editor.viewport.begin_base_in(path, source, base, lang)
             {
                 ui.ctx().request_repaint();
                 return;
@@ -231,17 +241,26 @@ impl Target {
         }
         if target.sketch() {
             ui.small(if matches!(target.tool, Extrude | Revolve) {
-                "Click inside a region or click a line for the whole sketch."
+                tr!(
+                    lang,
+                    "Click inside a region or click a line for the whole sketch."
+                )
             } else {
-                "Click a line or a closed region to use the whole sketch."
+                tr!(
+                    lang,
+                    "Click a line or a closed region to use the whole sketch."
+                )
             });
         }
-        ui.small("You can also choose a row in Model.");
+        ui.small(tr!(lang, "You can also choose a row in Model."));
         if let Some(reason) = &target.problem {
-            ui.colored_label(ui.visuals().error_fg_color, reason);
+            ui.colored_label(
+                ui.visuals().error_fg_color,
+                phrases::translate_refusal(lang, reason).as_ref(),
+            );
         }
         if ui
-            .add_enabled(!running, egui::Button::new("Cancel"))
+            .add_enabled(!running, egui::Button::new(tr!(lang, "Cancel")))
             .clicked()
         {
             ui.ctx().request_repaint();
@@ -355,6 +374,7 @@ impl Editor {
         let painter = ctx
             .layer_painter(egui::LayerId::background())
             .with_clip_rect(clip);
+        let lang = Language::of(ctx);
         let reason = if let Some(t) = &self.target {
             if t.plane() {
                 return;
@@ -370,14 +390,14 @@ impl Editor {
                     )
                 });
                 let resolved =
-                    candidate.map(|(id, _)| t.resolve(scene, Input::Row((id, None, None))));
+                    candidate.map(|(id, _)| t.resolve(scene, Input::Row((id, None, None)), lang));
                 let hot = candidate
                     .filter(|_| matches!(resolved, Some(Ok(_))))
                     .map(|(id, curve)| (id, curve.filter(|_| matches!(t.tool, Extrude | Revolve))));
                 drawings.highlight(camera, &painter, origin, scale, hot);
-                resolved.map_or_else(|| Some(t.tool.hint().to_owned()), Result::err)
+                resolved.map_or_else(|| Some(t.tool.hint_in(lang).to_owned()), Result::err)
             } else {
-                (!t.accepts(hit)).then(|| t.tool.hint().to_owned())
+                (!t.accepts(hit)).then(|| t.tool.hint_in(lang).to_owned())
             }
         } else {
             self.picker()

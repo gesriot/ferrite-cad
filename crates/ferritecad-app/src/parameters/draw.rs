@@ -57,15 +57,20 @@ impl Editor {
                         if let Some(row) = navigation.selected
                             && parameter(source, row.0).is_some()
                         {
-                            let offers: Vec<_> = commands::offers(source, row, available)
-                                .into_iter()
-                                .filter(|offer| {
-                                    matches!(
-                                        offer.command,
-                                        Command::Delete | Command::DeleteWithDependents
-                                    )
-                                })
-                                .collect();
+                            let offers: Vec<_> = commands::offers_in(
+                                source,
+                                row,
+                                available,
+                                ferritecad_ui::Language::from_ui(ui),
+                            )
+                            .into_iter()
+                            .filter(|offer| {
+                                matches!(
+                                    offer.command,
+                                    Command::Delete | Command::DeleteWithDependents
+                                )
+                            })
+                            .collect();
                             if let Some(edit) = ferritecad_ui::model_commands(ui, &offers) {
                                 chosen.model = Some(ModelAction {
                                     tab,
