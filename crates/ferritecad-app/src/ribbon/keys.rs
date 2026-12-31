@@ -69,7 +69,8 @@ pub(super) fn help(ctx: &Context, groups: &[(&str, Vec<(&str, &str)>)]) {
         ui.set_width(380.);
         ui.heading("Keyboard shortcuts");
         egui::ScrollArea::vertical()
-            .max_height(430.)
+            // The heading, the button and the frame stay inside the window.
+            .max_height((ctx.content_rect().height() - 90.).clamp(0., 430.))
             .show(ui, |ui| {
                 for &(title, ref commands) in groups {
                     ui.separator();

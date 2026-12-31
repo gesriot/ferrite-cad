@@ -250,6 +250,25 @@ fn sketch_chamfer_keeps_both_distances_in_a_narrow_panel() {
 }
 
 #[test]
+fn the_shortcut_list_keeps_its_button_in_the_smallest_window() {
+    let Some(lesson) = Lesson::new() else { return };
+    let mut d = Driver::new(lesson);
+    d.settle();
+    crate::ribbon::keys::send(&d.lesson.frame.ctx, '?');
+    d.settle();
+    d.lesson.click(d.lesson.rect("Close"));
+    assert!(d.act("small"));
+    d.settle();
+    // The first frame still centres the list by its size in the large window.
+    crate::ribbon::keys::send(&d.lesson.frame.ctx, '?');
+    d.frame(vec![]);
+    d.lesson.rect("Keyboard shortcuts");
+    d.checks.check(&mut d.lesson, d.size);
+    d.settle();
+    d.checks.check(&mut d.lesson, d.size);
+}
+
+#[test]
 fn edit_then_save_and_return_to_the_same_tab() {
     let Some(lesson) = Lesson::new() else { return };
     let mut d = Driver::new(lesson);
