@@ -509,14 +509,18 @@ pub(crate) fn first_handle(forms: &Forms) -> Point2 {
 }
 
 pub(crate) fn screen(forms: &Forms, input: &ViewportInput, p: Point2) -> (f32, f32) {
+    projected(forms, input, p).expect("projected point")
+}
+
+/// None for a point behind the camera.
+pub(crate) fn projected(forms: &Forms, input: &ViewportInput, p: Point2) -> Option<(f32, f32)> {
     let draft = forms.viewport.draft.as_ref().expect("draft");
     let p = super::super::geometry::screen(
         input.camera(),
         draft.planes[draft.plane].frame.expect("plane"),
         p,
-    )
-    .expect("projected point");
-    input.region().window((p[0] as f32, p[1] as f32))
+    )?;
+    Some(input.region().window((p[0] as f32, p[1] as f32)))
 }
 
 pub(crate) fn move_point(forms: &mut Forms, from: Point2, to: Point2) {

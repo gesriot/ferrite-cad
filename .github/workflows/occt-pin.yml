@@ -80,6 +80,9 @@ permissions:
 
 env:
   OCCT_REPO: https://github.com/Open-Cascade-SAS/OCCT
+  # The long seeded runs belong to a developer's machine. Keep a sample here.
+  FCAD_SESSIONS: '8'
+  FCAD_PARTS: '10'
 
 # A new push replaces the earlier run for the same branch or pull request, as
 # in the other workflows. A dispatch measures a chosen tag and can take hours,
@@ -719,6 +722,9 @@ jobs:
         run: |
           set -euo pipefail
           source tools/occt/test-env.sh
+          # Linux runners no longer hold the test programs of both configurations.
+          cargo metadata --no-deps --format-version 1 | jq -r '.packages[].name' | tr -d '\r' \
+            | sed 's/^/--package=/' | xargs cargo clean
           cargo build --workspace --all-targets --all-features
           cargo test --workspace --no-fail-fast --all-features -- --include-ignored --show-output --test-threads=1 2>&1 | tee "native-tests-$FERRITECAD_REQUIRE_PLANEGCS.log"
           python3 tools/occt/check-cli-recipes.py solver target/debug/ferritecad

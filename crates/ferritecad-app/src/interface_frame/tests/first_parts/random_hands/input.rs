@@ -154,11 +154,11 @@ impl Driver {
                 return None;
             }
             let [x, y]: [f64; 2] = coord(value).try_into().expect("point");
-            curve_edits::screen(
+            curve_edits::projected(
                 &w.creates.sketch,
                 &w.input,
                 ferritecad_document::Point2::new(x, y).ok()?,
-            )
+            )?
         } else {
             let items = self.lesson.visible();
             if let Some(row) = op.strip_prefix('@') {
@@ -225,10 +225,11 @@ impl Driver {
                 if let Some((curves, ..)) = curve_edits::state(&w.creates.sketch)
                     && let Some((_, p)) = curves.iter().flat_map(sketch_mode::handles).next()
                 {
-                    let (x, y) = curve_edits::screen(&w.creates.sketch, &w.input, p);
-                    if !w.input.region().contains((x, y)) {
+                    let Some((x, y)) = curve_edits::projected(&w.creates.sketch, &w.input, p)
+                        .filter(|&at| w.input.region().contains(at))
+                    else {
                         return false;
-                    }
+                    };
                     self.pick(pos2(x, y), Some(key));
                 } else if w.creates.sketch.sheet.active
                     && let Some(paper) = w.creates.sketch.sheet.paper
