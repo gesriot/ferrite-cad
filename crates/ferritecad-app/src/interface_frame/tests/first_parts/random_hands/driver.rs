@@ -73,7 +73,7 @@ impl Driver {
             let _ = tx.send(v);
         });
         let scene = rx
-            .recv_timeout(LIMIT)
+            .recv_timeout(limit())
             .expect("picture timeout")
             .expect("picture");
         f.snapshot = install(&mut f.window, &path, scene, Bind::Staged);
@@ -84,7 +84,7 @@ impl Driver {
         let Some((address, rx)) = self.pending.take() else {
             return;
         };
-        let reply = rx.recv_timeout(LIMIT).expect("worker timeout");
+        let reply = rx.recv_timeout(limit()).expect("worker timeout");
         let expected = reply.as_ref().map(ProducedStep::version).ok();
         let s = &mut self.lesson.frame.window.sessions;
         let result = s.finish_apply(address, reply);
@@ -138,7 +138,7 @@ impl Driver {
             self.frame(vec![]);
         }
         while self.waiting() {
-            assert!(start.elapsed() < LIMIT, "window timeout");
+            assert!(start.elapsed() < limit(), "window timeout");
             self.deliver();
             std::thread::sleep(Duration::from_millis(2));
             self.frame(vec![]);
@@ -177,7 +177,7 @@ impl Driver {
         {
             let path = w.tabs.switch_path(id).expect("target");
             let scene = rx
-                .recv_timeout(LIMIT)
+                .recv_timeout(limit())
                 .expect("switch timeout")
                 .expect("tab");
             f.snapshot = install(w, &path, scene, Bind::Switch(id));
