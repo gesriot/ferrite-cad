@@ -16,6 +16,7 @@ mod issues;
 mod lettering;
 mod mirror;
 mod offset;
+mod outline;
 mod paint;
 mod patterns;
 mod point_line;
@@ -54,6 +55,7 @@ use std::path::{Path, PathBuf};
 #[derive(Debug, Default)]
 pub(crate) struct Editor {
     lettering: Option<lettering::Form>,
+    outline: outline::Import,
     links: projections::Links,
     draft: Option<Draft>,
     pub(crate) resume: Option<crate::step_import::Resume>,
@@ -325,7 +327,7 @@ impl Editor {
     }
 
     pub(crate) fn history(&mut self, undo: bool) {
-        if self.lettering.is_some() {
+        if self.lettering.is_some() || self.outline.active() {
             return;
         }
         self.links.interrupt();
@@ -355,6 +357,7 @@ impl Editor {
     }
 
     pub(crate) fn look(&mut self, input: &mut ferritecad_ui::ViewportInput) {
+        self.outline.track_zoom(input);
         if let Some(mark) = self.zoom_repair.take()
             && let Some(plane) = self.draft.as_ref().and_then(Draft::frame)
         {
@@ -419,6 +422,10 @@ impl Editor {
             self.status = geometry::EDGE_ON.into();
             return;
         };
+        if self.outline.active() {
+            self.outline_pointer(point, click);
+            return;
+        }
         if draft.tool.tangent_circle() {
             self.cursor = Some(point);
             self.snapped = None;
@@ -580,6 +587,10 @@ impl Editor {
         running: bool,
         outcome: crate::sessions::Outcome<&str>,
     ) {
+        if self.outline.active() {
+            self.outline_form(ui, strip, running);
+            return;
+        }
         if self.lettering.is_some() {
             self.text_form(ui, strip, running, outcome);
             return;
@@ -660,7 +671,19 @@ impl Editor {
             _ => {}
         }
         ui.heading("Sketch drawing");
-        ui.label(&draft.name);
+        ui.horizontal_wrapped(|ui| {
+            ui.label(&draft.name);
+            if ui
+                .add_enabled(
+                    panel_enabled && draft.frame().is_some() && draft.pending.is_none(),
+                    egui::Button::new("Import outline…"),
+                )
+                .on_hover_text("Insert a DXF or SVG file")
+                .clicked()
+            {
+                self.outline.browse = true;
+            }
+        });
         let mut ready = false;
         ui.add_enabled_ui(panel_enabled, |ui| {
             if draft.original.is_none() {

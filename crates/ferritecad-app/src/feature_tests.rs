@@ -52,6 +52,8 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetRollback { .. }
                 | EditChange::SetExpressionText { .. }
                 | EditChange::SetSplit { .. }
+                | EditChange::SetSizes(_)
+                | EditChange::RemoveSizes { .. }
                 | EditChange::SetDrawing(_)
                 | EditChange::SetMaterial { .. }
                 | EditChange::SetMotion { .. }
@@ -61,7 +63,11 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetCombineTools { .. }
                 | EditChange::SetKeepTools { .. }
                 | EditChange::SetKeepSelection { .. }
+                | EditChange::AddDatumPoint { .. }
+                | EditChange::AddDatumAxis { .. }
                 | EditChange::AddDatumPlane { .. }
+                | EditChange::SetDatumPoint { .. }
+                | EditChange::SetDatumAxis { .. }
                 | EditChange::SetDatumPlane { .. }
                 | EditChange::SetDatumFace { .. }
                 | EditChange::AddBody { .. }
@@ -70,6 +76,7 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetLoftRuled { .. }
                 | EditChange::SetHelixHandedness { .. }
                 | EditChange::SetSweepProfile { .. }
+                | EditChange::SetPipe { .. }
                 | EditChange::SetSweepPath { .. }
                 | EditChange::SetHelixAxis { .. }
                 | EditChange::SetOperation { .. }
@@ -152,6 +159,8 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetRollback { .. }
                 | EditChange::SetExpressionText { .. }
                 | EditChange::SetSplit { .. }
+                | EditChange::SetSizes(_)
+                | EditChange::RemoveSizes { .. }
                 | EditChange::SetDrawing(_)
                 | EditChange::SetMaterial { .. }
                 | EditChange::SetMotion { .. }
@@ -161,7 +170,11 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetCombineTools { .. }
                 | EditChange::SetKeepTools { .. }
                 | EditChange::SetKeepSelection { .. }
+                | EditChange::AddDatumPoint { .. }
+                | EditChange::AddDatumAxis { .. }
                 | EditChange::AddDatumPlane { .. }
+                | EditChange::SetDatumPoint { .. }
+                | EditChange::SetDatumAxis { .. }
                 | EditChange::SetDatumPlane { .. }
                 | EditChange::SetDatumFace { .. }
                 | EditChange::AddBody { .. }
@@ -170,6 +183,7 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetLoftRuled { .. }
                 | EditChange::SetHelixHandedness { .. }
                 | EditChange::SetSweepProfile { .. }
+                | EditChange::SetPipe { .. }
                 | EditChange::SetSweepPath { .. }
                 | EditChange::SetHelixAxis { .. }
                 | EditChange::SetOperation { .. }
@@ -238,6 +252,8 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetRollback { .. }
                 | EditChange::SetExpressionText { .. }
                 | EditChange::SetSplit { .. }
+                | EditChange::SetSizes(_)
+                | EditChange::RemoveSizes { .. }
                 | EditChange::SetDrawing(_)
                 | EditChange::SetMaterial { .. }
                 | EditChange::SetMotion { .. }
@@ -247,7 +263,11 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetCombineTools { .. }
                 | EditChange::SetKeepTools { .. }
                 | EditChange::SetKeepSelection { .. }
+                | EditChange::AddDatumPoint { .. }
+                | EditChange::AddDatumAxis { .. }
                 | EditChange::AddDatumPlane { .. }
+                | EditChange::SetDatumPoint { .. }
+                | EditChange::SetDatumAxis { .. }
                 | EditChange::SetDatumPlane { .. }
                 | EditChange::SetDatumFace { .. }
                 | EditChange::AddBody { .. }
@@ -256,6 +276,7 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetLoftRuled { .. }
                 | EditChange::SetHelixHandedness { .. }
                 | EditChange::SetSweepProfile { .. }
+                | EditChange::SetPipe { .. }
                 | EditChange::SetSweepPath { .. }
                 | EditChange::SetHelixAxis { .. }
                 | EditChange::SetOperation { .. }
@@ -324,6 +345,8 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetRollback { .. }
                 | EditChange::SetExpressionText { .. }
                 | EditChange::SetSplit { .. }
+                | EditChange::SetSizes(_)
+                | EditChange::RemoveSizes { .. }
                 | EditChange::SetDrawing(_)
                 | EditChange::SetMaterial { .. }
                 | EditChange::SetMotion { .. }
@@ -333,7 +356,11 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetCombineTools { .. }
                 | EditChange::SetKeepTools { .. }
                 | EditChange::SetKeepSelection { .. }
+                | EditChange::AddDatumPoint { .. }
+                | EditChange::AddDatumAxis { .. }
                 | EditChange::AddDatumPlane { .. }
+                | EditChange::SetDatumPoint { .. }
+                | EditChange::SetDatumAxis { .. }
                 | EditChange::SetDatumPlane { .. }
                 | EditChange::SetDatumFace { .. }
                 | EditChange::AddBody { .. }
@@ -342,6 +369,7 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetLoftRuled { .. }
                 | EditChange::SetHelixHandedness { .. }
                 | EditChange::SetSweepProfile { .. }
+                | EditChange::SetPipe { .. }
                 | EditChange::SetSweepPath { .. }
                 | EditChange::SetHelixAxis { .. }
                 | EditChange::SetOperation { .. }
@@ -399,6 +427,8 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetRollback { .. }
                 | EditChange::SetExpressionText { .. }
                 | EditChange::SetSplit { .. }
+                | EditChange::SetSizes(_)
+                | EditChange::RemoveSizes { .. }
                 | EditChange::SetDrawing(_)
                 | EditChange::SetMaterial { .. }
                 | EditChange::SetMotion { .. }
@@ -408,7 +438,11 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetCombineTools { .. }
                 | EditChange::SetKeepTools { .. }
                 | EditChange::SetKeepSelection { .. }
+                | EditChange::AddDatumPoint { .. }
+                | EditChange::AddDatumAxis { .. }
                 | EditChange::AddDatumPlane { .. }
+                | EditChange::SetDatumPoint { .. }
+                | EditChange::SetDatumAxis { .. }
                 | EditChange::SetDatumPlane { .. }
                 | EditChange::SetDatumFace { .. }
                 | EditChange::AddBody { .. }
@@ -417,6 +451,7 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetLoftRuled { .. }
                 | EditChange::SetHelixHandedness { .. }
                 | EditChange::SetSweepProfile { .. }
+                | EditChange::SetPipe { .. }
                 | EditChange::SetSweepPath { .. }
                 | EditChange::SetHelixAxis { .. }
                 | EditChange::SetOperation { .. }

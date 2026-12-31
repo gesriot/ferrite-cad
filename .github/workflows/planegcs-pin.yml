@@ -670,6 +670,7 @@ jobs:
           FERRITECAD_REQUIRE_PLANEGCS: '1'
           FERRITECAD_REQUIRE_GPU: '1'
           CARGO_TERM_COLOR: never
+          FCAD_SESSIONS: '8'
         run: |
           set -euo pipefail
           cargo build --release -p ferritecad-cli --features planegcs

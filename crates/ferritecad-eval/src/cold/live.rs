@@ -77,6 +77,12 @@ impl RebuildResult {
         if let Some(&shape) = old.shapes.get(&id) {
             self.shapes.insert(id, shape);
         }
+        if let Some(axis) = old.datum_axis(id) {
+            self.axes.insert(id, axis);
+        }
+        if let Some(point) = old.datum_point(id) {
+            self.points.insert(id, point);
+        }
         if let Some(plane) = old.plane(id) {
             self.planes.insert(id, plane);
         }
@@ -146,13 +152,22 @@ impl LiveModel {
     }
 
     pub fn accept(&mut self, kernel: &mut (impl GeometryKernel + ?Sized)) {
+        self.exchange();
+        self.discard(kernel);
+    }
+
+    /// Make the prepared revision current and leave the old one in the
+    /// preparation slot. The caller must discard it before building again.
+    /// Only the current revision owns handles common to both, so exchanging
+    /// twice restores ownership even if a body aliases a feature result.
+    pub fn exchange(&mut self) {
         let mut next = self.candidate.take().expect("prepared revision");
         if let Some(mut old) = self.accepted.take() {
             let needed: BTreeSet<_> = next.shapes.values().copied().collect();
             let (shared, obsolete): (Vec<_>, Vec<_>) =
                 old.owned.into_iter().partition(|h| needed.contains(h));
             old.owned = obsolete;
-            old.release_all(kernel);
+            self.candidate = Some(old);
             next.owned.splice(..0, shared);
         }
         self.accepted = Some(next);

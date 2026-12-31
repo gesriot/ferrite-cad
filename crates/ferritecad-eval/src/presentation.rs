@@ -80,7 +80,10 @@ impl SketchPresentation {
                         geometry: curve.geometry.clone(),
                         spline: if let Some(fit) = evaluated.splines.get(&curve.id) {
                             Some(Box::new(fit.clone()))
-                        } else if matches!(curve.geometry, SketchGeometry::Spline { .. }) {
+                        } else if matches!(
+                            curve.geometry,
+                            SketchGeometry::Spline { .. } | SketchGeometry::Bezier { .. }
+                        ) {
                             Some(Box::new(curve.fit_spline(
                                 &evaluated.curves,
                                 &evaluated.constraints,

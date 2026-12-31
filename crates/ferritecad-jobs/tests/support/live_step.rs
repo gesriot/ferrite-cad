@@ -118,6 +118,21 @@ impl<K: GeometryKernel + ?Sized> GeometryKernel for Borrowed<'_, K> {
     ) -> Result<OperationResult> {
         self.0.chamfer_edges(request, context)
     }
+    fn measure(
+        &mut self,
+        shape: ShapeHandle,
+        entity: Option<SubShapeHandle>,
+    ) -> Result<ferritecad_kernel::Measurement> {
+        self.0.measure(shape, entity)
+    }
+    fn scale(
+        &mut self,
+        shape: ShapeHandle,
+        transform: &Transform,
+        context: &OperationContext,
+    ) -> Result<OperationResult> {
+        self.0.scale(shape, transform, context)
+    }
     fn transform(
         &mut self,
         shape: ShapeHandle,
@@ -133,6 +148,14 @@ impl<K: GeometryKernel + ?Sized> GeometryKernel for Borrowed<'_, K> {
         context: &OperationContext,
     ) -> Result<Mesh> {
         self.0.tessellate(shape, params, context)
+    }
+    fn tessellate_for_view(
+        &mut self,
+        shape: ShapeHandle,
+        params: &TessellationParams,
+        context: &OperationContext,
+    ) -> Result<Mesh> {
+        self.0.tessellate_for_view(shape, params, context)
     }
     fn encode_shape_with(
         &mut self,

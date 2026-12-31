@@ -9,6 +9,7 @@ use crate::{
     Dependency, DependencyRole, Document, DocumentWriter, ObjectPayload, Parameter, ParameterValues,
 };
 
+mod sizes;
 mod tree;
 
 pub(crate) struct Row {
@@ -22,6 +23,8 @@ pub(crate) struct Row {
 }
 
 pub(crate) struct Candidate {
+    sizes: Option<crate::SizeTable>,
+    sizes_dirty: bool,
     targets: BTreeMap<ObjectId, crate::curve_edit::OffsetTargets>,
     objects: BTreeMap<ObjectId, Row>,
     // Keep exactly the old outgoing payload links of edited rows. Unrelated rows retain their IDs.
@@ -36,6 +39,8 @@ impl Candidate {
         let objects = document.objects()?;
         let ordinal = objects.iter().map(|o| o.ordinal).max().unwrap_or(0);
         Ok(Self {
+            sizes: document.sizes()?,
+            sizes_dirty: false,
             targets: objects
                 .iter()
                 .filter_map(|o| match &o.payload {
@@ -260,6 +265,7 @@ impl Candidate {
         self.check_name(id, name)?;
         let p = self.parameter_mut(id)?;
         let old = std::mem::replace(&mut p.name, name.to_owned());
+        self.rename_size_inputs(&old, name)?;
         for owner in self.users(&old)? {
             rename_references(owner, &mut self.edit(owner)?.payload, &old, name)?;
         }
@@ -295,15 +301,24 @@ impl Candidate {
 
     fn check_geometry_sources(&self) -> Result<()> {
         for row in self.objects.values() {
-            if let ObjectPayload::DatumPlane(plane) = &row.payload
-                && self.old.contains_key(&row.id)
+            if matches!(
+                &row.payload,
+                ObjectPayload::DatumPlane(_)
+                    | ObjectPayload::DatumAxis(_)
+                    | ObjectPayload::DatumPoint(_)
+            ) && self.old.contains_key(&row.id)
             {
                 let name = row.name.as_deref().unwrap_or("Unnamed");
-                for (source, _) in plane.inputs() {
+                let kind = match &row.payload {
+                    ObjectPayload::DatumAxis(_) => "Axis",
+                    ObjectPayload::DatumPoint(_) => "Point",
+                    _ => "Datum plane",
+                };
+                for (source, _) in row.payload.construction_inputs() {
                     let (from, _) = source.dependency();
                     let Some(support) = self.objects.get(&from) else {
                         return Err(CadError::input(format!(
-                            "Datum plane ‘{name}’ has a missing support"
+                            "{kind} ‘{name}’ has a missing support"
                         )));
                     };
                     if self.reaches(from, row.id) {
@@ -312,7 +327,7 @@ impl Candidate {
                             .as_deref()
                             .unwrap_or_else(|| support.payload.display_kind());
                         return Err(CadError::input(format!(
-                            "Datum plane ‘{name}’ would create a cycle through ‘{via}’"
+                            "{kind} ‘{name}’ would create a cycle through ‘{via}’"
                         )));
                     }
                 }
@@ -362,7 +377,12 @@ impl Candidate {
             .get(&edge.dependency)
             .ok_or_else(|| CadError::input(format!("unknown object {}", edge.dependency)))?;
         let valid = match edge.role {
-            DependencyRole::Plane => matches!(target.payload, ObjectPayload::DatumPlane(_)),
+            DependencyRole::Plane => matches!(
+                target.payload,
+                ObjectPayload::DatumPlane(_)
+                    | ObjectPayload::DatumAxis(_)
+                    | ObjectPayload::DatumPoint(_)
+            ),
             DependencyRole::ToolBody => matches!(target.payload, ObjectPayload::Body(_)),
             DependencyRole::Profile => matches!(target.payload, ObjectPayload::Sketch(_)),
             DependencyRole::Support
@@ -409,6 +429,7 @@ impl Candidate {
                         | ObjectPayload::Hole(_)
                         | ObjectPayload::Loft(_)
                         | ObjectPayload::Sweep(_)
+                        | ObjectPayload::Pipe(_)
                         | ObjectPayload::Helix(_)
                 )
             {
@@ -538,6 +559,7 @@ impl Candidate {
         eps: f64,
     ) -> Result<()> {
         self.finish_removals(document)?;
+        self.write_sizes(writer)?;
         crate::step_body::check(self.objects.iter().map(|(id, row)| (*id, &row.payload)))?;
         for o in self.objects.values() {
             if let ObjectPayload::Pattern(p) = &o.payload {
@@ -581,6 +603,7 @@ impl Candidate {
                         | ObjectPayload::Draft(_)
                         | ObjectPayload::Loft(_)
                         | ObjectPayload::Sweep(_)
+                        | ObjectPayload::Pipe(_)
                         | ObjectPayload::Helix(_)
                 ) {
                     let mut records = self.objects.values().collect::<Vec<_>>();

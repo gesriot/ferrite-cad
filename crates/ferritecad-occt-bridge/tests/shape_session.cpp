@@ -15,6 +15,7 @@
 #include <BinTools.hxx>
 #include <Geom_Plane.hxx>
 #include <Precision.hxx>
+#include <Poly_Triangulation.hxx>
 #include <TopoDS_Compound.hxx>
 #include <cstring>
 #include <gp_Pln.hxx>
@@ -63,6 +64,22 @@ extern "C" int fc_test_planar_uses(const FcOcctSession *session, uint64_t id,
   } catch (...) {
     return -1;
   }
+}
+
+// A repeated triangle leaves three links missing their usual neighbours
+// without changing OCCT's success flag, array lengths or node indices.
+extern "C" void fc_test_break_rim(FcOcctSession *session) noexcept {
+  session->after_batch_mesh = [](const TopoDS_Shape &shape) {
+    for (TopExp_Explorer f(shape, TopAbs_FACE); f.More(); f.Next()) {
+      const auto &face = TopoDS::Face(f.Current());
+      if (BRepAdaptor_Surface(face).GetType() != GeomAbs_Plane) continue;
+      TopLoc_Location location;
+      const auto &mesh = BRep_Tool::Triangulation(face, location);
+      if (mesh.IsNull() || mesh->NbTriangles() < 3) continue;
+      mesh->SetTriangle(1, mesh->Triangle(2));
+      return;
+    }
+  };
 }
 
 extern "C" int fc_test_parallel_boolean(int tools) noexcept {

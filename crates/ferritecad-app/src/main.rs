@@ -27,6 +27,13 @@
 //! its own thread and comes back as one more event. The window opens on an
 //! empty scene and gains the model when the model is ready.
 
+// A console program started from Explorer opens a second, black window. Keep
+// the console in debug and test builds. Redirected output works in both.
+#![cfg_attr(
+    all(windows, not(debug_assertions), not(test)),
+    windows_subsystem = "windows"
+)]
+
 mod basic_shapes;
 mod chamfers;
 mod checkpoints;
@@ -57,6 +64,7 @@ mod macos_quit;
 mod material;
 mod numeric;
 mod operation;
+mod pipe;
 mod placement;
 mod planes;
 mod quantity;
@@ -431,6 +439,7 @@ struct LoadGeneration(u64);
 /// Only the answer carries a generation, because only the answer is a thing
 /// that can arrive too late.
 struct Loading {
+    started: Instant,
     cancel: CancelToken,
     worker: JoinHandle<()>,
 }
@@ -489,6 +498,23 @@ enum Status {
     Ready { file: String },
     /// Could not be read. The previous model stays, and this says why.
     Failed { file: String, message: String },
+}
+
+/// Only schedule a redraw at the next visible change. The event loop
+/// can otherwise sleep indefinitely during a single long kernel call.
+fn elapsed_line<'a>(
+    ctx: &egui::Context,
+    text: &'a str,
+    started: Instant,
+) -> std::borrow::Cow<'a, str> {
+    let elapsed = started.elapsed();
+    let seconds = elapsed.as_secs();
+    ctx.request_repaint_after(std::time::Duration::from_secs(seconds + 1) - elapsed);
+    if seconds == 0 {
+        text.into()
+    } else {
+        format!("{text} {seconds} s").into()
+    }
 }
 
 impl Status {
@@ -708,7 +734,11 @@ impl Loads {
         let generation = LoadGeneration(self.issued);
         let cancel = CancelToken::new();
         let worker = spawn(generation, &cancel);
-        self.running.push(Loading { cancel, worker });
+        self.running.push(Loading {
+            started: Instant::now(),
+            cancel,
+            worker,
+        });
         self.current = Some(generation);
         self.requested = Some((generation, path.to_path_buf()));
         self.progress = Some((generation, progress));
@@ -3386,6 +3416,11 @@ impl ApplicationHandler<AppEvent> for App {
                     .iter()
                     .map(|(name, _)| name.as_str())
                     .collect::<Vec<_>>();
+                let line = match (self.loads.current, self.loads.running.last()) {
+                    (Some(_), Some(read)) => elapsed_line(&live.egui, &line, read.started),
+                    _ => line.as_str().into(),
+                };
+                let (line, document_line) = self.sessions.activity_rows(&live.egui, &line);
                 let activity = Activity {
                     line: &line,
                     progress: self.loads.status().fraction(),
@@ -3439,7 +3474,7 @@ impl ApplicationHandler<AppEvent> for App {
                     can_redo_document: idle && self.sessions.can_redo(),
                     can_cancel_document: self.sessions.busy(),
                     dirty: self.sessions.dirty(),
-                    document_line: &self.sessions.status,
+                    document_line: &document_line,
                 };
                 // What the last export did: written when its answer arrived,
                 // borrowed for this frame, and no scene, report or file read
@@ -3518,8 +3553,13 @@ impl ApplicationHandler<AppEvent> for App {
                     can_keep_solids(&self.creates, &self.loads, &self.exports, &self.sessions);
                 let was_editing = form_open(&self.creates.sketch);
                 self.exports.count_triangles(&live.egui);
+                let export_started = self.exports.started();
                 let (export_status, stl_form) = self.exports.presentation();
                 let (export_line, export_omissions) = exports::words(export_status);
+                let export_line = match export_started {
+                    Some(start) => elapsed_line(&live.egui, &export_line, start),
+                    None => export_line.as_str().into(),
+                };
                 let export = exports::shown(export_status, &export_line, &export_omissions);
                 let create_line = creates::words(self.creates.status());
                 let created = creates::shown(self.creates.status(), &create_line);
@@ -3744,6 +3784,19 @@ impl ApplicationHandler<AppEvent> for App {
                                     result: Box::new(result),
                                 });
                             });
+                        if let Some(request) = self.sessions.take_interim() {
+                            let picture = sessions::preview::interim::picture(
+                                &live.scene,
+                                live.scene.prepared.snapshot(),
+                                request,
+                            )
+                            .and_then(|s| live.renderer.prepare(Arc::new(s)).ok());
+                            self.creates.sketch.handles.interim(picture.is_some());
+                            if let Some(picture) = picture {
+                                live.preview = Some((picture, Visibility::default()));
+                                self.request_frame_now(event_loop);
+                            }
+                        }
                         if let Some(deadline) = deadline {
                             self.request_frame_at(event_loop, deadline);
                         }
@@ -3849,6 +3902,17 @@ impl ApplicationHandler<AppEvent> for App {
                         // Opening the form replaces nothing; the question about
                         // unsaved changes is asked when the document is made.
                         self.step_frame();
+                        if let Some(picker) = self.creates.sketch.parameters.take_picker() {
+                            let dir = self.sessions.suggested_directory();
+                            let name = (picker.action == dialogs::Action::SaveCsv)
+                                .then(|| "sizes.csv".to_owned());
+                            self.ask_file(dialogs::Task::Sizes(picker), &dir, name);
+                            self.input.request_redraw();
+                        }
+                        if self.creates.sketch.viewport.take_outline_picker() {
+                            self.ask_file(dialogs::Task::Outline, std::path::Path::new(""), None);
+                            self.input.request_redraw();
+                        }
                         if chosen.new_document {
                             self.begin_new();
                         }
@@ -5560,6 +5624,7 @@ impl App {
             && !self.creates.sketch.placement.active()
             && !self.creates.sketch.split.active()
             && !self.creates.sketch.planes.active()
+            && !self.creates.sketch.pipe.active()
             && self.creates.sketch.picker().is_none()
         {
             return;

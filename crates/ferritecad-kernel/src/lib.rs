@@ -114,8 +114,9 @@ pub use profile::{
 pub use refusal::TessellationRefusal;
 pub use request::{
     BooleanKind, BooleanRequest, ChamferRequest, DraftRequest, ExtrudeExtent, ExtrudeRequest,
-    FilletRequest, HelixRequest, LoftRequest, MoveFacesRequest, PartialTurn, PatternLayout,
-    RevolveAxis, RevolveRequest, RevolveTurn, ShellRequest, SweepPathRequest, TessellationParams,
+    FilletRequest, HelixRequest, LoftRequest, MoveFacesRequest, PartialTurn, PathBend, PathRun,
+    PatternLayout, PipeRequest, RevolveAxis, RevolveRequest, RevolveTurn, ShellRequest,
+    SweepPathRequest, TessellationParams,
 };
 pub use result::{
     ArchiveSlot, BrepBlob, Mesh, MeshEdgeRange, MeshEdges, MeshFaceRange, MeshVertexRange,

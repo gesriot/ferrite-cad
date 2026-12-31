@@ -52,6 +52,8 @@ pub fn sketch(request: &EditRequest) -> ObjectId {
             | EditChange::SetRollback { .. }
             | EditChange::SetExpressionText { .. }
             | EditChange::SetSplit { .. }
+            | EditChange::SetSizes(_)
+            | EditChange::RemoveSizes { .. }
             | EditChange::SetDrawing(_)
             | EditChange::SetMaterial { .. }
             | EditChange::SetMotion { .. }
@@ -61,7 +63,11 @@ pub fn sketch(request: &EditRequest) -> ObjectId {
             | EditChange::SetCombineTools { .. }
             | EditChange::SetKeepTools { .. }
             | EditChange::SetKeepSelection { .. }
+            | EditChange::AddDatumPoint { .. }
+            | EditChange::AddDatumAxis { .. }
             | EditChange::AddDatumPlane { .. }
+            | EditChange::SetDatumPoint { .. }
+            | EditChange::SetDatumAxis { .. }
             | EditChange::SetDatumPlane { .. }
             | EditChange::SetDatumFace { .. }
             | EditChange::AddBody { .. }
@@ -70,6 +76,7 @@ pub fn sketch(request: &EditRequest) -> ObjectId {
             | EditChange::SetLoftRuled { .. }
             | EditChange::SetHelixHandedness { .. }
             | EditChange::SetSweepProfile { .. }
+            | EditChange::SetPipe { .. }
             | EditChange::SetSweepPath { .. }
             | EditChange::SetHelixAxis { .. }
             | EditChange::SetOperation { .. }
@@ -224,6 +231,8 @@ pub fn constraints(request: &EditRequest) -> SketchConstraintEdits {
             | EditChange::SetRollback { .. }
             | EditChange::SetExpressionText { .. }
             | EditChange::SetSplit { .. }
+            | EditChange::SetSizes(_)
+            | EditChange::RemoveSizes { .. }
             | EditChange::SetDrawing(_)
             | EditChange::SetMaterial { .. }
             | EditChange::SetMotion { .. }
@@ -233,7 +242,11 @@ pub fn constraints(request: &EditRequest) -> SketchConstraintEdits {
             | EditChange::SetCombineTools { .. }
             | EditChange::SetKeepTools { .. }
             | EditChange::SetKeepSelection { .. }
+            | EditChange::AddDatumPoint { .. }
+            | EditChange::AddDatumAxis { .. }
             | EditChange::AddDatumPlane { .. }
+            | EditChange::SetDatumPoint { .. }
+            | EditChange::SetDatumAxis { .. }
             | EditChange::SetDatumPlane { .. }
             | EditChange::SetDatumFace { .. }
             | EditChange::AddBody { .. }
@@ -242,6 +255,7 @@ pub fn constraints(request: &EditRequest) -> SketchConstraintEdits {
             | EditChange::SetLoftRuled { .. }
             | EditChange::SetHelixHandedness { .. }
             | EditChange::SetSweepProfile { .. }
+            | EditChange::SetPipe { .. }
             | EditChange::SetSweepPath { .. }
             | EditChange::SetHelixAxis { .. }
             | EditChange::SetOperation { .. }
@@ -371,6 +385,8 @@ pub fn vertices_in(request: &EditRequest, stored: &Sketch) -> Vec<SketchVertex> 
                     | EditChange::SetRollback { .. }
                     | EditChange::SetExpressionText { .. }
                     | EditChange::SetSplit { .. }
+                    | EditChange::SetSizes(_)
+                    | EditChange::RemoveSizes { .. }
                     | EditChange::SetDrawing(_)
                     | EditChange::SetMaterial { .. }
                     | EditChange::SetMotion { .. }
@@ -380,7 +396,11 @@ pub fn vertices_in(request: &EditRequest, stored: &Sketch) -> Vec<SketchVertex> 
                     | EditChange::SetCombineTools { .. }
                     | EditChange::SetKeepTools { .. }
                     | EditChange::SetKeepSelection { .. }
+                    | EditChange::AddDatumPoint { .. }
+                    | EditChange::AddDatumAxis { .. }
                     | EditChange::AddDatumPlane { .. }
+                    | EditChange::SetDatumPoint { .. }
+                    | EditChange::SetDatumAxis { .. }
                     | EditChange::SetDatumPlane { .. }
                     | EditChange::SetDatumFace { .. }
                     | EditChange::AddBody { .. }
@@ -389,6 +409,7 @@ pub fn vertices_in(request: &EditRequest, stored: &Sketch) -> Vec<SketchVertex> 
                     | EditChange::SetLoftRuled { .. }
                     | EditChange::SetHelixHandedness { .. }
                     | EditChange::SetSweepProfile { .. }
+                    | EditChange::SetPipe { .. }
                     | EditChange::SetSweepPath { .. }
                     | EditChange::SetHelixAxis { .. }
                     | EditChange::SetOperation { .. }
@@ -487,6 +508,8 @@ fn circles(request: &EditRequest) -> Vec<CircleValues> {
                     | EditChange::SetRollback { .. }
                     | EditChange::SetExpressionText { .. }
                     | EditChange::SetSplit { .. }
+                    | EditChange::SetSizes(_)
+                    | EditChange::RemoveSizes { .. }
                     | EditChange::SetDrawing(_)
                     | EditChange::SetMaterial { .. }
                     | EditChange::SetMotion { .. }
@@ -496,7 +519,11 @@ fn circles(request: &EditRequest) -> Vec<CircleValues> {
                     | EditChange::SetCombineTools { .. }
                     | EditChange::SetKeepTools { .. }
                     | EditChange::SetKeepSelection { .. }
+                    | EditChange::AddDatumPoint { .. }
+                    | EditChange::AddDatumAxis { .. }
                     | EditChange::AddDatumPlane { .. }
+                    | EditChange::SetDatumPoint { .. }
+                    | EditChange::SetDatumAxis { .. }
                     | EditChange::SetDatumPlane { .. }
                     | EditChange::SetDatumFace { .. }
                     | EditChange::AddBody { .. }
@@ -505,6 +532,7 @@ fn circles(request: &EditRequest) -> Vec<CircleValues> {
                     | EditChange::SetLoftRuled { .. }
                     | EditChange::SetHelixHandedness { .. }
                     | EditChange::SetSweepProfile { .. }
+                    | EditChange::SetPipe { .. }
                     | EditChange::SetSweepPath { .. }
                     | EditChange::SetHelixAxis { .. }
                     | EditChange::SetOperation { .. }

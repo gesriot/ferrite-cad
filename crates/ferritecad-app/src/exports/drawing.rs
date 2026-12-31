@@ -36,6 +36,7 @@ impl Intent {
     }
 }
 struct Work {
+    started: std::time::Instant,
     cancel: CancelToken,
     worker: JoinHandle<Result<(Drawing, egui::ColorImage)>>,
 }
@@ -104,6 +105,7 @@ impl Form {
         let source = self.source.clone();
         let context = OperationContext::default();
         self.work = Some(Work {
+            started: std::time::Instant::now(),
             cancel: context.cancel().clone(),
             worker: std::thread::spawn(move || {
                 let sheet =
@@ -229,6 +231,7 @@ impl Form {
         }
         ui.add_space(8.);
         if let Some(work) = &self.work {
+            ui.label(crate::elapsed_line(ui.ctx(), "Calculating drawing…", work.started).as_ref());
             if ui
                 .add_enabled(
                     !work.cancel.is_cancelled(),

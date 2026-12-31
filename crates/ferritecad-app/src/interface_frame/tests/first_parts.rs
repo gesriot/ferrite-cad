@@ -8,6 +8,10 @@ use std::fs;
 mod capture;
 mod drawing;
 mod geometry;
+mod pipe;
+mod random_hands;
+mod repeat;
+mod sizes;
 
 const SIZE: (u32, u32) = (1792, 960);
 
@@ -78,14 +82,19 @@ impl Lesson {
         })
     }
 
-    fn send(&mut self, events: Vec<Event>) {
+    fn compose(
+        &mut self,
+        events: Vec<Event>,
+        size: (u32, u32),
+        confirmation: Option<&commands::Confirmation>,
+    ) -> workspace::Answers {
         let w = &mut self.frame.window;
         let loads = Loads::default();
         w.creates
             .set_can_create(can_create(&w.creates, &loads, &self.exports, &w.sessions));
         let apply = numeric::can_apply(&w.creates, &loads, &self.exports, &w.sessions);
         w.creates.sketch.set_model_apply(apply);
-        w.creates.sketch.sheet.inspect(&w.sessions, &self.frame.ctx);
+        w.creates.sketch.inspect(&w.sessions, &self.frame.ctx);
         if w.creates.sketch.viewport.needs_face_extent() {
             w.creates
                 .sketch
@@ -98,10 +107,17 @@ impl Lesson {
             .initial_view(&mut w.input)
             .expect("shape view");
         w.creates.sketch.viewport.look(&mut w.input);
-        let (mut output, answers, ..) = self.frame.compose(events, SIZE, 1., &mut self.exports);
+        let (mut output, answers, ..) =
+            self.frame
+                .compose(events, size, 1., &mut self.exports, confirmation);
         self.output.textures_delta.append(output.textures_delta);
         output.textures_delta = std::mem::take(&mut self.output.textures_delta);
         self.output = output;
+        answers
+    }
+
+    fn send(&mut self, events: Vec<Event>) {
+        let answers = self.compose(events, SIZE, None);
         let w = &mut self.frame.window;
         let c = answers.chosen;
         assert_eq!(c.tool_refusal, None);
@@ -157,7 +173,7 @@ impl Lesson {
                 &mut w.creates,
                 &w.sessions,
                 &w.tabs,
-                &loads,
+                &Loads::default(),
                 &self.exports,
                 &w.input,
                 false,
@@ -784,4 +800,214 @@ fn fewer_clicks_section_and_single_body_readout_leave_selection_empty() {
         assert!(matches!(w.scene.selection, Selection::Nothing));
         assert!(w.tabs.model_navigation(w.sessions.tab()).selected.is_none());
     }
+}
+
+fn start_outline(l: &mut Lesson, drawing: &str) {
+    l.settle();
+    for step in ["Click **New**", "Click **Create document**"] {
+        l.step("shaft", step);
+        l.settle();
+    }
+    let w = &mut l.frame.window;
+    assert!(w.creates.sketch.viewport.begin_base(
+        w.scene.document.as_ref().expect("document"),
+        w.scene.edit_source.as_ref().expect("source"),
+        sketch_mode::BasePlane::Xy
+    ));
+    l.settle();
+    let button = l.rect("Import outline…");
+    l.click(button);
+    let editor = &mut l.frame.window.creates.sketch.viewport;
+    assert!(editor.take_outline_picker());
+    let file = l.files.path().join("seal.svg");
+    fs::write(&file, drawing).expect("outline");
+    assert!(editor.read_outline(file));
+    let now = Instant::now();
+    while !l.visible().iter().any(|(s, _)| *s == "Insert") {
+        l.send(vec![]);
+        assert!(now.elapsed() < Duration::from_secs(10));
+    }
+    l.settle();
+}
+
+#[test]
+fn outline_open_ends_zoom_and_recheck_before_insert() {
+    let Some(mut l) = Lesson::new() else { return };
+    start_outline(
+        &mut l,
+        r#"<svg width="60mm" height="34mm" viewBox="0 0 60 34">
+        <path d="M0 0H60 M60 .01V34H0V.04"/></svg>"#,
+    );
+    l.rect("Join gaps up to");
+    l.rect("2 ends joined · largest gap 0.01 mm");
+    let before = *l.frame.window.input.camera();
+    l.capture("outline-open");
+    l.settle();
+    l.click(l.rect("2 open ends · Zoom"));
+    l.settle();
+    let camera = l.frame.window.input.camera();
+    assert!(camera.distance() < before.distance() / 100.);
+    assert!((camera.target()[0] + 30.).abs() < 1e-4);
+    l.capture("outline-zoom");
+    l.settle();
+    l.click(l.rect("0.020"));
+    l.send(vec![Event::Text("0.05".into())]);
+    l.key(Key::Enter, Modifiers::NONE);
+    let start = Instant::now();
+    while !l.visible().iter().any(|(s, _)| *s == "0 open ends") {
+        l.send(vec![]);
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "recheck: {:?}",
+            l.visible()
+        );
+    }
+    l.rect("4 ends joined · largest gap 0.04 mm");
+    l.click(l.rect("Resume placement"));
+    l.settle();
+    assert_eq!(*l.frame.window.input.camera(), before);
+    l.capture("outline-joined");
+}
+
+#[test]
+fn outline_preview_and_insert_on_an_empty_sketch() {
+    let Some(mut l) = Lesson::new() else { return };
+    start_outline(
+        &mut l,
+        r#"<svg width="60mm" height="34mm" viewBox="0 0 60 34">
+        <rect width="60" height="34" rx="6"/><path d="M17 17C17 4 43 4 43 17S17 30 17 17Z"/>
+        <circle cx="7" cy="7" r="2"/><circle cx="7" cy="27" r="2"/>
+        <circle cx="53" cy="7" r="2"/><circle cx="53" cy="27" r="2"/></svg>"#,
+    );
+    l.capture("outline-preview");
+    l.settle();
+    l.pick([0., 0., 0.]);
+    let now = Instant::now();
+    while l.frame.window.creates.sketch.viewport.importing_outline() {
+        l.send(vec![]);
+        assert!(now.elapsed() < Duration::from_secs(10));
+    }
+    l.settle();
+    l.rect("Import outline…");
+    l.capture("outline-inserted");
+    l.settle();
+    l.step("shaft", "Choose **Finish**");
+    l.settle();
+    assert!(!l.frame.window.creates.sketch.viewport.active());
+    assert_eq!(
+        l.frame
+            .window
+            .scene
+            .edit_source
+            .as_ref()
+            .expect("model")
+            .built_sketches
+            .len(),
+        1
+    );
+}
+
+#[test]
+fn part_sizes_check_in_background_then_switch_next_to_the_part_name() {
+    use ferritecad_document::{Document, SizeTable};
+    use ferritecad_types::Dimension;
+    let Some(mut l) = Lesson::new() else {
+        return;
+    };
+    let path = l.files.path().join("Mount.fcad");
+    let mut doc = Document::create(&path).expect("document");
+    let plate = ferritecad_fixtures::result_sets::plate(&mut doc).expect("plate");
+    doc.write_changes(&[
+        EditChange::AddParameter {
+            object: ObjectId::new(),
+            name: "depth".into(),
+            dimension: Dimension::Length,
+            expression: "10 mm".into(),
+        },
+        EditChange::SetExpressionText {
+            object: plate.base,
+            slot: ExpressionSlot::ExtrudeDistance,
+            source: "depth".into(),
+        },
+    ])
+    .expect("driver");
+    let sizes = SizeTable::from_csv(
+        "Size,depth\nSlim,5 mm\nStandard,\nTall,18 mm\nTrial,-2 mm",
+        &doc.objects().expect("objects"),
+        None,
+    )
+    .expect("table");
+    doc.write_changes(&[EditChange::SetSizes(Box::new(sizes))])
+        .expect("sizes");
+    doc.close().expect("saved");
+    l.frame = WindowFrame::open(&path);
+    l.frame.window.input.resize(SIZE.0, SIZE.1);
+    l.frame.ctx.set_theme(egui::Theme::Light);
+    l.settle();
+    let w = &mut l.frame.window;
+    w.creates
+        .sketch
+        .parameters
+        .begin(w.scene.edit_source.as_ref().expect("source"));
+    l.settle();
+    l.click(l.rect("Check all"));
+    let start = Instant::now();
+    loop {
+        l.send(vec![]);
+        if l.visible().iter().any(|(t, _)| t.contains("Failed")) {
+            break;
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(30),
+            "check results: {:?}",
+            l.visible()
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    l.settle();
+    l.capture("part-sizes");
+    l.click(l.rect("Close"));
+    l.settle();
+    l.click(l.rect("Slim"));
+    l.settle();
+    for _ in 0..12 {
+        l.send(vec![]);
+    }
+    l.rect("⚠ Trial");
+    l.capture("part-sizes-list");
+    let at = l.rect("Tall").center();
+    l.send(vec![Event::PointerMoved(at)]);
+    l.send(vec![button(at, true)]);
+    let answer = l.compose(vec![button(at, false)], SIZE, None);
+    let request = answer.chosen.parameter.expect("size selection");
+    let source = l
+        .frame
+        .window
+        .scene
+        .edit_source
+        .as_ref()
+        .expect("old scene");
+    assert_eq!(source.sizes.as_ref().expect("table").active, "Slim");
+    let version = source.version;
+    l.frame.publish(version, vec![request.size_change()]);
+    l.settle();
+    l.rect("Tall");
+    let w = &mut l.frame.window;
+    let source = w.scene.edit_source.as_ref().expect("new scene");
+    assert_eq!(
+        source
+            .expression_slot(plate.base, ExpressionSlot::ExtrudeDistance)
+            .expect("depth")
+            .expression
+            .value(),
+        18.
+    );
+    w.creates.sketch.sheet.create(Default::default());
+    l.sheet_ready();
+    l.click(l.rect("Save sheet"));
+    l.sheet_ready();
+    l.click(l.rect("Auto"));
+    l.sheet_ready();
+    l.rect("18");
+    l.capture("part-sizes-sheet");
 }

@@ -38,16 +38,75 @@ pub(super) fn bounds(model: &Model) -> Bounds {
 }
 
 pub(super) fn arrange(plan: &mut DrawingSheet, drawing: &Drawing, model: &Model) -> Result<()> {
+    let spans = drawing.views.iter().map(|v| {
+        let b = Bounds::of(v.strokes.iter().flat_map(|s| s.points.iter().copied()));
+        (v.view, sub(b.1, b.0).map(|d| d / drawing.scale))
+    });
+    fit(plan, spans, model)
+}
+
+// Size the mesh before any triangles exist. The final placement still uses
+// the ink (including axes and thread marks), just as on an existing sheet.
+pub(in crate::drawing) fn mesh_scale(
+    plan: &DrawingSheet,
+    model: &Model,
+    shapes: &[ferritecad_kernel::DrawingPart],
+    kernel: &mut dyn GeometryKernel,
+    context: &OperationContext,
+) -> Result<f64> {
+    let Some(layout) = plan.layout.filter(|l| !l.positioned) else {
+        return Ok(plan.views.iter().map(|v| v.scale).fold(0., f64::max));
+    };
+    if !layout.auto_scale {
+        return Ok(plan.views[0].scale);
+    }
+    let mut spans = Vec::new();
+    for view in &plan.views {
+        // Single native parts already have exact world spans for dimensions.
+        if shapes.len() == 1
+            && view.view != View::Isometric
+            && let Some(size) = model.sizes.values().next()
+        {
+            spans.push((view.view, super::super::project(view.view, *size)));
+            continue;
+        }
+        let mut span = [0.; 2];
+        for (i, extent) in span.iter_mut().enumerate() {
+            let mut lo = f64::INFINITY;
+            let mut hi = f64::NEG_INFINITY;
+            for part in shapes {
+                context.check_cancelled()?;
+                // Apply the view's linear functional to each column of
+                // the instance transform. Translation moves both limits.
+                let rows = part.placement.rows();
+                let axis = |j: usize| super::super::project(view.view, rows.map(|r| r[j]))[i];
+                let direction = ferritecad_types::Vec3::new(axis(0), axis(1), axis(2))?;
+                let [a, b] = kernel.projected_bounds(part.shape, direction.normalized()?)?;
+                lo = lo.min(a * direction.length() + axis(3));
+                hi = hi.max(b * direction.length() + axis(3));
+            }
+            *extent = hi - lo;
+        }
+        spans.push((view.view, span));
+    }
+    let mut estimated = plan.clone();
+    fit(&mut estimated, spans, model)?;
+    Ok(estimated.views[0].scale)
+}
+
+fn fit(
+    plan: &mut DrawingSheet,
+    spans: impl IntoIterator<Item = (View, P)>,
+    model: &Model,
+) -> Result<()> {
     let Some(settings) = plan.layout.filter(|l| !l.positioned) else {
         return Ok(());
     };
     let first = settings.projection == ProjectionAngle::First;
     let mut columns = [0_f64; 3];
     let mut rows = [0_f64; 3];
-    for v in &drawing.views {
-        let [x, y] = cell(v.view, first);
-        let b = Bounds::of(v.strokes.iter().flat_map(|s| s.points.iter().copied()));
-        let span = sub(b.1, b.0).map(|d| d / drawing.scale);
+    for (view, span) in spans {
+        let [x, y] = cell(view, first);
         columns[x] = columns[x].max(span[0]);
         rows[y] = rows[y].max(span[1]);
     }

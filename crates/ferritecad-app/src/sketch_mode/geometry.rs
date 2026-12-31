@@ -66,7 +66,10 @@ pub(super) fn samples(state: &super::draft::State, curve: &SketchCurve) -> Vec<P
             .flatten()
             .collect();
     }
-    if matches!(curve.geometry, SketchGeometry::Spline { .. }) {
+    if matches!(
+        curve.geometry,
+        SketchGeometry::Spline { .. } | SketchGeometry::Bezier { .. }
+    ) {
         return curve
             .fit_spline(
                 &state.curves,

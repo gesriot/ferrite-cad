@@ -163,6 +163,7 @@ pub(crate) enum Tile {
     Quick,
 }
 
+#[derive(Clone, Copy)]
 pub(crate) struct Group<T: 'static>(pub &'static str, pub &'static [T]);
 
 #[derive(Clone, Copy, PartialEq)]
@@ -170,6 +171,17 @@ enum Look {
     Named,
     Icons,
     Menu,
+}
+
+/// Whether every command keeps its caption.
+pub(crate) fn all_named<T: Copy>(
+    ui: &Ui,
+    groups: &[Group<T>],
+    command: impl Fn(T) -> Command,
+) -> bool {
+    let captions = groups.iter().flat_map(|g| g.1);
+    let captions: f32 = captions.map(|&item| command(item).width(ui)).sum();
+    captions + 9. * (groups.len() - 1) as f32 <= ui.available_width()
 }
 
 /// Preserve the viewport when switching tabs or resizing. The first `named`
@@ -183,7 +195,7 @@ pub(crate) fn strip<T: Copy>(
     mut draw: impl FnMut(&mut Ui, T, Tile),
 ) {
     let count = groups.iter().map(|g| g.1.len()).sum::<usize>();
-    let widths: Vec<_> = groups
+    let mut widths: Vec<_> = groups
         .iter()
         .flat_map(|g| g.1)
         .map(|&item| command(item).width(ui))
@@ -199,6 +211,14 @@ pub(crate) fn strip<T: Copy>(
         9.
     };
     let room = ui.available_width() - gap * separators;
+    // Leave two points on either side of each caption before folding
+    // the body tools into a menu.
+    if captions > 0 && preferred > room {
+        let trim = ((preferred - room) / captions as f32).ceil().min(2.);
+        for width in &mut widths[..captions] {
+            *width -= trim;
+        }
+    }
     // Allow adjacent 20-point icons to use their exact width before
     // collapsing the groups into menus on a narrow window.
     let icon_width = (room / count as f32).clamp(20., 21.);

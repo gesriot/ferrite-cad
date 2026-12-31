@@ -261,6 +261,27 @@ A single Body can be selected implicitly. For multiple selections, choose
 `--separate` with an existing folder or `--combined` with a file path.
 See [STL export](import-export.md#export-stl) for examples and file names.
 
+### Import a sketch outline
+
+`ferritecad import-outline FILE -o OUTPUT [--document SOURCE [--sketch UUID]] [--layer NAME] [--join-mm MM] [--scale FACTOR] [--rotate DEGREES] [--at X Y] [--json]`
+
+Start a new XY sketch from a text DXF or SVG file. With `--document`,
+add the sketch to a copy of SOURCE. Supply a sketch ID from `inspect`
+to append to that sketch instead. OUTPUT must be a new file.
+For example, `ferritecad import-outline seal.svg --scale 2 --rotate 90 --at 15 -3 -o seal.fcad`
+doubles the drawing, turns it counterclockwise and places its origin at
+(15, -3) mm. Open the sketch to repair any reported crossings before
+extruding. Repeating the command inserts a separate copy.
+
+Use `--join-mm 0.01` to join free ends up to 0.01 mm apart after scaling.
+The default is 0.1% of the larger drawing dimension, up to 0.02 mm.
+Use `--join-mm 0` to keep only the original numerical snap of 0.0000001 mm.
+The JSON result includes the effective `join_mm`, the number of repaired
+ends in `joined_ends`, the largest repaired distance in `largest_gap_mm`
+and the number of free ends in `open_ends`. Check `notices` for branches
+and intersections even if there are no open ends.
+See [outline units and limits](decisions/0059-sketch-outline-import.md).
+
 ### Export DXF
 
 `ferritecad export-dxf SOURCE --sketch UUID -o CONTOUR.dxf [--force] [--json]`
@@ -491,3 +512,47 @@ print("CLI_PLATE_OK 12 triangles; 60 x 40 x 10 mm; files:", root)
 The same result is checked with and without PlaneGCS because this sample has no sketch
 constraints. A stub build cannot complete the rebuild or export. Validation
 checks stored consistency. Rebuild separately to check geometry.
+
+## Part sizes
+
+Run `ferritecad sizes PART.fcad ACTION [--json]`. Edits create a new file.
+List and CSV export read stored data without a kernel.
+
+| Action | Result |
+| --- | --- |
+| `create M3 -o family.fcad` | Start with one row and a column for each parameter. |
+| `list` | Read the active name and CSV. JSON includes the stored table. |
+| `import sizes.csv [--active M4] -o family.fcad` | Replace the table. Keep the active name if present, otherwise use the first row. |
+| `csv -o sizes.csv [--semicolon]` | Write UTF-8 CSV with a header. Semicolon output uses decimal commas. |
+| `select M5 -o M5.fcad` | Rebuild one size as a single edit. |
+| `remove -o plain.fcad` | Remove the table, keeping the active expressions and feature states. |
+| `check` | Report each size, volume in mm³ and bounds in mm, or the failure. Exit 1 if any size failed. |
+| `export stl -o folder [--size M3 --size M4] [--cancel-file STOP]` | Write one file per selected row to an existing folder. Omit the selection for all rows. Formats are `stl`, `3mf`, `step` and `pdf`. |
+
+For a part with length parameters `bore` and `outside`, try this spreadsheet.
+
+```csv
+Size;bore;outside
+M3;3,2 mm;2 * bore
+M4;4,3 mm;
+M5;5,3 mm;10 mm
+```
+
+Columns after Size are parameter names or unique tree names followed by
+` enabled`, such as `Boss1 enabled`. Use `enabled:UUID` when names coincide.
+This identifier form always works. Feature cells accept `true` and `false`.
+An empty field uses the
+original input. A comma-separated file can quote a decimal comma.
+Double quotes inside quoted fields. A UTF-8 BOM and trailing blank rows are
+accepted. Repeated names and invalid cells refuse
+the whole import. Use `check` for geometry before exporting.
+
+An ordinary parameter edit writes the active row if the parameter has a
+column. Other parameters are shared. Removing a column restores its original
+input. Use `set_sizes` with the `table` from `list --json` in an edit request
+to submit several changes together. The document owns the defaults.
+Export checks names such as `family-M3.stl` before writing. Creating the
+cancel file stops the batch at the next file boundary. Completed outputs stay
+in place. A failed row is reported with its name and reason. The other rows
+continue and the command exits 1 if any failed. Existing files are refused
+before writing. PDF uses the stored sheet or the default views.

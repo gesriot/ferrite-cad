@@ -230,6 +230,17 @@ pub trait GeometryKernel {
         ))
     }
 
+    /// Document sheets have a paper tolerance independent of the quick SVG export.
+    fn sheet_drawing(
+        &mut self,
+        shapes: &[crate::DrawingPart],
+        views: &[crate::DrawingView],
+        scale: f64,
+        context: &OperationContext,
+    ) -> Result<crate::DrawingLines> {
+        self.drawing(shapes, views, scale, context)
+    }
+
     /// Tight bounds of the shape projected on a model-space unit direction.
     fn projected_bounds(
         &mut self,
@@ -496,6 +507,17 @@ pub trait GeometryKernel {
         )))
     }
 
+    /// Translate and revolve a section along a tangent chain.
+    fn pipe(
+        &mut self,
+        _request: &crate::PipeRequest,
+        _context: &OperationContext,
+    ) -> Result<OperationResult> {
+        Err(ferritecad_types::CadError::unsupported(
+            "This kernel cannot build a Pipe",
+        ))
+    }
+
     /// Sweep a section along a planar path.
     fn sweep_path(
         &mut self,
@@ -602,6 +624,19 @@ pub trait GeometryKernel {
         )))
     }
 
+    /// Scales a solid about a fixed centre with positive, axis-aligned factors.
+    fn scale(
+        &mut self,
+        _shape: ShapeHandle,
+        _transform: &Transform,
+        _context: &OperationContext,
+    ) -> Result<OperationResult> {
+        Err(ferritecad_types::CadError::unsupported(format!(
+            "the {} kernel does not scale bodies",
+            self.identity().id()
+        )))
+    }
+
     /// Places a shape somewhere else.
     fn transform(
         &mut self,
@@ -617,6 +652,17 @@ pub trait GeometryKernel {
         params: &TessellationParams,
         context: &OperationContext,
     ) -> Result<Mesh>;
+
+    /// Display meshes may choose other diagonals within the same boundaries.
+    /// File writers always use the ordinary tessellation.
+    fn tessellate_for_view(
+        &mut self,
+        shape: ShapeHandle,
+        params: &TessellationParams,
+        context: &OperationContext,
+    ) -> Result<Mesh> {
+        self.tessellate(shape, params, context)
+    }
 
     /// Serialises a shape together with sub-shapes to be found again.
     ///

@@ -6,7 +6,9 @@ use super::*;
 use ferritecad_document::{DocumentVersion, EditChange};
 use std::time::{Duration, Instant};
 
-const DELAY: Duration = Duration::from_millis(200);
+pub(crate) mod interim;
+
+const DELAY: Duration = Duration::from_millis(32);
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Request {
@@ -15,9 +17,11 @@ pub(crate) struct Request {
 }
 
 pub(super) struct Trial {
+    started: Instant,
     input: Arc<Request>,
     address: Address,
     phase: Phase,
+    offered: bool,
 }
 
 enum Phase {
@@ -109,6 +113,37 @@ impl Sessions {
         }
     }
 
+    /// Display a running time without replacing the saved outcome of the last command.
+    pub(crate) fn activity_line(&self, ctx: &egui::Context) -> std::borrow::Cow<'_, str> {
+        if let Some(op) = &self.operation {
+            return crate::elapsed_line(ctx, &self.status, op.started);
+        }
+        if let Some(trial) = &self.trial
+            && matches!(trial.phase, Phase::Computing(_) | Phase::Waiting(_))
+        {
+            return crate::elapsed_line(ctx, "Calculating preview…", trial.started);
+        }
+        self.status.as_str().into()
+    }
+
+    /// Keep the viewport height stable when a drag starts and finishes.
+    /// Reuse an existing outcome row or put the timer beside the file name.
+    pub(crate) fn activity_rows<'a>(
+        &'a self,
+        ctx: &egui::Context,
+        line: &'a str,
+    ) -> (std::borrow::Cow<'a, str>, std::borrow::Cow<'a, str>) {
+        let document = self.activity_line(ctx);
+        if self.status.is_empty()
+            && self.operation.is_none()
+            && matches!(self.preview_feedback(), Feedback::Pending)
+        {
+            (format!("{line}   {document}").into(), "".into())
+        } else {
+            (line.into(), document)
+        }
+    }
+
     pub(crate) fn preview_feedback(&self) -> Feedback {
         let Some(trial) = &self.trial else {
             return Feedback::Idle;
@@ -156,9 +191,11 @@ impl Sessions {
             self.cancel_preview();
             self.issued += 1;
             self.trial = Some(Trial {
+                started: now,
                 input: Arc::new(input),
                 address: self.address(self.issued),
                 phase: Phase::Waiting(now + DELAY),
+                offered: false,
             });
         }
         let trial = self.trial.as_mut()?;
@@ -180,6 +217,17 @@ impl Sessions {
             move |answer| deliver(address, answer),
         );
         None
+    }
+
+    /// At most one provisional upload per valid input. Leave the scheduled
+    /// exact edit intact even when the first picture could be drawn locally.
+    pub(crate) fn take_interim(&mut self) -> Option<&Request> {
+        let trial = self.trial.as_mut()?;
+        if trial.offered || !matches!(trial.phase, Phase::Waiting(_)) {
+            return None;
+        }
+        trial.offered = true;
+        Some(&trial.input)
     }
 
     /// Stale deliveries never reach the uploader. Upload failure releases the

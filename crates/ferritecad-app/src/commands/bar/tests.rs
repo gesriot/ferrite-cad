@@ -122,7 +122,7 @@ const EMPTY: [&str; 27] = [
     "", DRAWING, "", DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, SOLID,
     SOLID, SOLID, SOLID, SOLID, SOLID, SOLID, "", SOLID, SOLID, SOLID, "", SOLID, SOLID, "", SOLID,
 ];
-const LABELS: [&str; 33] = [
+const LABELS: [&str; 37] = [
     "New sketch…",
     "Edit sketch…",
     "Plane…",
@@ -156,6 +156,10 @@ const LABELS: [&str; 33] = [
     "Cone…",
     "Torus…",
     "Text…",
+    "Pipe…",
+    "Axis…",
+    "Point…",
+    "Scale…",
 ];
 
 use crate::commands::Menu;
@@ -392,8 +396,15 @@ fn check(name: &str, context: &Context<'_, '_>, expected: [&str; 27]) {
         Cone,
         Torus,
         Text,
+        Pipe,
     ];
-    assert_eq!(tools.iter().map(|t| t.label()).collect::<Vec<_>>(), LABELS);
+    assert_eq!(
+        tools.iter().map(|t| t.label()).collect::<Vec<_>>(),
+        LABELS[..tools.len()]
+    );
+    assert_eq!(context.reason(Axis), context.reason(Plane));
+    assert_eq!(context.reason(Point), context.reason(Plane));
+    assert_eq!(context.reason(Scale), context.reason(Move));
     let shape = match context.idle {
         Err(reason) => reason,
         Ok(_) if !ferritecad_eval::solver_available() => "Driving dimensions need a sketch solver.",
@@ -404,10 +415,12 @@ fn check(name: &str, context: &Context<'_, '_>, expected: [&str; 27]) {
         Ok(_) if matches!(context.pick, Pick::Face(_, _, Some(_), _)) => "",
         Ok(_) => "Select a planar face for text.",
     };
-    for (tool, reason) in tools
-        .into_iter()
-        .zip(expected.into_iter().chain([shape; 5]).chain([lettering]))
-    {
+    for (tool, reason) in tools.into_iter().zip(
+        expected
+            .into_iter()
+            .chain([shape; 5])
+            .chain([lettering, context.idle.err().unwrap_or("")]),
+    ) {
         let answer = context.resolve(tool).map(drop);
         let want = if reason.is_empty() {
             Ok(())
@@ -444,14 +457,17 @@ fn rectangles(w: &mut Window, ui: &mut Ui) -> Vec<egui::Rect> {
     for old in ["Fillet edge of ", "Chamfer edge of ", "Cut circle into "] {
         assert!(!labels.iter().any(|l| l.starts_with(old)));
     }
+    let shown = |t: &Tool| {
+        ui.ctx
+            .data(|d| d.get_temp(egui::Id::new(("top button", t.label()))))
+    };
+    // The plane form starts these two when the row is this narrow.
+    assert_eq!(shown(&Axis).or(shown(&Point)), None);
     GROUPS
         .iter()
         .flat_map(|g| g.1)
-        .map(|t| {
-            ui.ctx
-                .data(|d| d.get_temp(egui::Id::new(("top button", t.label()))))
-                .expect("command is present")
-        })
+        .filter(|t| !matches!(t, Axis | Point))
+        .map(|t| shown(t).expect("command is present"))
         .collect()
 }
 

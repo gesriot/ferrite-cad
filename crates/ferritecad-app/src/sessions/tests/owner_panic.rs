@@ -173,7 +173,7 @@ fn two_tab_owners_release_only_their_own_revisions() {
     let untouched = b_probe.lock().expect("probe").calls;
     accept(&mut first, f.feature, 25.);
     assert_eq!(b_probe.lock().expect("probe").calls, untouched);
-    assert_eq!(a_probe.lock().expect("probe").live, 1);
+    assert_eq!(a_probe.lock().expect("probe").live, 2);
     first.stop_all();
     assert!(a_probe.lock().expect("probe").closed);
     assert_eq!(a_probe.lock().expect("probe").live, 0);
@@ -309,7 +309,7 @@ fn a_second_owner_request_cannot_discard_the_first_candidate() {
     ));
     sessions.commit_staged().expect("first remains usable");
     assert!(sessions.finish_scene(address, Ok(())));
-    assert_eq!(probe.lock().expect("probe").live, 1);
+    assert_eq!(probe.lock().expect("probe").live, 2);
 }
 
 #[test]
@@ -358,7 +358,7 @@ fn cancellation_discards_only_candidate_shapes_and_keeps_the_owner_reusable() {
     let state = probe.lock().expect("probe");
     assert_eq!(state.calls.extrude_count - before.extrude_count, 1);
     assert_eq!(state.calls.tessellate - before.tessellate, 1);
-    assert_eq!(state.live, 1);
+    assert_eq!(state.live, 2);
 }
 
 #[test]

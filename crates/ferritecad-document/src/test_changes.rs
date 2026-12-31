@@ -30,6 +30,8 @@ pub fn added_constraints(changes: &[crate::EditChange]) -> Vec<&crate::SketchCon
             | crate::EditChange::SetRollback { .. }
             | crate::EditChange::SetExpressionText { .. }
             | crate::EditChange::SetSplit { .. }
+            | crate::EditChange::SetSizes(_)
+            | crate::EditChange::RemoveSizes { .. }
             | crate::EditChange::SetDrawing(_)
             | crate::EditChange::SetMaterial { .. }
             | crate::EditChange::SetMotion { .. }
@@ -39,7 +41,11 @@ pub fn added_constraints(changes: &[crate::EditChange]) -> Vec<&crate::SketchCon
             | crate::EditChange::SetCombineTools { .. }
             | crate::EditChange::SetKeepTools { .. }
             | crate::EditChange::SetKeepSelection { .. }
+            | crate::EditChange::AddDatumPoint { .. }
+            | crate::EditChange::AddDatumAxis { .. }
             | crate::EditChange::AddDatumPlane { .. }
+            | crate::EditChange::SetDatumPoint { .. }
+            | crate::EditChange::SetDatumAxis { .. }
             | crate::EditChange::SetDatumPlane { .. }
             | crate::EditChange::SetDatumFace { .. }
             | crate::EditChange::AddBody { .. }
@@ -48,6 +54,7 @@ pub fn added_constraints(changes: &[crate::EditChange]) -> Vec<&crate::SketchCon
             | crate::EditChange::SetLoftRuled { .. }
             | crate::EditChange::SetHelixHandedness { .. }
             | crate::EditChange::SetSweepProfile { .. }
+            | crate::EditChange::SetPipe { .. }
             | crate::EditChange::SetSweepPath { .. }
             | crate::EditChange::SetHelixAxis { .. }
             | crate::EditChange::SetOperation { .. }

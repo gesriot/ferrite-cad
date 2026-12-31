@@ -3,7 +3,7 @@ use super::*;
 use crate::operation::{Action, Panel, message};
 
 impl Number {
-    fn draw(&mut self, ui: &mut egui::Ui, label: &str, unit: &str) {
+    pub(super) fn draw(&mut self, ui: &mut egui::Ui, label: &str, unit: &str) {
         ui.horizontal(|ui| {
             ui.label(format!("{label}{unit}"));
             ui.add(ferritecad_ui::number(egui::TextEdit::singleline(
@@ -20,6 +20,7 @@ impl Form {
             (Target::Add(_), _) => "Pattern",
             (_, Kind::Mirror) => "Edit Mirror",
             (_, Kind::Linear) => "Edit Pattern (Linear)",
+            (_, Kind::Along) => "Edit Pattern (Along curve)",
             (_, Kind::Circular) => "Edit Pattern (Circular)",
         }
     }
@@ -90,18 +91,48 @@ impl Form {
             });
     }
 
-    fn placement(&mut self, ui: &mut egui::Ui) {
+    fn placement(&mut self, ui: &mut egui::Ui, source: &Source) {
         if matches!(self.target, Target::Add(_)) {
             ui.horizontal(|ui| {
                 for (kind, label, axis) in [
                     (Kind::Linear, "Linear", Vec3::X),
                     (Kind::Circular, "Circular", Vec3::Z),
+                    (Kind::Along, "Along curve", Vec3::X),
                 ] {
                     if ui.selectable_value(&mut self.kind, kind, label).changed() {
-                        self.direction = Some(axis);
+                        self.direction = (kind != Kind::Along).then_some(axis);
+                        self.axis = None;
+                        if kind == Kind::Along
+                            && self.guide.is_none()
+                            && let Some(edge) = self.edge.clone()
+                        {
+                            self.use_edge(edge);
+                        }
                     }
                 }
             });
+        }
+        if self.kind == Kind::Along {
+            return self.along_fields(ui, source);
+        }
+        if !source.axes.is_empty() {
+            egui::ComboBox::from_id_salt("datum_axis")
+                .selected_text(
+                    self.axis
+                        .map_or("Use datum axis…", |id| source.object_name(id)),
+                )
+                .show_ui(ui, |ui| {
+                    for &id in source.axes.keys() {
+                        if !self.history.blocked(id)
+                            && ui
+                                .selectable_label(self.axis == Some(id), source.object_name(id))
+                                .clicked()
+                        {
+                            self.axis = Some(id);
+                            self.direction = None;
+                        }
+                    }
+                });
         }
         if let Some(d) = self.direction
             && ![Vec3::X, Vec3::Y, Vec3::Z].contains(&d)
@@ -110,11 +141,26 @@ impl Form {
         }
         ui.horizontal(|ui| {
             for (axis, label) in [(Vec3::X, "X"), (Vec3::Y, "Y"), (Vec3::Z, "Z")] {
-                ui.selectable_value(&mut self.direction, Some(axis), label);
+                if ui
+                    .selectable_label(self.direction == Some(axis), label)
+                    .clicked()
+                {
+                    self.direction = Some(axis);
+                    self.axis = None;
+                }
             }
-            ui.selectable_value(&mut self.direction, None, "Selected edge");
+            if ui
+                .selectable_label(
+                    self.direction.is_none() && self.axis.is_none(),
+                    "Selected edge",
+                )
+                .clicked()
+            {
+                self.direction = None;
+                self.axis = None;
+            }
         });
-        if self.direction.is_none() {
+        if self.direction.is_none() && self.axis.is_none() {
             self.picker.begin_frame();
             for choice in self.picker.input(ui, crate::edge_selection::Kind::Edge) {
                 match choice {
@@ -125,7 +171,7 @@ impl Form {
             if let Some(edge) = &self.edge {
                 self.picker.row(ui, edge, self.labels.describe(edge));
             }
-        } else if self.kind == Kind::Circular {
+        } else if self.kind == Kind::Circular && self.axis.is_none() {
             ui.label(format!(
                 "Axis point ({}) · numbers only",
                 self.inputs.length()
@@ -166,7 +212,7 @@ impl Form {
             Kind::Circular => self
                 .angle
                 .draw(ui, "Angle", &format!(" ({})", self.inputs.angle())),
-            Kind::Mirror => unreachable!("mirrors use the plane list"),
+            Kind::Along | Kind::Mirror => unreachable!("mirrors use the plane list"),
         }
     }
 }
@@ -194,7 +240,7 @@ impl Editor {
             if form.kind == Kind::Mirror {
                 form.mirror(ui, source);
             } else {
-                form.placement(ui);
+                form.placement(ui, source);
             }
         });
         let changes = form.changes();

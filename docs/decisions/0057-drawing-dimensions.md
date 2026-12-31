@@ -71,6 +71,30 @@ style. The old payload can round-trip byte for byte.
 Fit the projected spans, captions, section and dimension gutters to
 landscape A4, A3 or A2. Prefer full size or enlargement before reduction.
 Use the ISO 5455 scale series. Paper and scale can be fixed independently.
+Before meshing, run the same fit on model spans. Reuse measured dimensions
+for the orthographic views of one native part. Otherwise project each
+placed part along the view axes and take their union. Include the actual
+section profiles in this fit. Place the resulting ink with the same rule
+so axes and thread marks still count. Positioned sheets use the largest
+saved ratio for their shared mesh.
+
+On a part with a plane containing at least 16 openings, use 0.018 mm
+linear deflection times the inverse scale clamped to 0.02–100, with an
+angular limit of 0.5 rad. Spatial tubes keep the settings of ADR 0053.
+Triangulate these perforated planes by a sweep over the sampled boundary,
+as in the [viewport](../build-occt.md#what-meshing-does-and-does-not-do).
+Check one triangle per boundary segment and two per internal link.
+If the mesh is incomplete, clean the private copy and retry with Watson.
+Other faces retain the ordinary mesher. The choice affects only drawing
+chords and visibility, never the measured supports or the quick SVG.
+
+The sheet tab reads the accepted revision on the document's evaluation
+thread. It retains the placed strokes, texture, supports and picks while
+the model, selection, display flags, views, layout and section match.
+To check an annotation edit across revisions, compare logical document
+content excluding only the drawing table and modification time. Reflow
+labels and refresh the date. No cache is stored in the document.
+
 Dragging a view fixes the layout. Top and Front share a horizontal
 coordinate, Right and Front share a vertical coordinate. Retain the
 centres on later reads until the user arranges the sheet again.

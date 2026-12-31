@@ -6,10 +6,16 @@
 ## Decision
 
 Use the form's ordinary edit changes and expected version, including the
-same object identities, for preview and Apply. After 200 ms of stable input,
+same object identities, for preview and Apply. After 32 ms of stable input,
 let the tab's evaluation thread prepare one private candidate. This keeps
 the [window and CLI contract](0021-window-and-cli-parity.md) and avoids a
 second implementation of a feature.
+
+For supported tip edits the window can show a provisional picture during
+that wait. Start from the accepted mesh on every input. Move shared rim
+samples together and reject collapsed or folded triangles. Keep the picture
+out of mesh caches, picking, history and promotion. The same timer still
+starts the exact edit. Only its result can become the accepted scene.
 
 Keep the accepted scene, history, save source and recovery record intact.
 Draw the candidate separately and mark the form. While a form takes geometry,

@@ -108,15 +108,20 @@ pub(crate) fn actions(source: &ExtrudeEditSource, key: ModelKey) -> Vec<ModelEdi
         }
         Some(ObjectPayload::Pattern(pattern)) => out.push(match pattern.transform {
             PatternTransform::Mirror { .. } => ModelEdit::EditMirror,
-            PatternTransform::Linear { .. } | PatternTransform::Circular { .. } => {
-                ModelEdit::EditPattern
-            }
+            PatternTransform::AlongCurve(_)
+            | PatternTransform::Linear { .. }
+            | PatternTransform::Circular { .. } => ModelEdit::EditPattern,
         }),
         Some(ObjectPayload::Loft(_)) => out.push(ModelEdit::EditLoft),
+        Some(ObjectPayload::MoveBody(ferritecad_document::MoveBody {
+            motion: ferritecad_document::Motion::Scale { .. },
+            ..
+        })) => out.push(ModelEdit::EditScale),
         Some(ObjectPayload::MoveBody(_)) => out.push(ModelEdit::EditMove),
         Some(ObjectPayload::CopyBody(_)) => out.push(ModelEdit::EditCopy),
         Some(ObjectPayload::SplitBody(_)) => out.push(ModelEdit::EditSplit),
         Some(ObjectPayload::Combine(_)) => out.push(ModelEdit::EditCombine),
+        Some(ObjectPayload::Pipe(_)) => out.push(ModelEdit::EditPipe),
         Some(ObjectPayload::Sweep(_)) => out.push(ModelEdit::EditSweep),
         Some(ObjectPayload::Helix(_)) => out.push(ModelEdit::EditHelix),
         Some(ObjectPayload::KeepSolids(_)) => out.push(ModelEdit::EditKeepSolids),
@@ -130,6 +135,9 @@ pub(crate) fn actions(source: &ExtrudeEditSource, key: ModelKey) -> Vec<ModelEdi
         Some(ObjectPayload::Draft(_)) => out.push(ModelEdit::EditDraft),
         Some(ObjectPayload::Fillet(_)) => out.push(ModelEdit::Fillet),
         Some(ObjectPayload::Parameter(_)) => out.push(ModelEdit::Parameters),
+        Some(ObjectPayload::DatumAxis(_) | ObjectPayload::DatumPoint(_)) => {
+            out.push(ModelEdit::EditPlane)
+        }
         Some(ObjectPayload::DatumPlane(plane)) => {
             out.push(ModelEdit::NewSketch);
             if !matches!(plane, ferritecad_document::DatumPlane::Fixed { .. }) {
@@ -177,11 +185,12 @@ fn open_editor(
 ) -> bool {
     let id = asked.row.0;
     let opened = match asked.edit {
-        ModelEdit::EditMove | ModelEdit::EditCopy => {
+        ModelEdit::EditMove | ModelEdit::EditScale | ModelEdit::EditCopy => {
             creates.sketch.placement.edit(path, source, id)
         }
         ModelEdit::EditSplit => creates.sketch.split.edit(path, source, id),
         ModelEdit::EditCombine => creates.sketch.combine.edit(path, source, id),
+        ModelEdit::EditPipe => creates.sketch.pipe.begin(path, source, Some(id)),
         ModelEdit::EditPlane => creates.sketch.planes.begin(path, source, Some(id)),
         ModelEdit::Sketch => creates
             .sketch
@@ -645,10 +654,12 @@ pub(crate) fn offers(
                     | ModelEdit::EditRevolve
                     | ModelEdit::EditLoft
                     | ModelEdit::EditMove
+                    | ModelEdit::EditScale
                     | ModelEdit::EditCopy
                     | ModelEdit::EditSplit
                     | ModelEdit::EditCombine
                     | ModelEdit::EditPlane
+                    | ModelEdit::EditPipe
                     | ModelEdit::EditSweep
                     | ModelEdit::EditHelix
                     | ModelEdit::EditPattern
@@ -936,17 +947,22 @@ impl crate::App {
             }
             return;
         }
+        let pipe = self.creates.sketch.pipe.active();
         let planes = self.creates.sketch.planes.active();
         let idle = !self.creates.sketch.active();
         let combining = self.creates.sketch.combine.active();
         let splitting = self.creates.sketch.split.active();
         let placing = self.creates.sketch.placement.active();
-        if (planes || combining || placing || splitting) && (context || !can_pick) {
+        if (pipe || planes || combining || placing || splitting) && (context || !can_pick) {
             return;
         }
         // A plane form uses Shift to prefer sketch geometry over a model edge.
-        let picking =
-            planes || combining || placing || splitting || self.creates.sketch.picker().is_some();
+        let picking = pipe
+            || planes
+            || combining
+            || placing
+            || splitting
+            || self.creates.sketch.picker().is_some();
         let input = live.feature_input.active();
         let measuring = !context && !picking && !input;
         if (context && (live.preview.is_some() || input) && !picking) || (input && !picking) {
@@ -1021,10 +1037,44 @@ impl crate::App {
                 }
             }
         };
+
+        if !context && can_pick && self.creates.sketch.patterns.sketch_input().is_some() {
+            let at = egui::pos2(x as f32, y as f32);
+            if let Some(index) = self.creates.sketch.planes.marker(at) {
+                self.creates.sketch.patterns.toggle(index);
+                self.input.request_redraw();
+                return;
+            }
+            if (shift || !matches!(hit.hovered(), crate::Hovered::Edge(_)))
+                && let Some(r) = self.creates.sketch.planes.curve(at)
+            {
+                self.creates.sketch.patterns.sketch_curve(r);
+                self.input.request_redraw();
+                return;
+            }
+        }
+        let datum = live.scene.edit_source.as_ref().and_then(|source| {
+            self.creates.sketch.planes.datum_at(
+                egui::pos2(x as f32, y as f32),
+                self.tabs.model_navigation(self.sessions.tab()),
+                source,
+            )
+        });
+        if placing
+            && let Some(
+                ferritecad_document::DatumReference::Axis { object }
+                | ferritecad_document::DatumReference::DatumPoint { object },
+            ) = datum
+        {
+            self.creates.sketch.placement.row(object);
+            self.input.request_redraw();
+            return;
+        }
         if !context
             && can_pick
             && !shift
             && idle
+            && datum.is_none()
             && hit.definition() == crate::PickId::NOTHING
             && let Some(source) = &live.scene.edit_source
             && let Some((id, curve)) = live.scene.sketches.pick(
@@ -1039,6 +1089,23 @@ impl crate::App {
             nav.picture = false;
             nav.clear_measurement = true;
             live.scene.selection = ferritecad_scene::Selection::Nothing;
+            self.input.request_redraw();
+            return;
+        }
+        if pipe {
+            let model = live.feature_input.scene(&live.scene);
+            let at = egui::pos2(x as f32, y as f32);
+            let point = datum.or_else(|| self.creates.sketch.planes.pipe_point(at));
+            self.creates.sketch.pipe.click(
+                model,
+                model.prepared.snapshot(),
+                hit.hovered(),
+                point,
+                shift,
+                at,
+                self.input.camera(),
+                live.egui.pixels_per_point(),
+            );
             self.input.request_redraw();
             return;
         }
@@ -1085,9 +1152,22 @@ impl crate::App {
             )
         {
             if idle {
-                self.tabs
-                    .model_navigation(self.sessions.tab())
-                    .clear_measurement = true;
+                let nav = self.tabs.model_navigation(self.sessions.tab());
+                if let Some((object, ..)) = nav.selected
+                    && let Some(source) = &live.scene.edit_source
+                    && (source.axes.contains_key(&object) || source.points.contains_key(&object))
+                {
+                    self.sessions.measure_pick(
+                        Some(ferritecad_scene::ElementRef::Datum {
+                            object,
+                            axis: source.axes.contains_key(&object),
+                        }),
+                        shift,
+                        nav,
+                    );
+                } else {
+                    nav.clear_measurement = true;
+                }
                 live.scene.selection = ferritecad_scene::Selection::Nothing;
             }
             self.input.request_redraw();

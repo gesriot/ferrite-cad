@@ -5,7 +5,7 @@ use ferritecad_document::{DimensionKind, DrawingSheet};
 use ferritecad_jobs::drawing::{Options, View};
 
 impl Lesson {
-    fn sheet_ready(&mut self) {
+    pub(super) fn sheet_ready(&mut self) {
         let start = Instant::now();
         loop {
             self.send(vec![]);
@@ -199,6 +199,7 @@ fn drawing_workshop_places_a_section_moves_linked_views_and_edits_a_tolerance() 
     lesson.rect("A–A");
     lesson.click(lesson.rect("Auto"));
     lesson.sheet_ready();
+    let projected = lesson.frame.window.creates.sketch.sheet.projection();
     let width = lesson.rect("60");
     lesson.click(width);
     lesson.click(width);
@@ -215,6 +216,10 @@ fn drawing_workshop_places_a_section_moves_linked_views_and_edits_a_tolerance() 
     lesson.click(lesson.rect("Apply"));
     lesson.sheet_ready();
     lesson.rect("60 ±0,05 REF");
+    assert!(std::sync::Arc::ptr_eq(
+        &projected,
+        &lesson.frame.window.creates.sketch.sheet.projection(),
+    ));
     assert!(
         lesson
             .plan()
@@ -246,6 +251,7 @@ fn drawing_workshop_places_a_section_moves_linked_views_and_edits_a_tolerance() 
     lesson.rect("Ra 1,6");
     assert_eq!(lesson.plan().size, [420., 297.]);
     assert!(center(&lesson, View::Top)[1] < center(&lesson, View::Front)[1]);
+    let projected = lesson.frame.window.creates.sketch.sheet.projection();
     lesson.click(lesson.rect("Leader note…"));
     lesson.settle();
     lesson.click(lesson.rect("Note text"));
@@ -258,6 +264,10 @@ fn drawing_workshop_places_a_section_moves_linked_views_and_edits_a_tolerance() 
     lesson.sheet_ready();
     lesson.rect("Deburr");
     assert_eq!(lesson.plan().notes.len(), 1);
+    assert!(std::sync::Arc::ptr_eq(
+        &projected,
+        &lesson.frame.window.creates.sketch.sheet.projection(),
+    ));
     lesson.click(lesson.rect("Section"));
     lesson.settle();
     lesson.click(lesson.rect("Remove section"));

@@ -199,7 +199,8 @@ fn evaluation_of(
                     segments.push(Ok(ProfileSegment::new(curve.id, geometry)));
                 }
             }
-            SketchGeometry::Point { .. }
+            SketchGeometry::Bezier { .. }
+            | SketchGeometry::Point { .. }
             | SketchGeometry::Line { .. }
             | SketchGeometry::Arc { .. }
             | SketchGeometry::Ellipse { .. }
@@ -244,8 +245,29 @@ fn profile_from_segments(
 pub(crate) fn sweep_axis(
     axis: RevolveAxis,
     drawing: &SketchPresentation,
+    state: Option<(&crate::RebuildResult, ferritecad_types::Tolerance)>,
 ) -> Result<ferritecad_kernel::RevolveAxis> {
     Ok(match axis {
+        RevolveAxis::Datum(id) => {
+            let (model, tol) = state
+                .ok_or_else(|| CadError::input("A datum axis requires a rebuilt document."))?;
+            let (p, v) = model
+                .datum_axis(id)
+                .ok_or_else(|| CadError::input("The datum axis is missing."))?;
+            let plane = drawing.plane();
+            let o = plane.origin();
+            let d = Vec3::new(p.x - o.x, p.y - o.y, p.z - o.z)?;
+            if d.dot(plane.normal()).abs() > tol.linear()
+                || v.dot(plane.normal()).abs() > tol.angular()
+            {
+                return Err(CadError::input("Choose an axis in the profile plane."));
+            }
+            let (x, y) = (plane.x_axis(), plane.y_axis());
+            ferritecad_kernel::RevolveAxis::Line {
+                start: planar(x.dot(d), y.dot(d))?,
+                end: planar(x.dot(d) + x.dot(v), y.dot(d) + y.dot(v))?,
+            }
+        }
         RevolveAxis::SketchX => ferritecad_kernel::RevolveAxis::PlaneX,
         RevolveAxis::SketchY => ferritecad_kernel::RevolveAxis::PlaneY,
         RevolveAxis::Line(id) => {
@@ -278,7 +300,15 @@ pub fn revolve_request(
     profile: Profile,
     drawing: &SketchPresentation,
 ) -> Result<RevolveRequest> {
-    let axis = sweep_axis(feature.axis, drawing)?;
+    resolved_revolve(None, feature, profile, drawing)
+}
+pub(crate) fn resolved_revolve(
+    state: Option<(&crate::RebuildResult, ferritecad_types::Tolerance)>,
+    feature: &Revolve,
+    profile: Profile,
+    drawing: &SketchPresentation,
+) -> Result<RevolveRequest> {
+    let axis = sweep_axis(feature.axis, drawing, state)?;
     let turn = match &feature.extent {
         extent if extent.is_full_turn() => ferritecad_kernel::RevolveTurn::Full,
         RevolveExtent::Partial { angle } | RevolveExtent::ByAngle { angle } => {
@@ -351,8 +381,12 @@ pub(crate) fn through_all_request(
     Ok(ExtrudeRequest::new(profile, extent, reversed))
 }
 
-pub(crate) fn segment_geometry(curve: &SketchCurve) -> Result<SegmentGeometry> {
+/// Convert a single independent analytic sketch edge for contour checks.
+pub fn segment_geometry(curve: &SketchCurve) -> Result<SegmentGeometry> {
     match &curve.geometry {
+        SketchGeometry::Bezier { .. } => {
+            fitted_spline_geometry(&curve.fit_spline(&[], &[], JOIN_TOLERANCE)?, false)
+        }
         SketchGeometry::Line { start, end } => {
             SegmentGeometry::line(planar(start.x, start.y)?, planar(end.x, end.y)?)
         }

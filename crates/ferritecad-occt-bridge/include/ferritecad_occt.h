@@ -259,6 +259,10 @@ FcOcctStatus fc_occt_split(FcOcctSession *session, uint64_t target,
 FcOcctStatus fc_occt_transform(FcOcctSession *session, uint64_t target,
     const double *rows, uint64_t *out_shape, FcOcctError *error) FC_OCCT_NOEXCEPT;
 
+/* Positive diagonal scale and translation about a fixed centre, in model axes. */
+FcOcctStatus fc_occt_scale(FcOcctSession *session, uint64_t target,
+    const double *rows, uint64_t *out_shape, FcOcctError *error) FC_OCCT_NOEXCEPT;
+
 /* Each family must have one native owning solid. No owner ordinals are returned.
  * A refusal sets the family counts and leaves out_shape zero; All has no families. */
 FcOcctStatus fc_occt_keep_solids(FcOcctSession *session, uint64_t target,
@@ -352,6 +356,13 @@ FcOcctStatus fc_occt_extrude_to_next(FcOcctSession *session, const FcOcctPlane *
     const FcOcctSegment *segments, size_t segment_count, const size_t *loops, size_t loop_count,
     const size_t *regions, size_t region_count, uint64_t target, double sign,
     FcOcctCancelFn cancel, void *context, uint64_t *out_shape, FcOcctError *error) FC_OCCT_NOEXCEPT;
+
+/* Each run holds translation, centre, unit axis and angle. A zero angle
+ * translates the section. Otherwise revolve about the directed axis. */
+FcOcctStatus fc_occt_pipe(FcOcctSession *session, const FcOcctPlane *plane,
+    const FcOcctSegment *section, size_t count, size_t width, const double *runs,
+    size_t length, int32_t closed, FcOcctCancelFn cancel, void *context,
+    uint64_t *out_shape, FcOcctError *error) FC_OCCT_NOEXCEPT;
 
 /* Two planes and two edge counts in section, path order. Each segment
  * array includes its own trailing spline pole records in the total count.
@@ -454,12 +465,14 @@ FcOcctStatus fc_occt_support_plane(FcOcctSession *session, uint64_t shape,
 /* View: front, top, right, isometric. Synchronous callback, model mm.
  * Style: 0 visible, 1 hidden, 2 smooth, 3 hidden smooth, 4 centre. */
 typedef struct { uint64_t shape; double rows[12]; } FcOcctDrawingPart;
+typedef void (*FcOcctProgressFn)(void *, double);
 typedef void (*FcOcctLineFn)(void *, size_t, int32_t, double, double, double, double);
 FcOcctStatus fc_occt_section(FcOcctSession *session, const FcOcctDrawingPart *part,
     size_t axis, double offset, double *area, FcOcctLineFn emit, void *output,
     FcOcctCancelFn cancel, void *token, FcOcctError *error) FC_OCCT_NOEXCEPT;
 FcOcctStatus fc_occt_drawing(FcOcctSession *session, const FcOcctDrawingPart *parts,
-    size_t count, uint8_t *omitted, const int32_t *views, size_t view_count, double scale, FcOcctLineFn emit, void *output, FcOcctCancelFn cancel,
+    size_t count, uint8_t *omitted, const int32_t *views, size_t view_count, double scale,
+    uint8_t sheet, FcOcctProgressFn progress, FcOcctLineFn emit, void *output, FcOcctCancelFn cancel,
     void *token, FcOcctError *error) FC_OCCT_NOEXCEPT;
 
 /* Tight extrema along direction; both arrays have three and two doubles respectively. */
@@ -842,8 +855,9 @@ FcOcctStatus fc_occt_shape_is_valid(FcOcctSession *session, uint64_t shape,
                                     FcOcctError *out_error) FC_OCCT_NOEXCEPT;
 
 /*
- * Triangulates a shape in a single pass, reporting which face, edge and vertex
- * each element belongs to.
+ * Triangulates a shape, reporting which face, edge and vertex each element
+ * belongs to. With viewport = 1, perforated planes may use a batch algorithm
+ * with a clean Watson retry. File writers pass 0.
  *
  * On success `*out_mesh` receives a bridge-owned result handle; read its
  * arrays with `fc_occt_mesh_view` and release it with `fc_occt_mesh_free`. On
@@ -902,7 +916,8 @@ FcOcctStatus fc_occt_shape_is_valid(FcOcctSession *session, uint64_t shape,
  */
 FcOcctStatus fc_occt_tessellate(
     FcOcctSession *session, uint64_t shape, double linear_deflection,
-    double angular_deflection, uint8_t relative, FcOcctCancelFn cancel,
+    double angular_deflection, uint8_t relative, uint8_t viewport,
+    FcOcctCancelFn cancel,
     void *cancel_context, FcOcctMesh **out_mesh,
     FcOcctError *out_error) FC_OCCT_NOEXCEPT;
 

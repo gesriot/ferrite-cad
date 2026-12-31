@@ -18,6 +18,7 @@ pub enum PatternSource {
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum PatternDirection<R = EntityReference> {
     Vector { x: f64, y: f64, z: f64 },
+    Datum { object: ObjectId },
     Edge { reference: R },
 }
 
@@ -26,6 +27,7 @@ pub enum PatternDirection<R = EntityReference> {
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum PatternAxis<R = EntityReference> {
     Axis { origin: Point3, direction: Vec3 },
+    Datum { object: ObjectId },
     Edge { reference: R },
 }
 
@@ -50,6 +52,7 @@ pub struct PatternRows {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum PatternTransform {
+    AlongCurve(Box<CurvePattern>),
     Linear {
         direction: PatternDirection,
         reversed: bool,
@@ -70,8 +73,9 @@ pub enum PatternTransform {
 }
 
 /// Placement edit preserving both the transform kind and its expressions.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum PatternGeometry {
+    AlongCurve(Box<CurvePattern>),
     Linear {
         direction: PatternDirection,
         reversed: bool,
@@ -137,6 +141,7 @@ impl Pattern {
             PatternTransform::Linear { count, .. } | PatternTransform::Circular { count, .. } => {
                 count.value()
             }
+            PatternTransform::AlongCurve(c) => c.count.as_ref().map_or(2., Expression::value),
             PatternTransform::Mirror { .. } => 2.,
         }
     }
@@ -154,12 +159,35 @@ impl Pattern {
                 }
             }
         }
+        if let Some(r) = self.guide() {
+            crate::datum::validate_inputs(vec![(r, crate::EntityKind::Edge)], "Pattern")?;
+        }
+        if let PatternTransform::AlongCurve(c) = &self.transform
+            && (!matches!(
+                c.path,
+                crate::DatumReference::Curve { .. } | crate::DatumReference::Model { .. }
+            ) || c.count.is_none() && c.spacing_mm.is_none()
+                || c.skipped.contains(&0)
+                || c.skipped.iter().any(|k| *k >= 1000)
+                || c.skipped.windows(2).any(|w| w[0] >= w[1]))
+        {
+            return Err(CadError::input(
+                "Choose a curve and a count or spacing. List skipped copies once in increasing order.",
+            ));
+        }
         if let Some(r) = self.edge() {
             crate::entity_reference::validate_edges(&[*r])?;
         }
         Ok(())
     }
     pub(crate) fn dimensions(&self) -> Result<()> {
+        if let PatternTransform::AlongCurve(c) = &self.transform
+            && (c.offset_mm.value() < 0. || c.spacing_mm.as_ref().is_some_and(|s| s.value() <= 0.))
+        {
+            return Err(CadError::input(
+                "Use a nonnegative start offset and positive spacing.",
+            ));
+        }
         let n = self.columns();
         if let Some(rows) = self.rows() {
             let m = rows.count.value();
@@ -229,6 +257,7 @@ impl Pattern {
         let op = match get(id) {
             Some(ObjectPayload::Extrude(e)) => e.operation,
             Some(ObjectPayload::Revolve(r)) => r.operation,
+            Some(ObjectPayload::Pipe(p)) => p.operation,
             Some(ObjectPayload::Hole(_)) => SolidOperation::Cut,
             Some(ObjectPayload::Rib(_) | ObjectPayload::Boss(_)) => SolidOperation::Add,
             Some(ObjectPayload::Fillet(_) | ObjectPayload::Chamfer(_)) => {
@@ -262,6 +291,7 @@ impl Pattern {
     }
     pub(crate) fn replace_geometry(&mut self, geometry: PatternGeometry) -> Result<()> {
         match (&mut self.transform, geometry) {
+            (PatternTransform::AlongCurve(old), PatternGeometry::AlongCurve(new)) => *old = new,
             (
                 PatternTransform::Linear {
                     direction,
@@ -290,5 +320,35 @@ impl Pattern {
             }
         }
         Ok(())
+    }
+}
+
+/// Exactly two of count, spacing and the remaining length determine the stations.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CurvePattern {
+    pub path: crate::DatumReference,
+    pub reversed: bool,
+    pub tangent: bool,
+    pub offset_mm: Expression,
+    pub count: Option<Expression>,
+    pub spacing_mm: Option<Expression>,
+    pub skipped: Vec<u16>,
+}
+
+impl Pattern {
+    pub(crate) fn guide(&self) -> Option<crate::DatumReference> {
+        match &self.transform {
+            PatternTransform::AlongCurve(c) => Some(c.path),
+            PatternTransform::Linear {
+                direction: PatternDirection::Datum { object },
+                ..
+            }
+            | PatternTransform::Circular {
+                axis: PatternAxis::Datum { object },
+                ..
+            } => Some(crate::DatumReference::Axis { object: *object }),
+            _ => None,
+        }
     }
 }

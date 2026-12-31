@@ -56,11 +56,13 @@ pub enum ModelEdit {
     /// Show why a saved Combine is read-only.
     EditCombine,
     EditMove,
+    EditScale,
     EditCopy,
     EditSplit,
     EditPlane,
     /// Edit a saved Sweep, including one that failed to build.
     EditSweep,
+    EditPipe,
     /// Create an extrusion from the accepted sketch profile.
     Extrude,
     /// Create a revolution from the accepted sketch profile.
@@ -118,11 +120,13 @@ impl ModelEdit {
             Self::EditLoft => "Edit Loft…",
             Self::Helix => "Helix…",
             Self::EditMove => "Edit Move…",
+            Self::EditScale => "Edit Scale…",
             Self::EditCopy => "Edit Copy…",
             Self::EditSplit => "Edit Split…",
             Self::EditCombine => "Edit Combine…",
             Self::EditPlane => "Edit plane…",
             Self::EditSweep => "Edit Sweep…",
+            Self::EditPipe => "Edit Pipe…",
             Self::EditHelix => "Edit Helix…",
             Self::Extrude => "Extrude…",
             Self::Revolve => "Revolve…",
@@ -180,6 +184,7 @@ impl ModelRow<'_> {
         if name == self.kind
             || (self.kind == "datum plane" && name.starts_with("Plane "))
             || (self.kind == "sketch" && name.starts_with("Sketch "))
+            || (self.kind == "Scale" && name.starts_with("Scale "))
         {
             self.name.to_owned()
         } else {

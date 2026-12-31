@@ -11,10 +11,12 @@ const OFFER: &str = "No file chosen. If no file chooser appeared, type a path in
 pub(crate) enum Task {
     Open,
     Step,
+    Outline,
     SaveAs(Option<sessions::Continuation>),
     Model(exports::ModelFormat),
     Stl(exports::StlIntent),
     Drawing(exports::drawing::Intent),
+    Sizes(crate::parameters::Picker),
 }
 
 impl Task {
@@ -22,6 +24,7 @@ impl Task {
         match self {
             Self::Open => Action::Open,
             Self::Step => Action::Step,
+            Self::Outline => Action::Outline,
             Self::SaveAs(_) => Action::SaveAs,
             Self::Model(exports::ModelFormat::Fbx) => Action::ExportFbx,
             Self::Model(exports::ModelFormat::Step) => Action::ExportStep,
@@ -30,6 +33,7 @@ impl Task {
             Self::Stl(intent) if intent.print.is_some() => Action::ExportThreeMf,
             Self::Stl(_) => Action::ExportStl,
             Self::Drawing(_) => Action::Drawing,
+            Self::Sizes(picker) => picker.action,
         }
     }
 }
@@ -82,11 +86,13 @@ impl Entry {
             if let Some(reason) = failure {
                 ui.colored_label(ui.visuals().error_fg_color, reason);
             }
-            ui.label(if matches!(self.task.action(), Action::StlFolder) {
-                "Folder path"
-            } else {
-                "File path"
-            });
+            ui.label(
+                if matches!(self.task.action(), Action::StlFolder | Action::SizeFolder) {
+                    "Folder path"
+                } else {
+                    "File path"
+                },
+            );
             let field =
                 ui.add(egui::TextEdit::singleline(&mut self.text).desired_width(f32::INFINITY));
             if std::mem::take(&mut self.focus) {
@@ -185,7 +191,9 @@ impl App {
         let Some(live) = &self.live else { return false };
         let action = task.action();
         let (kind, extension) = match action {
+            Action::LoadCsv | Action::SaveCsv => ("CSV", "csv"),
             Action::Step => ("STEP", "step"),
+            Action::Outline => ("DXF or SVG", "dxf"),
             Action::ExportFbx => ("FBX", exports::ModelFormat::Fbx.extension()),
             Action::ExportStep => ("STEP", exports::ModelFormat::Step.extension()),
             Action::ExportDxf => ("DXF", "dxf"),
@@ -207,7 +215,7 @@ impl App {
             suggestion,
             installed(),
             std::panic::AssertUnwindSafe(|| {
-                if matches!(action, Action::StlFolder) {
+                if matches!(action, Action::StlFolder | Action::SizeFolder) {
                     return rfd::FileDialog::new()
                         .set_directory(dir)
                         .set_parent(window)
@@ -217,7 +225,9 @@ impl App {
                 let mut panel = rfd::FileDialog::new()
                     .add_filter(
                         kind,
-                        if action == Action::Step {
+                        if action == Action::Outline {
+                            &["dxf", "svg"]
+                        } else if action == Action::Step {
                             &["step", "stp"]
                         } else {
                             std::slice::from_ref(&extension)
@@ -229,7 +239,9 @@ impl App {
                 }
                 let panel = panel.set_parent(window).set_title(action.title());
                 match action {
-                    Action::Open | Action::Step => panel.pick_file(),
+                    Action::Open | Action::Step | Action::Outline | Action::LoadCsv => {
+                        panel.pick_file()
+                    }
                     _ => panel.save_file(),
                 }
             }),
@@ -245,6 +257,13 @@ impl App {
     fn start_file(&mut self, task: Task, path: PathBuf) -> bool {
         match task {
             Task::Open => self.open_chosen(path),
+            Task::Sizes(picker) => {
+                self.creates
+                    .sketch
+                    .parameters
+                    .chosen_file(picker, path, &self.sessions)
+            }
+            Task::Outline => return self.creates.sketch.viewport.read_outline(path),
             Task::Step => self.creates.sketch.step.chosen(path),
             Task::SaveAs(after) => {
                 return self.start_save(ferritecad_jobs::SaveTarget::As(path), after);

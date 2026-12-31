@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! A plane draft owns references, never shape handles. Only the owner evaluates its frame.
+mod construction;
 mod fields;
 mod picking;
 mod picture;
@@ -40,6 +41,14 @@ pub(crate) struct Editor {
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 enum Method {
+    AxisPoints,
+    AxisPlanes,
+    Cylinder,
+    ThroughNormal,
+    Coordinates,
+    VertexPoint,
+    Center,
+    Intersection,
     Tangent,
     Angle,
     Points,
@@ -50,10 +59,16 @@ enum Method {
 
 #[derive(Debug)]
 struct Form {
+    axes: Vec<ObjectId>,
+    points: Vec<ObjectId>,
+    xyz: [String; 3],
+    original: Option<ObjectPayload>,
     path: PathBuf,
     version: DocumentVersion,
     object: ObjectId,
     name: String,
+    /// Free names for a new plane, axis or point.
+    fresh: [String; 3],
     saved: Option<Plane>,
     history: History,
     names: ObjectLabels,
@@ -86,11 +101,18 @@ impl Editor {
             return false;
         }
         let object = edit.unwrap_or_else(ObjectId::new);
+        let fresh =
+            ["Plane", "Axis", "Point"].map(|kind| crate::object_names::next(&source.objects, kind));
         let mut form = Form {
+            axes: vec![],
+            points: vec![],
+            xyz: std::array::from_fn(|_| "0".into()),
+            original: None,
             path: path.into(),
             version: source.version,
             object,
-            name: crate::object_names::next(&source.objects, "Plane"),
+            name: fresh[0].clone(),
+            fresh,
             saved: None,
             history: History::before(source, object),
             names: source.model_tree.labels.clone(),
@@ -108,6 +130,18 @@ impl Editor {
         };
         for o in &source.objects {
             match &o.payload {
+                ObjectPayload::DatumPoint(_) | ObjectPayload::DatumAxis(_) => {
+                    if matches!(o.payload, ObjectPayload::DatumAxis(_)) {
+                        form.axes.push(o.id);
+                    } else {
+                        form.points.push(o.id);
+                    }
+                    if edit == Some(o.id) {
+                        form.restore_construction(&o.payload);
+                        form.original = Some(o.payload.clone());
+                        form.name = source.object_name(o.id).into();
+                    }
+                }
                 ObjectPayload::DatumPlane(plane) => {
                     form.planes.push(o.id);
                     if edit == Some(o.id) {
@@ -125,7 +159,7 @@ impl Editor {
                 _ => {}
             }
         }
-        if edit.is_some() && form.saved.is_none() {
+        if edit.is_some() && form.saved.is_none() && form.original.is_none() {
             return false;
         }
         self.form = Some(Box::new(form));
@@ -134,7 +168,9 @@ impl Editor {
 
     pub(crate) fn select_created(&self, source: &Source, nav: &mut ModelNavigation) {
         if let Some(f) = &self.form
-            && source.datum_planes.iter().any(|(id, _)| *id == f.object)
+            && (source.datum_planes.iter().any(|(id, _)| *id == f.object)
+                || source.points.contains_key(&f.object)
+                || source.axes.contains_key(&f.object))
         {
             nav.shown_planes.insert(f.object);
             select(source, nav, f.object);
@@ -204,7 +240,13 @@ impl Editor {
         preview: &mut Preview,
     ) {
         let Some(f) = &mut self.form else { return };
-        let title = if f.saved.is_some() {
+        let title = if let Some(title) = f.method.construction_title() {
+            if f.original.is_some() {
+                format!("Edit {title} · {}", f.name)
+            } else {
+                title.into()
+            }
+        } else if f.saved.is_some() {
             format!("Edit plane · {}", f.name)
         } else {
             "Plane".into()
@@ -217,12 +259,16 @@ impl Editor {
             ui.ctx().request_repaint();
         }
         let mut problem = f.problem.clone();
-        let changes = definition.and_then(|plane| {
-            if let Some(Err(reason)) = f.frame(&plane) {
-                return Err(CadError::input(reason.clone()));
-            }
-            Ok(f.changes(plane))
-        });
+        let changes = if f.method.construction_title().is_some() {
+            f.construction_changes()
+        } else {
+            definition.and_then(|plane| {
+                if let Some(Err(reason)) = f.frame(&plane) {
+                    return Err(CadError::input(reason.clone()));
+                }
+                Ok(f.changes(plane))
+            })
+        };
         if let Err(reason) = &changes
             && problem.is_none()
             && f.complete()
@@ -282,7 +328,9 @@ pub(crate) fn reference_label(
     r: Ref,
 ) -> String {
     match r {
-        Ref::Plane { object } => names.get(object).into(),
+        Ref::Axis { object } | Ref::DatumPoint { object } | Ref::Plane { object } => {
+            names.get(object).into()
+        }
         Ref::Model { entity, .. } => names.reference(entity),
         Ref::Curve { sketch, curve } => format!(
             "{} · {}",
@@ -299,4 +347,44 @@ pub(crate) fn reference_label(
                 .map_or_else(|| "missing point".into(), |s| s.point(point))
         ),
     }
+}
+
+/// A horizontal drag doubles the value every 160 logical pixels.
+pub(crate) fn factor_arrow(
+    ctx: &egui::Context,
+    clip: egui::Rect,
+    label: &str,
+    text: &str,
+) -> Option<f64> {
+    let at = clip.center_bottom() - egui::vec2(80., 52.);
+    egui::Area::new(egui::Id::new(("factor", label)))
+        .fixed_pos(at)
+        .movable(false)
+        .show(ctx, |ui| {
+            let (rect, response) =
+                ui.allocate_exact_size(egui::vec2(160., 32.), egui::Sense::drag());
+            let color = if response.hovered() || response.dragged() {
+                egui::Color32::GOLD
+            } else {
+                egui::Color32::LIGHT_BLUE
+            };
+            let painter = ui.painter();
+            painter.rect_filled(rect, 5., egui::Color32::from_black_alpha(215));
+            painter.text(
+                rect.left_center() + egui::vec2(7., 0.),
+                egui::Align2::LEFT_CENTER,
+                format!("{label}  {text}"),
+                egui::FontId::proportional(13.),
+                color,
+            );
+            painter.arrow(
+                rect.right_center() - egui::vec2(42., 0.),
+                egui::vec2(34., 0.),
+                egui::Stroke::new(2., color),
+            );
+            let response = response.on_hover_cursor(egui::CursorIcon::ResizeHorizontal);
+            let dx = response.drag_delta().x;
+            (dx != 0.).then(|| (f64::from(dx) / 160.).exp2())
+        })
+        .inner
 }

@@ -383,7 +383,9 @@ fn a_refused_checkpoint_restore_keeps_the_picture() {
     assert_eq!(height_of(&out), 12.0);
     let before = {
         let mut p = probe.lock().expect("probe");
-        assert_eq!(p.live, shapes);
+        // Restore released the revision kept for Undo before it failed.
+        // The accepted shape is all that stays.
+        assert_eq!((shapes, p.live), (2, 1));
         p.fail = None;
         p.calls
     };

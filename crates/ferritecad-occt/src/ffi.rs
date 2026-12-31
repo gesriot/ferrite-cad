@@ -351,6 +351,8 @@ unsafe extern "C" {
         views: *const i32,
         view_count: usize,
         scale: f64,
+        sheet: u8,
+        progress: extern "C" fn(*mut c_void, f64),
         emit: extern "C" fn(*mut c_void, usize, i32, f64, f64, f64, f64),
         output: *mut c_void,
         cancel: Option<CancelFn>,
@@ -447,6 +449,13 @@ unsafe extern "C" {
         side: i32,
         cancel: Option<CancelFn>,
         cancel_context: *mut c_void,
+        out: *mut u64,
+        error: *mut RawError,
+    ) -> i32;
+    fn fc_occt_scale(
+        session: *mut RawSession,
+        target: u64,
+        rows: *const f64,
         out: *mut u64,
         error: *mut RawError,
     ) -> i32;
@@ -572,6 +581,20 @@ unsafe extern "C" {
         out_error: *mut RawError,
     ) -> i32;
 
+    fn fc_occt_pipe(
+        session: *mut RawSession,
+        plane: *const Plane,
+        section: *const Segment,
+        count: usize,
+        width: usize,
+        runs: *const f64,
+        length: usize,
+        closed: i32,
+        cancel: Option<CancelFn>,
+        context: *mut c_void,
+        out_shape: *mut u64,
+        error: *mut RawError,
+    ) -> i32;
     fn fc_occt_sweep_path(
         session: *mut RawSession,
         planes: *const Plane,
@@ -926,6 +949,7 @@ unsafe extern "C" {
         linear_deflection: f64,
         angular_deflection: f64,
         relative: u8,
+        viewport: u8,
         cancel: Option<CancelFn>,
         cancel_context: *mut c_void,
         out_mesh: *mut *mut RawMeshHandle,
@@ -1445,6 +1469,23 @@ impl Session {
         Ok(shape)
     }
 
+    pub(crate) fn scale(&mut self, target: u64, rows: &[[f64; 4]; 3]) -> Result<u64> {
+        let mut shape = 0;
+        let mut error = RawError::empty();
+        // SAFETY: the matrix is contiguous and all pointers outlive the call.
+        let status = unsafe {
+            fc_occt_scale(
+                self.raw,
+                target,
+                rows.as_flattened().as_ptr(),
+                &mut shape,
+                &mut error,
+            )
+        };
+        interpret(status, &error, "scaling a body")?;
+        Ok(shape)
+    }
+
     pub(crate) fn transform(&mut self, target: u64, rows: &[[f64; 4]; 3]) -> Result<u64> {
         let mut shape = 0;
         let mut error = RawError::empty();
@@ -1741,6 +1782,39 @@ impl Session {
             )
         };
         interpret(status, &error, "building a helix")?;
+        Ok(shape)
+    }
+
+    pub(crate) fn pipe(
+        &mut self,
+        plane: Plane,
+        section: &[Segment],
+        width: usize,
+        runs: &[[f64; 10]],
+        closed: bool,
+        cancel: &CancelToken,
+    ) -> Result<u64> {
+        let mut shape = 0;
+        let mut error = RawError::empty();
+        // SAFETY: lengths count live section records and ten-double run records.
+        // The token and both outputs live through the synchronous call.
+        let status = unsafe {
+            fc_occt_pipe(
+                self.raw,
+                &plane,
+                section.as_ptr(),
+                section.len(),
+                width,
+                runs.as_flattened().as_ptr(),
+                runs.len(),
+                i32::from(closed),
+                Some(cancel_trampoline),
+                cancel as *const CancelToken as *mut c_void,
+                &mut shape,
+                &mut error,
+            )
+        };
+        interpret(status, &error, "building a Pipe")?;
         Ok(shape)
     }
 
@@ -2210,13 +2284,33 @@ impl Session {
         parts: &[DrawingPart],
         views: &[ferritecad_kernel::DrawingView],
         scale: f64,
-        cancel: &CancelToken,
+        sheet: bool,
+        context: &ferritecad_kernel::OperationContext,
     ) -> Result<ferritecad_kernel::DrawingLines> {
         use ferritecad_kernel::{DrawingLine, DrawingView, LineKind};
         #[derive(Default)]
         struct Output {
+            progress: ferritecad_kernel::ProgressSink,
+            last_fraction: f64,
             lines: Vec<Vec<DrawingLine>>,
             failed: bool,
+        }
+        extern "C" fn progress(output: *mut c_void, fraction: f64) {
+            // SAFETY: OCCT serializes mesh reports. All workers finish
+            // before this output is accessed by the line emitter or caller.
+            let output = unsafe { &mut *output.cast::<Output>() };
+            // A fallback triangulation may revisit earlier mesh stages.
+            if fraction <= output.last_fraction || output.failed {
+                return;
+            }
+            output.last_fraction = fraction;
+            if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                output.progress.report(fraction);
+            }))
+            .is_err()
+            {
+                output.failed = true;
+            }
         }
         extern "C" fn emit(
             output: *mut c_void,
@@ -2269,6 +2363,8 @@ impl Session {
         let mut output = Output {
             lines: vec![Vec::new(); views.len()],
             failed: false,
+            progress: context.progress().clone(),
+            last_fraction: 0.,
         };
         let mut error = RawError::empty();
         let mut omitted = vec![0u8; parts.len()];
@@ -2282,10 +2378,12 @@ impl Session {
                 codes.as_ptr(),
                 codes.len(),
                 scale,
+                u8::from(sheet),
+                progress,
                 emit,
                 (&raw mut output).cast(),
                 Some(cancel_trampoline),
-                cancel as *const CancelToken as *mut c_void,
+                context.cancel() as *const CancelToken as *mut c_void,
                 &mut error,
             )
         };
@@ -2924,12 +3022,32 @@ impl Session {
 
     /// Triangles, their normals, and which face, edge and vertex each element
     /// belongs to, produced in a single meshing and packing pass.
+    #[cfg(test)]
     pub(crate) fn tessellate(
         &mut self,
         shape: u64,
         linear_deflection: f64,
         angular_deflection: f64,
         relative: bool,
+        cancel: &CancelToken,
+    ) -> Result<RawMesh> {
+        self.mesh(
+            shape,
+            ferritecad_kernel::TessellationParams::new(
+                linear_deflection,
+                angular_deflection,
+                relative,
+            )?,
+            false,
+            cancel,
+        )
+    }
+
+    pub(crate) fn mesh(
+        &mut self,
+        shape: u64,
+        params: ferritecad_kernel::TessellationParams,
+        viewport: bool,
         cancel: &CancelToken,
     ) -> Result<RawMesh> {
         let context = cancel as *const CancelToken as *mut c_void;
@@ -2942,9 +3060,10 @@ impl Session {
             fc_occt_tessellate(
                 self.raw,
                 shape,
-                linear_deflection,
-                angular_deflection,
-                u8::from(relative),
+                params.linear_deflection(),
+                params.angular_deflection(),
+                u8::from(params.relative()),
+                u8::from(viewport),
                 Some(cancel_trampoline),
                 context,
                 &mut handle,
@@ -4047,6 +4166,7 @@ mod tests {
                 shape,
                 0.01,
                 0.5,
+                0,
                 0,
                 Some(cancel_on_third_poll),
                 &polls as *const AtomicUsize as *mut c_void,

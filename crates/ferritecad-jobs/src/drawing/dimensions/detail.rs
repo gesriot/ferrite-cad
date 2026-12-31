@@ -2,6 +2,7 @@
 //! Dimension distinct planes once per body. The overall span replaces
 //! the longest link in each chain of steps, leaving both walls specified.
 use super::*;
+use crate::drawing::supports::Support;
 
 const EPS: f64 = 1e-6;
 fn axes(view: View) -> Option<[usize; 2]> {
@@ -62,20 +63,26 @@ impl Sheet {
         x.len() == 2 && y.len() == 2 && x.iter().zip(y).all(|(l, r)| (l - r).abs() < EPS)
     }
 
-    fn seam(&self, p: &Pick) -> bool {
+    fn seam(&self, p: &Pick, walls: &[(&Support, f64)]) -> bool {
+        if walls.is_empty() {
+            return false;
+        }
         let edge = &self.model.members[&p.target];
-        self.model.members.iter().any(|(t, c)| {
-            if t.body != p.target.body || c.length.is_some() {
-                return false;
-            }
+        walls.iter().any(|&(c, radius)| {
             let Some((angle, distance)) = edge.relation(c) else {
                 return false;
             };
-            angle.abs() < EPS && c.radius.is_some_and(|r| (distance - r).abs() < EPS)
+            angle.abs() < EPS && (distance - radius).abs() < EPS
         })
     }
 
-    fn levels(&self, body: ObjectId, view: View, i: usize) -> Vec<&Pick> {
+    fn levels(
+        &self,
+        body: ObjectId,
+        view: View,
+        i: usize,
+        walls: &[(&Support, f64)],
+    ) -> Vec<&Pick> {
         let mut lines: Vec<_> = self
             .picks
             .values()
@@ -85,7 +92,7 @@ impl Sheet {
                     && p.straight
                     && (p.path[0][i] - p.path[1][i]).abs() < EPS
                     && norm(sub(p.path[0], p.path[1])) > EPS
-                    && !self.seam(p)
+                    && !self.seam(p, walls)
             })
             .collect();
         lines.sort_by(|p, q| {
@@ -103,7 +110,9 @@ impl Sheet {
 
     pub(super) fn details(&self) -> Vec<SheetDimension> {
         let mut result = vec![];
+        let by_body = self.model.seam_walls();
         for (&body, size) in &self.model.sizes {
+            let walls = by_body.get(&body).map_or(&[][..], Vec::as_slice);
             for (axis, &length) in size.iter().enumerate() {
                 let mut options = vec![];
                 for view in [View::Right, View::Front, View::Top] {
@@ -113,7 +122,7 @@ impl Sheet {
                     let Some(i) = axes(view).and_then(|a| a.iter().position(|&x| x == axis)) else {
                         continue;
                     };
-                    let lines = self.levels(body, view, i);
+                    let lines = self.levels(body, view, i, walls);
                     if lines.is_empty() {
                         continue;
                     }
@@ -173,7 +182,7 @@ impl Sheet {
             for v in &self.plan.views {
                 let Some(axes) = axes(v.view) else { continue };
                 for (i, axis) in axes.into_iter().enumerate() {
-                    let lines = self.levels(body, v.view, i);
+                    let lines = self.levels(body, v.view, i, walls);
                     let Some(datum) = (if i == 0 { lines.first() } else { lines.last() }) else {
                         continue;
                     };

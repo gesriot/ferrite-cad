@@ -64,7 +64,7 @@ impl Corners {
                 ui.label(format!("{} · Edit in Parameters", parameter(draft, &r)));
             }
         } else {
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 field(ui, "Distance", &mut self.distances[0]);
                 ui.checkbox(&mut self.unequal, "Two distances");
             });

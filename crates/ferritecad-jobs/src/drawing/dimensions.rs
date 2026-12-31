@@ -11,6 +11,7 @@ use ferritecad_document::{
 use ferritecad_kernel::{GeometryKernel, OperationContext};
 use ferritecad_types::{CadError, ObjectId, Result, Unit, display_value};
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 mod detail;
 pub(super) mod layout;
@@ -244,15 +245,17 @@ impl Page {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Sheet {
     pub plan: DrawingSheet,
-    pub drawing: Drawing,
-    pub picks: BTreeMap<(View, DrawingTarget), Pick>,
-    model: Model,
+    pub drawing: Arc<Drawing>,
+    pub picks: Arc<BTreeMap<(View, DrawingTarget), Pick>>,
+    model: Arc<Model>,
+    source: ferritecad_types::ContentHash,
     length: Unit,
     angle: Unit,
     date: String,
+    size_name: Option<String>,
     bounds: BTreeMap<View, Bounds>,
 }
 impl Sheet {
@@ -285,6 +288,49 @@ impl Sheet {
         open: impl FnOnce() -> Result<K>,
         context: &OperationContext,
     ) -> Result<Self> {
+        Self::compose_with(
+            doc,
+            new,
+            saved,
+            defaults,
+            context,
+            |options, model, plan| {
+                project_document(doc, options, open, context, Some((model, plan)))
+            },
+        )
+    }
+
+    /// Use the matching accepted revision on its owning kernel thread.
+    pub fn compose_live(
+        doc: &Document,
+        new: &Options,
+        saved: Option<DrawingSheet>,
+        defaults: SheetLayout,
+        built: &ferritecad_eval::RebuildResult,
+        kernel: &mut dyn GeometryKernel,
+        context: &OperationContext,
+    ) -> Result<Self> {
+        Self::compose_with(
+            doc,
+            new,
+            saved,
+            defaults,
+            context,
+            |options, model, plan| {
+                super::project_built(doc, options, built, kernel, context, Some((model, plan)))
+            },
+        )
+    }
+
+    fn compose_with(
+        doc: &Document,
+        new: &Options,
+        saved: Option<DrawingSheet>,
+        defaults: SheetLayout,
+        context: &OperationContext,
+        project: impl FnOnce(&Options, &mut Model, &DrawingSheet) -> Result<Drawing>,
+    ) -> Result<Self> {
+        context.check_cancelled()?;
         if saved.as_ref().is_some_and(|s| s.views.is_empty()) {
             return Err(CadError::input("Add a view first."));
         }
@@ -306,27 +352,24 @@ impl Sheet {
             mass: Some(0.),
             ..Default::default()
         };
-        let mut drawing = project_document(doc, &options, open, context, Some(&mut model))?;
-        if !drawing.omissions.is_empty() {
-            return Err(CadError::input(
-                "Repair omitted STEP parts before dimensioning.",
-            ));
+        if options.views.is_empty() || !options.scale.is_finite() || options.scale <= 0. {
+            return Err(CadError::input("Choose a view and a positive scale."));
         }
-
+        let fresh = saved.is_none();
         let mut plan = saved.unwrap_or_else(|| DrawingSheet {
             id: ObjectId::new(),
-            title: model.names.join(" + ").chars().take(120).collect(),
-            size: drawing.size,
-            bodies: options.bodies,
+            title: String::new(),
+            size: options.paper.size(),
+            bodies: options.bodies.clone(),
             hidden: options.hidden,
             smooth: options.smooth,
-            views: drawing
+            views: options
                 .views
                 .iter()
-                .map(|v| SheetView {
-                    view: v.view,
-                    scale: drawing.scale,
-                    center: [v.center[0], v.center[1] - 9.],
+                .map(|&view| SheetView {
+                    view,
+                    scale: options.scale,
+                    center: [0.; 2],
                 })
                 .collect(),
             dimensions: vec![],
@@ -335,6 +378,18 @@ impl Sheet {
             notes: vec![],
             conditions: String::new(),
         });
+        let mut drawing = project(&options, &mut model, &plan)?;
+        if !drawing.omissions.is_empty() {
+            return Err(CadError::input(
+                "Repair omitted STEP parts before dimensioning.",
+            ));
+        }
+        if fresh {
+            plan.title = model.names.join(" + ").chars().take(120).collect();
+            for (entry, view) in plan.views.iter_mut().zip(&drawing.views) {
+                entry.center = [view.center[0], view.center[1] - 9.];
+            }
+        }
         layout::arrange(&mut plan, &drawing, &model)?;
         plan.validate()?;
         drawing.size = plan.size;
@@ -367,20 +422,52 @@ impl Sheet {
                     location.scale,
                 )
             };
+            // Keep the bends intact. The generic symmetry axes above are straight.
+            for pipe in &mut model.pipes {
+                for span in &pipe.spans {
+                    let points: Vec<_> = span
+                        .iter()
+                        .map(|&p| place(super::project(v.view, p)))
+                        .collect();
+                    let length = points
+                        .windows(2)
+                        .map(|w| norm(sub(w[0], w[1])))
+                        .sum::<f64>();
+                    if length < 1e-7 {
+                        continue;
+                    }
+                    if pipe.leader.is_none_or(|(len, _)| length > len) {
+                        let k = points.len() / 2;
+                        let mid = if points.len().is_multiple_of(2) {
+                            step(points[k - 1], sub(points[k], points[k - 1]), 0.5)
+                        } else {
+                            points[k]
+                        };
+                        pipe.leader = Some((length, mid));
+                    }
+                    v.strokes.push(super::Stroke {
+                        kind: LineKind::Center,
+                        points,
+                    });
+                }
+            }
             for (&target, s) in &model.members {
+                context.check_cancelled()?;
                 if let Some(pick) = s.pick(target, v.view, place, location.scale) {
                     picks.insert((v.view, target), pick);
                 }
             }
         }
         let mut sheet = Self {
-            drawing,
+            drawing: Arc::new(drawing),
             plan,
-            model,
-            picks,
+            model: Arc::new(model),
+            source: doc.model_without_drawing()?,
+            picks: Arc::new(picks),
             bounds,
             length: doc.meta().display_length_unit,
             angle: doc.meta().display_angle_unit,
+            size_name: doc.sizes()?.map(|t| t.active),
             date: ferritecad_document::local_date(&doc.meta().modified_at).unwrap_or_default(),
         };
         if let Some(b) = sheet.section_bounds()
@@ -391,7 +478,32 @@ impl Sheet {
             ));
         }
         sheet.reflow()?;
+        context.check_cancelled()?;
+        context.progress().report(1.);
         Ok(sheet)
+    }
+
+    /// Reuse the measured supports, picks and placed strokes only for
+    /// annotation changes. Recheck the snapshot even across undo and redo.
+    pub fn reannotate(&self, doc: &Document, plan: &DrawingSheet) -> Result<Option<Self>> {
+        let old = &self.plan;
+        if old.views != plan.views
+            || old.section != plan.section
+            || old.size != plan.size
+            || old.layout != plan.layout
+            || old.bodies != plan.bodies
+            || old.hidden != plan.hidden
+            || old.smooth != plan.smooth
+            || self.source != doc.model_without_drawing()?
+        {
+            return Ok(None);
+        }
+        plan.validate()?;
+        let mut next = self.clone();
+        next.plan = plan.clone();
+        next.date = ferritecad_document::local_date(&doc.meta().modified_at).unwrap_or_default();
+        next.reflow()?;
+        Ok(Some(next))
     }
 
     pub fn on_section(&self, at: P) -> bool {
@@ -1134,7 +1246,12 @@ impl Sheet {
             let size = ((right - left - 3.) / (value.chars().count().max(1) as f64 * 0.8)).min(3.2);
             labels.push(Label::new([mid, y + row + 7.3], value, size));
         };
-        cell(0., 85., 0., "TITLE", self.plan.title.clone());
+        if let Some(size) = &self.size_name {
+            cell(0., 60., 0., "TITLE", self.plan.title.clone());
+            cell(60., 85., 0., "SIZE", size.clone());
+        } else {
+            cell(0., 85., 0., "TITLE", self.plan.title.clone());
+        }
         // The projection symbol fills the remaining cell in the title row.
         cell(114., 153., 0., "DATE", self.date.clone());
         cell(153., 180., 0., "SHEET", "1 / 1".into());
@@ -1232,6 +1349,40 @@ impl Sheet {
                 caption.at = at;
             }
             occupied.push(caption.bounds());
+        }
+        for pipe in &self.model.pipes {
+            let Some((_, tip)) = pipe.leader else {
+                continue;
+            };
+            let mut note = Annotation {
+                label: Label::new(tip, format!("Ø{}", self.length(pipe.diameter)), 2.5),
+                value: Some(pipe.diameter),
+                lines: vec![],
+            };
+            // Try short leaders first and avoid the frame, geometry and existing notes.
+            let directions = [
+                [1., -1.],
+                [-1., -1.],
+                [1., 1.],
+                [-1., 1.],
+                [1., 0.],
+                [-1., 0.],
+                [0., 1.],
+                [0., -1.],
+            ];
+            let place = (3..=(w.max(h) / 4.) as i32).any(|i| {
+                directions.iter().any(|&dir| {
+                    note.label.at = step(tip, dir, f64::from(i) * 4.);
+                    let b = note.label.bounds();
+                    b.fits(self.plan.size) && !occupied.iter().any(|o| o.overlaps(b))
+                })
+            });
+            if place {
+                note.leader(tip);
+                occupied.push(note.label.bounds());
+                lines.extend(note.lines);
+                labels.push(note.label);
+            }
         }
         Page {
             size: self.plan.size,

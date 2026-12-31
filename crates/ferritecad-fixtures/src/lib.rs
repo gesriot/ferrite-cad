@@ -687,6 +687,8 @@ pub fn added_constraints(
             | ferritecad_document::EditChange::SetRollback { .. }
             | ferritecad_document::EditChange::SetExpressionText { .. }
             | ferritecad_document::EditChange::SetSplit { .. }
+            | ferritecad_document::EditChange::SetSizes(_)
+            | ferritecad_document::EditChange::RemoveSizes { .. }
             | ferritecad_document::EditChange::SetDrawing(_)
             | ferritecad_document::EditChange::SetMaterial { .. }
             | ferritecad_document::EditChange::SetMotion { .. }
@@ -696,6 +698,10 @@ pub fn added_constraints(
             | ferritecad_document::EditChange::SetCombineTools { .. }
             | ferritecad_document::EditChange::SetKeepTools { .. }
             | ferritecad_document::EditChange::SetKeepSelection { .. }
+            | ferritecad_document::EditChange::AddDatumAxis { .. }
+            | ferritecad_document::EditChange::SetDatumAxis { .. }
+            | ferritecad_document::EditChange::AddDatumPoint { .. }
+            | ferritecad_document::EditChange::SetDatumPoint { .. }
             | ferritecad_document::EditChange::AddDatumPlane { .. }
             | ferritecad_document::EditChange::SetDatumPlane { .. }
             | ferritecad_document::EditChange::SetDatumFace { .. }
@@ -705,6 +711,7 @@ pub fn added_constraints(
             | ferritecad_document::EditChange::SetLoftRuled { .. }
             | ferritecad_document::EditChange::SetHelixHandedness { .. }
             | ferritecad_document::EditChange::SetSweepProfile { .. }
+            | ferritecad_document::EditChange::SetPipe { .. }
             | ferritecad_document::EditChange::SetSweepPath { .. }
             | ferritecad_document::EditChange::SetHelixAxis { .. }
             | ferritecad_document::EditChange::SetOperation { .. }

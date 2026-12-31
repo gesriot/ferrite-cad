@@ -100,7 +100,7 @@ impl Draft {
     }
 
     pub(super) fn choose_plane(&mut self, ui: &mut egui::Ui, look: &mut bool) {
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.label("Plane");
             egui::ComboBox::from_id_salt("sketch plane")
                 .width(92.)
@@ -116,6 +116,11 @@ impl Draft {
                         }
                     }
                 });
+            // Keep the label with the 55-point input when a narrow panel
+            // has room for only the plane selector on this row.
+            if ui.available_size_before_wrap().x < 140. {
+                ui.end_row();
+            }
             ui.label(format!("Offset ({})", self.units.length_unit()));
             ui.add(ferritecad_ui::number(
                 egui::TextEdit::singleline(&mut self.offset.text).desired_width(55.),

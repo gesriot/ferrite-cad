@@ -409,3 +409,86 @@ fn put_the_lower_support_on_the_top_face_of_another_body() -> Result<()> {
     at(&w, id(10), [0., 0., 55.], [20., 10., 65.])?;
     compare(&mut w, &path, &changes, object, 6, 2000.)
 }
+
+#[test]
+fn resize_accepts_shrinkage_and_reports_unequal_factors() -> Result<()> {
+    if !native() {
+        return Ok(());
+    }
+    let root = tempfile::tempdir()?;
+    let mut w = fixture(&root.path().join("scale.fcad"))?;
+    let mut ui = Ui::new(&mut w);
+    w.tabs.model_navigation(w.sessions.tab()).selected = Some((id(10), None, None));
+    ui.press(&mut w, "Scale…", false);
+    ui.press(&mut w, "Compensate for shrinkage", true);
+    ui.type_value(&mut w, "0 %", "1.5 %");
+    let Motion::Scale { center, factors } = form(&mut w).motion()? else {
+        unreachable!()
+    };
+    assert_eq!(center, ScaleCenter::Body);
+    assert!(
+        factors
+            .iter()
+            .all(|f| (f.value() - 1. / 0.985).abs() < 1e-12)
+    );
+    ui.press(&mut w, "Per axis", true);
+    let labels = crate::sketch_mode::tests::widgets::text(&ui.settle(&mut w));
+    assert!(labels.iter().any(|t| t.contains("ellipses")), "{labels:?}");
+    Ok(())
+}
+
+#[test]
+fn scale_preview_apply_undo_and_reopen_match_cli() -> Result<()> {
+    if !native() {
+        return Ok(());
+    }
+    let root = tempfile::tempdir()?;
+    let path = root.path().join("initial.fcad");
+    let saved = root.path().join("scaled.fcad");
+    let mut w = fixture(&path)?;
+    let mut ui = Ui::new(&mut w);
+    let original = version(&w);
+    w.tabs.model_navigation(w.sessions.tab()).selected = Some((id(10), None, None));
+    ui.press(&mut w, "Scale…", false);
+    ui.press(&mut w, "Compensate for shrinkage", true);
+    ui.type_value(&mut w, "0 %", "1.5 %");
+    let feature = form(&mut w).object;
+    assert!(crate::sessions::preview::tests::compute(&mut w, &mut ui).is_some());
+    assert_eq!(version(&w), original);
+    w.sessions.cancel_preview();
+    submit(&mut w, &mut ui);
+    let scaled = version(&w);
+    let tree = &w.scene.edit_source.as_ref().expect("part").model_tree;
+    let row = tree.rows.iter().find(|r| r.id.0 == feature).expect("scale");
+    assert_eq!(row.kind, "Scale");
+    let k = 1. / 0.985_f32;
+    at(
+        &w,
+        id(10),
+        [10. * (1. - k), 5. * (1. - k), 5. * (1. - k)],
+        [10. * (1. + k), 5. * (1. + k), 5. * (1. + k)],
+    )?;
+    w.step(true);
+    assert_eq!(version(&w), original);
+    at(&w, id(10), [0.; 3], [20., 10., 10.])?;
+    w.step(false);
+    assert_eq!(version(&w), scaled);
+    assert!(
+        w.save(ferritecad_jobs::SaveTarget::As(saved.clone()))
+            .published
+    );
+    drop(w);
+    let mut w = open(&saved, Drawn::Native);
+    let mut ui = Ui::new(&mut w);
+    enter(&mut w, feature, ModelEdit::EditScale);
+    assert_eq!(form(&mut w).method, Method::Scale);
+    assert!(form(&mut w).changes()?.is_empty());
+    ui.press(&mut w, "Per axis", true);
+    ui.press(&mut w, "Origin", true);
+    form(&mut w).xyz = ["150 %".into(), "0.75".into(), "2".into()];
+    let changes = form(&mut w).changes()?;
+    assert!(matches!(changes.as_slice(),[EditChange::SetMotion{object,..}] if *object==feature));
+    submit(&mut w, &mut ui);
+    at(&w, id(10), [0.; 3], [30., 7.5, 20.])?;
+    compare(&mut w, &saved, &changes, feature, 6, 4500.)
+}

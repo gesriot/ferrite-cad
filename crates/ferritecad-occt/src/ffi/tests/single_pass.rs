@@ -9,6 +9,7 @@ use ferritecad_types::{ErrorKind, Point3, Vec3};
 use super::*;
 
 unsafe extern "C" {
+    fn fc_test_break_rim(session: *mut RawSession);
     fn fc_test_reset_pass_counts(session: *mut RawSession);
     fn fc_test_pass_counts(
         session: *const RawSession,
@@ -681,6 +682,7 @@ fn cancellation_and_incomplete_face_refusal_preserve_status_and_leak_nothing() {
             0.01,
             0.2,
             0,
+            0,
             Some(cancel_on_third_poll),
             &polls as *const AtomicUsize as *mut c_void,
             &mut handle,
@@ -786,4 +788,41 @@ fn encode_shape_named_refuses_foreign_and_unknown_sub_shapes() {
     session.release(shape_a);
     session.release(shape_b);
     assert_eq!(session.live_shape_count(), 0);
+}
+
+#[test]
+fn a_broken_perforated_view_retries_on_a_clean_shape_and_leaves_export_alone() -> Result<()> {
+    let mut session = Session::new()?;
+    let mut segments = rect_segments(100., 40.).to_vec();
+    segments.extend((0..16).map(|i| circle_segment([5. + 5. * f64::from(i), 20.], 1.)));
+    let mut loops = [1; 17];
+    loops[0] = 4;
+    let never = CancelToken::new();
+    let shape = session.extrude(
+        &xy_plane(),
+        &segments,
+        ProfilePartition {
+            loops: &loops,
+            regions: &[17],
+        },
+        0.,
+        3.,
+        false,
+        &never,
+    )?;
+    let params = ferritecad_kernel::TessellationParams::default();
+    let export = session.mesh(shape, params, false, &never)?;
+    // SAFETY: this test owns the session and the observer runs inside Perform's caller.
+    unsafe { fc_test_break_rim(session.raw) };
+    reset_pass_counts(&mut session);
+    let view = session.mesh(shape, params, true, &never)?;
+    assert_eq!(pass_counts(&session).mesh_performs, 2);
+    assert!(!has_triangulation(&session, shape));
+    assert_raw_mesh_bit_identical("clean retry", &export, &view);
+    reset_pass_counts(&mut session);
+    let again = session.mesh(shape, params, false, &never)?;
+    assert_eq!(pass_counts(&session).mesh_performs, 1);
+    assert_raw_mesh_bit_identical("unchanged export", &export, &again);
+    session.release(shape);
+    Ok(())
 }

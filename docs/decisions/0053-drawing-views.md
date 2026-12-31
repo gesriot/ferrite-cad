@@ -14,7 +14,9 @@ Mesh a private copy once per definition, shared by every placement
 and view. At full size and larger, use a linear deflection of 0.002 mm
 and an angular deflection of 0.05 rad. For reductions multiply the first
 by the reduction factor (up to 100) and the second by its square root
-(up to 0.25 rad).
+(up to 0.25 rad). These are the settings for the quick SVG export.
+For perforated parts on document sheets see
+[ADR 0057](0057-drawing-dimensions.md).
 
 For a definition containing a closed spline section swept along a
 nonplanar path, use 0.02 mm and 0.18 rad at full size. Multiply the
@@ -39,8 +41,9 @@ The kernel returns visible and hidden intervals in model millimetres,
 distinguishing tangent edges from outlines. The wall left beside a
 modeled thread states no continuity at its seam. Establish it on the private
 copy, or the seam prints as a sharp edge. It checks cancellation during
-meshing and between segments of the visibility calculation. Outline setup
-inside OCCT has no progress callback. Take axes from cylindrical surfaces,
+meshing and between segments of the visibility calculation. Report mesh
+progress and the fraction of segments processed in each view. Outline
+setup inside OCCT has no progress callback. Take axes from cylindrical surfaces,
 independently of the visibility of their seams.
 
 A shared drawing job orders, joins and places the lines. Place views in

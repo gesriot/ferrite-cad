@@ -196,6 +196,14 @@ impl Editor {
                 Vec::new()
             } else {
                 request::axes_in(presentation, source.sketch_units.length_unit())
+                    .into_iter()
+                    .chain(source.axes.keys().map(|&id| {
+                        (
+                            ferritecad_document::RevolveAxis::Datum(id),
+                            source.object_name(id).to_owned(),
+                        )
+                    }))
+                    .collect()
             },
             draft: {
                 let mut draft = Draft::create(
@@ -258,7 +266,15 @@ impl Editor {
             };
             (
                 Some(format!("Profile: {}", object_label(source, profile))),
-                request::axes_in(presentation, source.sketch_units.length_unit()),
+                request::axes_in(presentation, source.sketch_units.length_unit())
+                    .into_iter()
+                    .chain(source.axes.keys().map(|&id| {
+                        (
+                            ferritecad_document::RevolveAxis::Datum(id),
+                            source.object_name(id).to_owned(),
+                        )
+                    }))
+                    .collect(),
                 request::has_spline(presentation),
             )
         };

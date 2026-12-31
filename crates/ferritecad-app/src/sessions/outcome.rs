@@ -82,7 +82,8 @@ impl<T: AsRef<str>> Outcome<T> {
             egui::CollapsingHeader::new("Identifiers")
                 .id_salt(("edit refusal", details.as_ref()))
                 .show(ui, |ui| {
-                    ui.add(egui::Label::new(details.as_ref()).wrap().selectable(true));
+                    let details = egui::RichText::new(details.as_ref()).monospace();
+                    ui.add(egui::Label::new(details).wrap().selectable(true));
                 });
         }
     }

@@ -73,6 +73,27 @@ struct Wall {
 }
 
 impl OcctKernel {
+    fn project_drawing(
+        &mut self,
+        shapes: &[ferritecad_kernel::DrawingPart],
+        views: &[ferritecad_kernel::DrawingView],
+        scale: f64,
+        sheet: bool,
+        context: &OperationContext,
+    ) -> Result<ferritecad_kernel::DrawingLines> {
+        context.check_cancelled()?;
+        let parts = shapes
+            .iter()
+            .map(|s| {
+                Ok(crate::ffi::DrawingPart {
+                    shape: self.raw(s.shape)?,
+                    rows: *s.placement.rows(),
+                })
+            })
+            .collect::<Result<Vec<_>>>()?;
+        self.session.drawing(&parts, views, scale, sheet, context)
+    }
+
     fn reinforcement_result(
         &mut self,
         raw: u64,
@@ -546,6 +567,80 @@ impl HoleTool {
     }
 }
 
+fn packed_mesh(shape: ShapeHandle, mesh: ffi::RawMesh, context: &OperationContext) -> Result<Mesh> {
+    let faces = mesh
+        .face_shapes
+        .iter()
+        .zip(mesh.face_first.iter().zip(mesh.face_index_count.iter()))
+        .map(|(id, (first, count))| MeshFaceRange {
+            face: SubShapeHandle::new(shape, SubShapeKind::Face, *id),
+            first_index: *first,
+            index_count: *count,
+        })
+        .collect();
+
+    // Read from the same meshing pass the triangles came from, so the
+    // segments index the vertices that are actually here. Which segment
+    // belongs to which edge is Open CASCADE's own answer, taken from the
+    // polyline it records for each edge of each face; nothing here joins
+    // vertices by where they happen to be.
+    let ranges = mesh
+        .edge_shapes
+        .iter()
+        .zip(
+            mesh.edge_first_segment
+                .iter()
+                .zip(mesh.edge_segment_count.iter()),
+        )
+        .map(|(id, (first, count))| MeshEdgeRange {
+            edge: SubShapeHandle::new(shape, SubShapeKind::Edge, *id),
+            first_segment: *first,
+            segment_count: *count,
+        })
+        .collect();
+
+    // Which packed positions are which corner, on the same terms: Open
+    // CASCADE's own answer, read from each edge's polyline and each edge's
+    // topological ends. One corner shared by three faces is one identifier
+    // owning three occurrences, not three corners.
+    let corners = mesh
+        .vertex_shapes
+        .iter()
+        .zip(
+            mesh.vertex_first
+                .iter()
+                .zip(mesh.vertex_occurrence_count.iter()),
+        )
+        .map(|(id, (first, count))| MeshVertexRange {
+            vertex: SubShapeHandle::new(shape, SubShapeKind::Vertex, *id),
+            first_occurrence: *first,
+            occurrence_count: *count,
+        })
+        .collect();
+
+    let mesh = Mesh {
+        topological_vertices: Some(MeshVertices {
+            occurrences: mesh.vertex_occurrences,
+            ranges: corners,
+        }),
+        positions: mesh.positions,
+        normals: mesh.normals,
+        indices: mesh.indices,
+        faces,
+        edges: Some(MeshEdges {
+            segments: mesh.edge_segments,
+            ranges,
+        }),
+    };
+
+    // Checked here rather than trusted: a mesh that fails this renders as
+    // garbage or takes a driver down, and the cause would be a long way
+    // from the symptom.
+    mesh.validate()?;
+    context.check_cancelled()?;
+    Ok(mesh)
+}
+
 impl GeometryKernel for OcctKernel {
     fn identity(&self) -> &KernelIdentity {
         &self.identity
@@ -898,6 +993,82 @@ impl GeometryKernel for OcctKernel {
             history.relations.insert((input, relation, output));
         }
         Ok(history)
+    }
+
+    fn pipe(
+        &mut self,
+        request: &ferritecad_kernel::PipeRequest,
+        context: &OperationContext,
+    ) -> Result<OperationResult> {
+        use ferritecad_kernel::{PlanarPoint, ProfileSegment, SegmentGeometry};
+        context.check_cancelled()?;
+        let profile = &request.profile;
+        if profile.regions().len() != 1 || request.runs.is_empty() {
+            return Err(CadError::input(
+                "Pipe needs one section and a nonempty path",
+            ));
+        }
+        let mut runs = Vec::new();
+        let mut path = Vec::new();
+        for r in &request.runs {
+            let a = r.start;
+            let b = r.end;
+            let mut data = [b.x - a.x, b.y - a.y, b.z - a.z, 0., 0., 0., 0., 0., 0., 0.];
+            if let Some(turn) = r.bend {
+                let c = turn.center;
+                let n = turn.axis;
+                data[3..].copy_from_slice(&[c.x, c.y, c.z, n.x, n.y, n.z, turn.angle]);
+            }
+            runs.push(data);
+            // Only the directed label and end order enter the naming table.
+            let span = SegmentGeometry::line(
+                PlanarPoint::new(0., 0.)?,
+                PlanarPoint::new(r.length(), 0.)?,
+            )?;
+            path.push(ProfileSegment::new(r.label, span));
+        }
+        let result = self.walls(
+            1 + profile.inner().len(),
+            request.closed,
+            ferritecad_kernel::NamingOperation::Sweep,
+            context,
+            |session, i| {
+                let section = contour(profile, i).segments();
+                let raw = session.pipe(
+                    plane_of(profile.plane()),
+                    &wire_segments(&section.iter().collect::<Vec<_>>()),
+                    section.len(),
+                    &runs,
+                    request.closed,
+                    context.cancel(),
+                )?;
+                Ok(Wall {
+                    raw,
+                    curves: section.iter().chain(&path).cloned().collect(),
+                    planes: request
+                        .planes
+                        .into_iter()
+                        .zip([section.len(), path.len()])
+                        .flat_map(|(plane, n)| std::iter::repeat_n(plane, n))
+                        .collect(),
+                })
+            },
+        )?;
+        if let Some(expected) = request.expected_volume {
+            let check = self.shape_stats(result.shape).and_then(|(_, volume)| {
+                if !volume.is_finite() || (volume - expected).abs() > 1.0e-6 * expected {
+                    return Err(CadError::kernel(format!(
+                        "Pipe volume {volume} differs from area times centreline length {expected}"
+                    )));
+                }
+                Ok(())
+            });
+            if let Err(e) = check {
+                self.release(result.shape);
+                return Err(e);
+            }
+        }
+        Ok(result)
     }
 
     fn sweep_path(
@@ -1458,17 +1629,17 @@ impl GeometryKernel for OcctKernel {
         scale: f64,
         context: &OperationContext,
     ) -> Result<ferritecad_kernel::DrawingLines> {
-        context.check_cancelled()?;
-        let parts = shapes
-            .iter()
-            .map(|s| {
-                Ok(crate::ffi::DrawingPart {
-                    shape: self.raw(s.shape)?,
-                    rows: *s.placement.rows(),
-                })
-            })
-            .collect::<Result<Vec<_>>>()?;
-        self.session.drawing(&parts, views, scale, context.cancel())
+        self.project_drawing(shapes, views, scale, false, context)
+    }
+
+    fn sheet_drawing(
+        &mut self,
+        shapes: &[ferritecad_kernel::DrawingPart],
+        views: &[ferritecad_kernel::DrawingView],
+        scale: f64,
+        context: &OperationContext,
+    ) -> Result<ferritecad_kernel::DrawingLines> {
+        self.project_drawing(shapes, views, scale, true, context)
     }
 
     fn projected_bounds(
@@ -1852,6 +2023,29 @@ impl GeometryKernel for OcctKernel {
         })
     }
 
+    fn scale(
+        &mut self,
+        shape: ShapeHandle,
+        transform: &Transform,
+        context: &OperationContext,
+    ) -> Result<OperationResult> {
+        context.check_cancelled()?;
+        let target = self.raw(shape)?;
+        let raw = self.session.scale(target, transform.rows())?;
+        let shape = ShapeHandle::new(self.session_id, raw);
+        if let Err(error) = context.check_cancelled() {
+            self.release(shape);
+            return Err(error);
+        }
+        self.naming_operations
+            .insert(shape, ferritecad_kernel::NamingOperation::Move);
+        context.progress().report(1.);
+        Ok(OperationResult {
+            shape,
+            removed_volume: 0.,
+        })
+    }
+
     fn transform(
         &mut self,
         shape: ShapeHandle,
@@ -1905,85 +2099,21 @@ impl GeometryKernel for OcctKernel {
         context.check_cancelled()?;
         let raw = self.raw(shape)?;
 
-        let mesh = self.session.tessellate(
-            raw,
-            params.linear_deflection(),
-            params.angular_deflection(),
-            params.relative(),
-            context.cancel(),
-        )?;
+        let mesh = self.session.mesh(raw, *params, false, context.cancel())?;
+        packed_mesh(shape, mesh, context)
+    }
 
-        let faces = mesh
-            .face_shapes
-            .iter()
-            .zip(mesh.face_first.iter().zip(mesh.face_index_count.iter()))
-            .map(|(id, (first, count))| MeshFaceRange {
-                face: SubShapeHandle::new(shape, SubShapeKind::Face, *id),
-                first_index: *first,
-                index_count: *count,
-            })
-            .collect();
-
-        // Read from the same meshing pass the triangles came from, so the
-        // segments index the vertices that are actually here. Which segment
-        // belongs to which edge is Open CASCADE's own answer, taken from the
-        // polyline it records for each edge of each face; nothing here joins
-        // vertices by where they happen to be.
-        let ranges = mesh
-            .edge_shapes
-            .iter()
-            .zip(
-                mesh.edge_first_segment
-                    .iter()
-                    .zip(mesh.edge_segment_count.iter()),
-            )
-            .map(|(id, (first, count))| MeshEdgeRange {
-                edge: SubShapeHandle::new(shape, SubShapeKind::Edge, *id),
-                first_segment: *first,
-                segment_count: *count,
-            })
-            .collect();
-
-        // Which packed positions are which corner, on the same terms: Open
-        // CASCADE's own answer, read from each edge's polyline and each edge's
-        // topological ends. One corner shared by three faces is one identifier
-        // owning three occurrences, not three corners.
-        let corners = mesh
-            .vertex_shapes
-            .iter()
-            .zip(
-                mesh.vertex_first
-                    .iter()
-                    .zip(mesh.vertex_occurrence_count.iter()),
-            )
-            .map(|(id, (first, count))| MeshVertexRange {
-                vertex: SubShapeHandle::new(shape, SubShapeKind::Vertex, *id),
-                first_occurrence: *first,
-                occurrence_count: *count,
-            })
-            .collect();
-
-        let mesh = Mesh {
-            topological_vertices: Some(MeshVertices {
-                occurrences: mesh.vertex_occurrences,
-                ranges: corners,
-            }),
-            positions: mesh.positions,
-            normals: mesh.normals,
-            indices: mesh.indices,
-            faces,
-            edges: Some(MeshEdges {
-                segments: mesh.edge_segments,
-                ranges,
-            }),
-        };
-
-        // Checked here rather than trusted: a mesh that fails this renders as
-        // garbage or takes a driver down, and the cause would be a long way
-        // from the symptom.
-        mesh.validate()?;
+    fn tessellate_for_view(
+        &mut self,
+        shape: ShapeHandle,
+        params: &TessellationParams,
+        context: &OperationContext,
+    ) -> Result<Mesh> {
         context.check_cancelled()?;
-        Ok(mesh)
+        let raw = self.raw(shape)?;
+
+        let mesh = self.session.mesh(raw, *params, true, context.cancel())?;
+        packed_mesh(shape, mesh, context)
     }
 
     fn encode_shape_with(

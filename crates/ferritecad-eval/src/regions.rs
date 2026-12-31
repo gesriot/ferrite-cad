@@ -20,24 +20,8 @@ pub(crate) fn profile(plane: SketchPlane, loops: Vec<ProfileLoop>) -> Result<Pro
                     }
                     let adjacent =
                         i == j && (y == x + 1 || (x == 0 && y + 1 == a.segments().len()));
-                    let allowed = |point| {
-                        adjacent
-                            && [first.geometry.start(), first.geometry.end()]
-                                .into_iter()
-                                .flatten()
-                                .any(|p| close(p, point))
-                            && [second.geometry.start(), second.geometry.end()]
-                                .into_iter()
-                                .flatten()
-                                .any(|p| close(p, point))
-                    };
-                    let intersects = match (&first.geometry, &second.geometry) {
-                        (G::Spline(s), g) | (g, G::Spline(s)) => cubic::hits(s, g, &allowed),
-                        (a, b) => {
-                            let (points, overlap) = intersections(a, b);
-                            overlap || points.into_iter().any(|p| !allowed(p))
-                        }
-                    };
+                    let intersects =
+                        intersects_except_joints(&first.geometry, &second.geometry, adjacent);
                     if intersects {
                         return Err(crate::ProfileIssue::error(
                             format!(
@@ -86,6 +70,24 @@ pub(crate) fn profile(plane: SketchPlane, loops: Vec<ProfileLoop>) -> Result<Pro
         });
     }
     Profile::from_regions(plane, regions)
+}
+
+/// Count shared endpoints only when the two edges are unrelated.
+pub fn intersects_except_joints(first: &G, second: &G, adjacent: bool) -> bool {
+    let endpoint = |g: &G, point| {
+        [g.start(), g.end()]
+            .into_iter()
+            .flatten()
+            .any(|p| close(p, point))
+    };
+    let allowed = |point| adjacent && endpoint(first, point) && endpoint(second, point);
+    match (first, second) {
+        (G::Spline(s), g) | (g, G::Spline(s)) => cubic::hits(s, g, &allowed),
+        (a, b) => {
+            let (points, overlap) = intersections(a, b);
+            overlap || points.into_iter().any(|p| !allowed(p))
+        }
+    }
 }
 
 fn close(a: P, b: P) -> bool {
@@ -275,10 +277,13 @@ pub(crate) fn intersections(a: &G, b: &G) -> (Vec<P>, bool) {
                 for (other_lo, other_hi) in intervals(b) {
                     let low = lo.max(other_lo);
                     let high = hi.min(other_hi);
-                    if low < high {
+                    // Reducing a shared trim across zero can add a few ulps
+                    // to the upper bound. Keep that contact as a joint.
+                    let overlap = high - low;
+                    if overlap > 8. * f64::EPSILON * TAU || overlap * ra > JOIN_TOLERANCE {
                         return (points, true);
                     }
-                    if low == high {
+                    if low <= high {
                         points.push(at(ca, ra, low));
                     }
                 }
@@ -459,6 +464,15 @@ mod tests {
                 assert!(error.to_string().contains(&id.to_string()));
             }
         }
+    }
+    #[test]
+    fn adjacent_arcs_ignore_only_roundoff_at_the_angle_seam() {
+        let arc = |a, b| G::arc(P::ORIGIN, 4.605017, a, b).expect("arc");
+        let first = arc(-0.7462798545264041, 0.8245164722684925);
+        let last = |overlap| arc(0.8245164722684926 - overlap, 2.395312799063389);
+        assert!(!intersects_except_joints(&first, &last(0.), true));
+        assert!(intersects_except_joints(&first, &last(0.), false));
+        assert!(intersects_except_joints(&first, &last(1e-10), true));
     }
     #[test]
     fn circular_ray_crossings_are_analytic() {

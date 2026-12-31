@@ -14,6 +14,7 @@ const BLUE: Color32 = Color32::from_rgb(81, 194, 248);
 
 #[derive(Default, Debug)]
 pub(super) struct Overlay {
+    markers: Vec<(u16, Pos2)>,
     rims: Vec<(ObjectId, Vec<[f64; 2]>, Rect)>,
     strokes: Vec<(Ref, Vec<[f64; 2]>)>,
     scale: f32,
@@ -68,6 +69,58 @@ struct Canvas<'a> {
 impl Canvas<'_> {
     fn window(&self, [x, y]: [f64; 2]) -> Pos2 {
         self.origin + vec2(x as f32, y as f32) / self.scale
+    }
+
+    fn datum(
+        &self,
+        p: ferritecad_types::Point3,
+        axis: Option<ferritecad_types::Vec3>,
+        label: &str,
+        active: bool,
+    ) -> Option<(Vec<[f64; 2]>, Rect)> {
+        let color = if active { ACTIVE } else { BLUE };
+        let line = if let Some(d) = axis {
+            let r =
+                f64::from(self.camera.world_per_pixel()) * f64::from(self.camera.width()) * 0.30;
+            let mid = self.bounds.map_or(0., |(lo, hi)| {
+                let c = |i: usize| f64::from(lo[i] + hi[i]) * 0.5;
+                (c(0) - p.x) * d.x + (c(1) - p.y) * d.y + (c(2) - p.z) * d.z
+            });
+            let project = |s: f64| {
+                self.camera
+                    .project_point([p.x + s * d.x, p.y + s * d.y, p.z + s * d.z])
+            };
+            let (a, b) = (project(mid - r)?, project(mid + r)?);
+            let (start, end) = (self.window(a), self.window(b));
+            self.painter.extend(Shape::dashed_line(
+                &[start, end],
+                Stroke::new(2., color),
+                8.,
+                4.,
+            ));
+            if end.distance(start) > 10. {
+                self.painter.arrow(
+                    end - (end - start).normalized() * 24.,
+                    (end - start).normalized() * 24.,
+                    Stroke::new(2., color),
+                );
+            }
+            vec![a, b]
+        } else {
+            let at = self.camera.project_point([p.x, p.y, p.z])?;
+            self.painter
+                .circle(self.window(at), 4., color, Stroke::new(1., INK));
+            vec![at]
+        };
+        let at = self.window(*line.last()?) + vec2(7., -8.);
+        let caption =
+            self.painter
+                .layout_no_wrap(label.into(), egui::FontId::proportional(13.), color);
+        let rect = Rect::from_min_size(at - vec2(0., caption.size().y / 2.), caption.size());
+        self.painter.rect_filled(rect.expand(2.), 3., INK);
+        self.painter.galley(rect.min, caption, color);
+        let local = |p: Pos2| ((p - self.origin) * self.scale).to_pos2();
+        Some((line, Rect::from_min_max(local(rect.min), local(rect.max))))
     }
     fn plane(
         &self,
@@ -192,6 +245,7 @@ impl crate::sketch::Editor {
         nav: &ModelNavigation,
     ) {
         self.planes.overlay.rims.clear();
+        self.planes.overlay.markers.clear();
         self.planes.overlay.strokes.clear();
         let Some(source) = view.edit_source else {
             return;
@@ -199,6 +253,9 @@ impl crate::sketch::Editor {
         if region.is_empty()
             || (nav.shown_planes.is_empty()
                 && !self.planes.active()
+                && self.patterns.sketch_input().is_none()
+                && !self.placement.active()
+                && self.pipe.sketch_input().is_none()
                 && self.placement.sketch_input().is_none())
         {
             return;
@@ -220,6 +277,47 @@ impl crate::sketch::Editor {
             painter,
             bounds,
         };
+
+        self.placement.scale_arrow(ctx, clip);
+        self.patterns.pitch_arrow(ctx, clip);
+        if !self.preview.off {
+            for (p, skip) in self.patterns.markers() {
+                if let Some(at) = camera.project_point([p.point.x, p.point.y, p.point.z]) {
+                    let pos = canvas.window(at);
+                    self.planes
+                        .overlay
+                        .markers
+                        .push((p.index, pos2(at[0] as f32, at[1] as f32)));
+                    let color = if skip { Color32::LIGHT_GRAY } else { ACTIVE };
+                    canvas.painter.circle(pos, 6., INK, Stroke::new(1.5, color));
+                    if skip {
+                        canvas.painter.line_segment(
+                            [pos - vec2(4., 4.), pos + vec2(4., 4.)],
+                            Stroke::new(1.5, color),
+                        );
+                    } else {
+                        canvas.painter.circle_filled(pos, 3., color);
+                    }
+                }
+            }
+        }
+        for &id in &nav.shown_planes {
+            let datum = source
+                .axes
+                .get(&id)
+                .map(|&(p, d)| (p, Some(d)))
+                .or_else(|| source.points.get(&id).map(|&p| (p, None)));
+            if let Some((p, d)) = datum
+                && let Some((line, label)) = canvas.datum(
+                    p,
+                    d,
+                    source.object_name(id),
+                    !nav.picture && nav.selected.is_some_and(|r| r.0 == id),
+                )
+            {
+                self.planes.overlay.rims.push((id, line, label));
+            }
+        }
         let form = self.planes.form.as_deref();
         for &(id, frame) in &source.datum_planes {
             if !nav.shown_planes.contains(&id) || form.is_some_and(|f| f.object == id) {
@@ -246,6 +344,10 @@ impl crate::sketch::Editor {
         };
         let (kind, history, selected) = if let Some(f) = form {
             (f.kind(), &f.history, f.inputs)
+        } else if let Some((history, guide)) = self.patterns.sketch_input() {
+            (Kind::Edge, history, [guide, None, None])
+        } else if let Some(history) = self.pipe.sketch_input() {
+            (Kind::Vertex, history, [None; 3])
         } else if let Some((history, axis)) = self.placement.sketch_input() {
             (Kind::Edge, history, [axis, None, None])
         } else {
@@ -387,7 +489,7 @@ pub(crate) fn focus(
             return Ok(());
         }
         Ref::Curve { sketch, .. } | Ref::Point { sketch, .. } => sketch,
-        Ref::Model { .. } => return Ok(()),
+        Ref::DatumPoint { .. } | Ref::Axis { .. } | Ref::Model { .. } => return Ok(()),
     };
     let Some(drawing) = view.sketches.and_then(|s| s.presentation(source, sketch)) else {
         return Ok(());
@@ -439,4 +541,17 @@ pub(crate) fn focus(
         break;
     }
     Ok(())
+}
+impl Editor {
+    pub(crate) fn marker(&self, at: Pos2) -> Option<u16> {
+        self.overlay
+            .markers
+            .iter()
+            .filter(|(_, p)| p.distance(at) <= 8. * self.overlay.scale)
+            .min_by(|a, b| a.1.distance(at).total_cmp(&b.1.distance(at)))
+            .map(|m| m.0)
+    }
+    pub(crate) fn curve(&self, at: Pos2) -> Option<Ref> {
+        self.overlay.sketch_at(at, Kind::Edge)
+    }
 }

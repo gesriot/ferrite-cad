@@ -164,6 +164,7 @@ impl WindowFrame {
         size: (u32, u32),
         scale: f32,
         exports: &mut exports::Exports,
+        confirmation: Option<&commands::Confirmation>,
     ) -> (egui::FullOutput, workspace::Answers, Duration, Duration) {
         let w = &mut self.window;
         let tab = w.sessions.tab();
@@ -174,7 +175,7 @@ impl WindowFrame {
             &Loads::default(),
             exports,
             &w.input,
-            false,
+            confirmation.is_some(),
         );
         let tab_rows = w.tabs.labels(&w.sessions);
         let labels: Vec<_> = tab_rows
@@ -191,9 +192,16 @@ impl WindowFrame {
         // The panel is laid out before a click can open or finish a chooser.
         let operation = w.creates.sketch.operation_open();
         let settled = can_begin_new(&w.creates, &Loads::default(), exports) && !w.sessions.busy();
+        let (line, document_line) = w.sessions.activity_rows(&self.ctx, "Ready");
         let activity = Activity {
-            line: "Ready",
-            can_open: true,
+            line: &line,
+            can_open: can_open(
+                &w.creates,
+                &w.sessions,
+                &w.input,
+                &restores::Restores::default(),
+            ),
+            can_cancel_document: w.sessions.busy(),
             dirty,
             can_create_document: can_leave_tab(
                 &w.creates,
@@ -210,10 +218,17 @@ impl WindowFrame {
             can_export_stl: can_export_stl(&w.scene) && settled && !exports.configuring_stl(),
             can_frame_scene: w.scene.visibility.bounds(&self.snapshot).is_some(),
             orthographic: w.input.projection() == Projection::Orthographic,
-            document_line: &w.sessions.status,
+            document_line: &document_line,
             ..Default::default()
         };
         let creating = w.creates.running() || w.sessions.busy();
+        let available_tabs = crate::tab_availability(
+            &w.creates,
+            &Loads::default(),
+            exports,
+            &w.sessions,
+            &w.input,
+        );
         let (form, sketch) = w.creates.forms();
         let sections = Sections {
             recent: &[],
@@ -237,7 +252,7 @@ impl WindowFrame {
             checkpoints: None,
             tabs: ferritecad_ui::TabStrip {
                 tabs: &labels,
-                available: Ok(()),
+                available: available_tabs,
             },
             forms_scope: tab.key(),
             model: w
@@ -245,7 +260,7 @@ impl WindowFrame {
                 .has_session()
                 .then(|| (tab.key(), w.tabs.model_navigation(tab))),
             model_available: available,
-            model_confirmation: None,
+            model_confirmation: confirmation,
             model_menu: &mut None,
         };
         let mut raw = egui::RawInput {
@@ -320,7 +335,7 @@ impl WindowFrame {
         }
         let operation = w.creates.sketch.operation_open();
         let (mut output, answers, prep, layout_time) =
-            self.compose(events, size, 2., &mut exports::Exports::default());
+            self.compose(events, size, 2., &mut exports::Exports::default(), None);
         let w = &mut self.window;
         let ctx = &self.ctx;
         let snapshot = &self.snapshot;

@@ -54,6 +54,7 @@ tools! {
         Text("Text…", Text, "Emboss or engrave text on the selected planar face.", ""),
         Hole("Hole…", Hole, "Make holes at sketch points.", "H"),
         Sweep(ModelEdit::Sweep.label(), Sweep, "Carry a section along a path.", ""),
+        Pipe("Pipe…", Pipe, "Bend a tube, rod or sketch section through points or along edges.", ""),
         Loft(ModelEdit::Loft.label(), Loft, "Join a series of profiles into a solid.", ""),
         Helix(ModelEdit::Helix.label(), Helix, "Sweep a section along a helix.", ""),
     ],
@@ -71,6 +72,7 @@ tools! {
     "Bodies" => [
         Combine("Combine…", Combine, "Join, subtract or intersect bodies.", ""),
         Move("Move…", Move, "Translate or rotate a body.", "M"),
+        Scale("Scale…", Scale, "Resize a body or compensate for shrinkage.", ""),
         Copy("Copy…", Copy, "Place a copy of a body or feature.", ""),
         Split("Split…", Split, "Divide a body with a plane.", ""),
         Keep("Keep solid pieces", Keep, "Keep all solids or the piece containing a selected face.", ""),
@@ -79,6 +81,10 @@ tools! {
         Thread(ModelEdit::Thread.label(), Thread, "Thread a shaft or a hole on a cylindrical face.", ""),
         MoveFaces(ModelEdit::MoveFaces.label(), MoveFaces, "Push or pull faces of a body along their normals.", "Q"),
         DeleteFaces(ModelEdit::DeleteFaces.label(), DeleteFaces, "Remove a hole, a pocket or a round and close the gap.", ""),
+    ],
+    "Reference" => [
+        Axis("Axis…", Axis, "Construct an axis for rotations and patterns.", ""),
+        Point("Point…", DatumPoint, "Construct a point for paths and reference geometry.", ""),
     ],
     "Data" => [Parameters("Parameters…", Parameters, "View and edit named parameters.", "")],
     // Last, so a narrow window drops the names of these self-evident icons first.
@@ -160,6 +166,7 @@ enum Start<'a> {
     Lettering(ObjectId, &'a EntityMeaning, SketchPlane),
     Edit(ObjectId),
     Sweep(ObjectId, crate::sweeps::Kind),
+    Pipe,
     Rib(ObjectId),
     Boss(ObjectId),
     Hole(ObjectId),
@@ -317,8 +324,9 @@ impl<'frame, 'a> Context<'frame, 'a> {
                 })
             }
             Parameters => Ok(Start::Table),
-            Plane => Ok(Start::Plane),
-            Move | Copy | Split => {
+            Pipe => Ok(Start::Pipe),
+            Plane | Axis | Point => Ok(Start::Plane),
+            Move | Scale | Copy | Split => {
                 let id = self.body(source)?;
                 let link = (tool == Copy).then_some(match self.row {
                     Some((feature, Some(_), None)) => {
@@ -478,8 +486,14 @@ impl<'frame, 'a> Context<'frame, 'a> {
 
     pub(crate) fn bar(&self, ui: &mut egui::Ui) -> Option<Press<'a>> {
         let mut pressed = None;
+        // The form of a plane also starts an axis or a point. Leave their
+        // group out where it would cost another one its names.
+        let mut groups = GROUPS.to_vec();
+        if !ribbon::all_named(ui, GROUPS, Tool::command) {
+            groups.retain(|g| !g.1.contains(&Axis));
+        }
         // A window of any width names the sketches, features and rounds.
-        ribbon::strip(ui, 3, GROUPS, Tool::command, |ui, tool, tile| {
+        ribbon::strip(ui, 3, &groups, Tool::command, |ui, tool, tile| {
             self.button(ui, tool, tile, &mut pressed);
         });
         pressed
@@ -538,8 +552,8 @@ impl<'frame, 'a> Context<'frame, 'a> {
             Split => Next::Split,
             Combine => Next::Combine,
             Cut => Next::Cut,
-            Text | Keep | Plane | Sketch | Parameters | Rib | Boss | Block | Cylinder | Sphere
-            | Cone | Torus => {
+            Axis | Point | Scale | Pipe | Text | Keep | Plane | Sketch | Parameters | Rib
+            | Boss | Block | Cylinder | Sphere | Cone | Torus => {
                 return None;
             }
         })
@@ -694,7 +708,12 @@ impl Press<'_> {
             }
             Start::Keep => editor.keep_solids.choose(),
             Start::Table => editor.parameters.begin(source),
+            Start::Pipe => editor.pipe.begin(path, source, None),
+            Start::Plane if self.1 == Axis || self.1 == Point => {
+                editor.planes.construct(path, source, self.1 == Axis)
+            }
             Start::Plane => editor.planes.begin(path, source, None),
+            Start::Place(body, _) if self.1 == Scale => editor.placement.scale(path, source, body),
             Start::Place(body, link) => editor.placement.begin(path, source, body, link),
             Start::Split(body) => editor.split.begin(path, source, body),
             Start::Combine(body) => editor.combine.begin(path, source, body),

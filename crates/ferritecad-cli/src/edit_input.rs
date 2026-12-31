@@ -13,6 +13,24 @@ use serde::Deserialize;
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub(super) enum Change {
+    AddDatumPoint {
+        object: ObjectId,
+        name: Option<String>,
+        point: PointDefinition,
+    },
+    SetDatumPoint {
+        object: ObjectId,
+        point: PointDefinition,
+    },
+    AddDatumAxis {
+        object: ObjectId,
+        name: Option<String>,
+        axis: AxisDefinition,
+    },
+    SetDatumAxis {
+        object: ObjectId,
+        axis: AxisDefinition,
+    },
     SetRib {
         object: ObjectId,
         side: ferritecad_document::RibSide,
@@ -21,6 +39,12 @@ pub(super) enum Change {
         object: ObjectId,
         extent: BossEnd,
         reversed: bool,
+    },
+    RemoveSizes {
+        object: ObjectId,
+    },
+    SetSizes {
+        table: Box<ferritecad_document::SizeTable>,
     },
     SetDrawing {
         sheet: Box<ferritecad_document::DrawingSheet>,
@@ -161,6 +185,11 @@ pub(super) enum Change {
     SetLoftRuled {
         object: ObjectId,
         ruled: bool,
+    },
+    SetPipe {
+        object: ObjectId,
+        section: ferritecad_document::PipeSection<Measure>,
+        path: PathInput,
     },
     /// Replace the Sweep profile sketch.
     SetSweepProfile {
@@ -418,6 +447,8 @@ impl Change {
                     )?,
                 );
             }
+            Self::RemoveSizes { object } => EditChange::RemoveSizes { object },
+            Self::SetSizes { table } => EditChange::SetSizes(table),
             Self::SetDrawing { sheet } => EditChange::SetDrawing(sheet),
             Self::SetMaterial { object, material } => EditChange::SetMaterial { object, material },
             Self::SetSplit {
@@ -446,6 +477,28 @@ impl Change {
             Self::SetKeepSelection { object, selection } => EditChange::SetKeepSelection {
                 object,
                 selection: selection.into_selection()?,
+            },
+            Self::AddDatumAxis { object, name, axis } => EditChange::AddDatumAxis {
+                object,
+                name,
+                axis: axis.read()?,
+            },
+            Self::SetDatumAxis { object, axis } => EditChange::SetDatumAxis {
+                object,
+                axis: axis.read()?,
+            },
+            Self::AddDatumPoint {
+                object,
+                name,
+                point,
+            } => EditChange::AddDatumPoint {
+                object,
+                name,
+                point: point.read()?,
+            },
+            Self::SetDatumPoint { object, point } => EditChange::SetDatumPoint {
+                object,
+                point: point.read()?,
             },
             Self::AddDatumPlane {
                 object,
@@ -549,6 +602,15 @@ impl Change {
                 EditChange::SetLoftProfiles { object, profiles }
             }
             Self::SetLoftRuled { object, ruled } => EditChange::SetLoftRuled { object, ruled },
+            Self::SetPipe {
+                object,
+                section,
+                path,
+            } => EditChange::SetPipe {
+                object,
+                section: pipe_section(section)?,
+                path: path.read()?,
+            },
             Self::SetSweepProfile { object, profile } => {
                 EditChange::SetSweepProfile { object, profile }
             }
@@ -1350,6 +1412,7 @@ impl End {
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub(super) enum Feature {
+    Scale(Box<ScaleInput>),
     SplitBody {
         plane: PlaneInput,
         side: ferritecad_document::SplitSide,
@@ -1381,6 +1444,11 @@ pub(super) enum Feature {
         end_condition: End,
         reversed: bool,
         operation: ferritecad_document::SolidOperation,
+    },
+    Pipe {
+        section: ferritecad_document::PipeSection<Measure>,
+        path: PathInput,
+        operation: Option<SolidOperation>,
     },
     Sweep {
         profile: ObjectId,
@@ -1500,6 +1568,7 @@ impl Feature {
                 plane: plane.read()?,
                 side,
             },
+            Self::Scale(k) => F::MoveBody { motion: k.read()? },
             Self::MoveBody { motion } => F::MoveBody {
                 motion: motion.read()?,
             },
@@ -1532,6 +1601,15 @@ impl Feature {
                 end_condition: end_condition.into_end()?,
                 reversed,
                 operation,
+            },
+            Self::Pipe {
+                section,
+                path,
+                operation,
+            } => F::Pipe {
+                section: pipe_section(section)?,
+                path: path.read()?,
+                operation: operation.unwrap_or(default_operation),
             },
             Self::Sweep {
                 profile,
@@ -1784,6 +1862,12 @@ impl TurnInput {
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub(super) enum PlaneInput {
+    Axis {
+        object: ObjectId,
+    },
+    DatumPoint {
+        object: ObjectId,
+    },
     Plane {
         object: ObjectId,
     },
@@ -1804,6 +1888,8 @@ impl PlaneInput {
     fn read(self) -> Result<ferritecad_document::DatumReference> {
         use ferritecad_document::DatumReference as R;
         Ok(match self {
+            Self::Axis { object } => R::Axis { object },
+            Self::DatumPoint { object } => R::DatumPoint { object },
             Self::Plane { object } => R::Plane { object },
             Self::Point { sketch, point } => R::Point { sketch, point },
             Self::Curve { sketch, curve } => R::Curve { sketch, curve },
@@ -1979,6 +2065,7 @@ fn hole_head(h: HoleHead<Measure>) -> Result<HoleHead> {
 fn direction(d: PatternDirection<Reference>) -> Result<PatternDirection> {
     Ok(match d {
         PatternDirection::Vector { x, y, z } => PatternDirection::Vector { x, y, z },
+        PatternDirection::Datum { object } => PatternDirection::Datum { object },
         PatternDirection::Edge { reference } => PatternDirection::Edge {
             reference: reference.into_reference()?,
         },
@@ -1987,6 +2074,7 @@ fn direction(d: PatternDirection<Reference>) -> Result<PatternDirection> {
 fn axis(a: PatternAxis<Reference>) -> Result<PatternAxis> {
     Ok(match a {
         PatternAxis::Axis { origin, direction } => PatternAxis::Axis { origin, direction },
+        PatternAxis::Datum { object } => PatternAxis::Datum { object },
         PatternAxis::Edge { reference } => PatternAxis::Edge {
             reference: reference.into_reference()?,
         },
@@ -1996,6 +2084,7 @@ fn axis(a: PatternAxis<Reference>) -> Result<PatternAxis> {
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub(super) enum Placement {
+    AlongCurve(Box<CurveInput>),
     Linear {
         direction: PatternDirection<Reference>,
         reversed: bool,
@@ -2022,6 +2111,7 @@ impl Placement {
                 axis: axis(a)?,
                 reversed,
             },
+            Self::AlongCurve(c) => PatternGeometry::AlongCurve(c.read()?),
             Self::Mirror { plane } => PatternGeometry::Mirror { plane },
         })
     }
@@ -2030,6 +2120,7 @@ impl Placement {
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub(super) enum PatternInput {
+    AlongCurve(Box<CurveInput>),
     Linear {
         direction: PatternDirection<Reference>,
         reversed: bool,
@@ -2092,6 +2183,7 @@ impl PatternInput {
                 count: count.read(Dimension::Scalar)?,
                 angle: angle.read(Dimension::Angle)?,
             },
+            Self::AlongCurve(c) => PatternTransform::AlongCurve(c.read()?),
             Self::Mirror { plane } => PatternTransform::Mirror { plane },
         })
     }
@@ -2100,6 +2192,7 @@ impl PatternInput {
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub(super) enum MotionInput {
+    Scale(Box<ScaleInput>),
     Translate { x: Measure, y: Measure, z: Measure },
     Rotate { axis: PlaneInput, angle: Measure },
     Align { from: PlaneInput, to: PlaneInput },
@@ -2109,6 +2202,7 @@ impl MotionInput {
     fn read(self) -> Result<ferritecad_document::Motion> {
         use ferritecad_document::Motion;
         Ok(match self {
+            Self::Scale(k) => k.read()?,
             Self::Translate { x, y, z } => Motion::Translate {
                 x: x.read(Dimension::Length)?,
                 y: y.read(Dimension::Length)?,
@@ -2203,5 +2297,243 @@ impl TextInput {
             at: self.at.into_point()?,
             text: Box::new(text),
         })
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub(super) enum PathInput {
+    Points {
+        points: Vec<Station>,
+        radius: Measure,
+        #[serde(default)]
+        closed: bool,
+    },
+    Edges {
+        seed: PlaneInput,
+        #[serde(default)]
+        reversed: bool,
+    },
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Station {
+    id: Option<StableEntityId>,
+    anchor: Option<PlaneInput>,
+    xyz: [Measure; 3],
+    radius: Option<Measure>,
+}
+
+fn pipe_section(
+    s: ferritecad_document::PipeSection<Measure>,
+) -> Result<ferritecad_document::PipeSection> {
+    use ferritecad_document::PipeSection::*;
+    Ok(match s {
+        Sketch { profile } => Sketch { profile },
+        Round {
+            diameter,
+            thickness,
+        } => Round {
+            diameter: diameter.read(Dimension::Length)?,
+            thickness: thickness.read(Dimension::Length)?,
+        },
+    })
+}
+
+impl PathInput {
+    fn read(self) -> Result<ferritecad_document::SpacePath> {
+        use ferritecad_document::{PathPoint, SpacePath};
+        let length = |m: Measure| m.read(Dimension::Length);
+        Ok(match self {
+            Self::Edges { seed, reversed } => SpacePath::Edges {
+                seed: seed.read()?,
+                reversed,
+            },
+            Self::Points {
+                points,
+                radius,
+                closed,
+            } => SpacePath::Points {
+                radius: length(radius)?,
+                closed,
+                points: points
+                    .into_iter()
+                    .map(|p| {
+                        let [x, y, z] = p.xyz;
+                        Ok(PathPoint {
+                            id: p.id.unwrap_or_else(StableEntityId::new),
+                            xyz: [length(x)?, length(y)?, length(z)?],
+                            anchor: p.anchor.map(PlaneInput::read).transpose()?,
+                            radius: p.radius.map(length).transpose()?,
+                        })
+                    })
+                    .collect::<Result<_>>()?,
+            },
+        })
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub(super) enum AxisDefinition {
+    Points {
+        first: PlaneInput,
+        second: PlaneInput,
+    },
+    Planes {
+        first: PlaneInput,
+        second: PlaneInput,
+    },
+    Cylinder {
+        face: PlaneInput,
+    },
+    Normal {
+        point: PlaneInput,
+        plane: PlaneInput,
+    },
+}
+impl AxisDefinition {
+    fn read(self) -> Result<ferritecad_document::DatumAxis> {
+        use ferritecad_document::DatumAxis as D;
+        Ok(match self {
+            Self::Points { first, second } => D::Points {
+                first: first.read()?,
+                second: second.read()?,
+            },
+            Self::Planes { first, second } => D::Planes {
+                first: first.read()?,
+                second: second.read()?,
+            },
+            Self::Normal { point, plane } => D::Normal {
+                point: point.read()?,
+                plane: plane.read()?,
+            },
+            Self::Cylinder { face } => D::Cylinder { face: face.read()? },
+        })
+    }
+}
+#[derive(Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub(super) enum PointDefinition {
+    Coordinates { xyz: [Measure; 3] },
+    Vertex { vertex: PlaneInput },
+    Center { circle: PlaneInput },
+    Intersection { axis: PlaneInput, plane: PlaneInput },
+}
+impl PointDefinition {
+    fn read(self) -> Result<ferritecad_document::DatumPoint> {
+        use ferritecad_document::DatumPoint as D;
+        Ok(match self {
+            Self::Coordinates { xyz } => {
+                let [x, y, z] = xyz.map(|m| m.read(Dimension::Length));
+                D::Coordinates { xyz: [x?, y?, z?] }
+            }
+            Self::Vertex { vertex } => D::Vertex {
+                vertex: vertex.read()?,
+            },
+            Self::Center { circle } => D::Center {
+                circle: circle.read()?,
+            },
+            Self::Intersection { axis, plane } => D::Intersection {
+                axis: axis.read()?,
+                plane: plane.read()?,
+            },
+        })
+    }
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct CurveInput {
+    path: PlaneInput,
+    #[serde(default)]
+    reversed: bool,
+    #[serde(default)]
+    tangent: bool,
+    offset: Option<Measure>,
+    count: Option<Measure>,
+    spacing: Option<Measure>,
+    #[serde(default)]
+    skipped: Vec<u16>,
+}
+impl CurveInput {
+    fn read(self) -> Result<Box<ferritecad_document::CurvePattern>> {
+        Ok(Box::new(ferritecad_document::CurvePattern {
+            path: self.path.read()?,
+            reversed: self.reversed,
+            tangent: self.tangent,
+            offset_mm: self
+                .offset
+                .unwrap_or_else(solid_bore)
+                .read(Dimension::Length)?,
+            count: self.count.map(|m| m.read(Dimension::Scalar)).transpose()?,
+            spacing_mm: self
+                .spacing
+                .map(|m| m.read(Dimension::Length))
+                .transpose()?,
+            skipped: self.skipped,
+        }))
+    }
+}
+#[derive(Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub(super) enum CenterInput {
+    Origin,
+    Body,
+    Point { point: PlaneInput },
+    Coordinates { xyz: ferritecad_types::Point3 },
+}
+#[derive(Deserialize)]
+#[serde(untagged)]
+pub(super) enum Factor {
+    Number(f64),
+    Text(String),
+    Formula { expression: String },
+}
+impl Factor {
+    fn read(self, shrink: bool) -> Result<Expression> {
+        let text = match self {
+            Self::Number(n) => n.to_string(),
+            Self::Text(s) | Self::Formula { expression: s } => s,
+        };
+        ferritecad_document::scale_factor(&text, shrink)
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct ScaleInput {
+    center: CenterInput,
+    factor: Option<Factor>,
+    factors: Option<[Factor; 3]>,
+    shrinkage: Option<Factor>,
+}
+impl ScaleInput {
+    fn read(self) -> Result<ferritecad_document::Motion> {
+        use ferritecad_document::ScaleCenter as S;
+        let center = match self.center {
+            CenterInput::Origin => S::Origin,
+            CenterInput::Body => S::Body,
+            CenterInput::Point { point } => S::Point {
+                point: point.read()?,
+            },
+            CenterInput::Coordinates { xyz } => S::Coordinates { xyz },
+        };
+        let factors = match (self.factor, self.factors, self.shrinkage) {
+            (Some(value), None, None) => {
+                let k = value.read(false)?;
+                [k.clone(), k.clone(), k]
+            }
+            (None, None, Some(value)) => {
+                let k = value.read(true)?;
+                [k.clone(), k.clone(), k]
+            }
+            (None, Some([a, b, c]), None) => [a.read(false)?, b.read(false)?, c.read(false)?],
+            _ => {
+                return Err(CadError::input(
+                    "Specify one factor, three factors or shrinkage.",
+                ));
+            }
+        };
+        Ok(ferritecad_document::Motion::Scale { center, factors })
     }
 }

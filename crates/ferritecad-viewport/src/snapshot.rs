@@ -22,6 +22,8 @@
 //! result. Not filtered out at the end – never carried, so no later change can
 //! start leaking it by accident.
 
+mod preview;
+
 use std::collections::HashMap;
 
 use ferritecad_kernel::Mesh;

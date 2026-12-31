@@ -40,6 +40,38 @@ discards the draft. To change a saved operation, select it in the tree
 and choose **Edit Move…** or **Edit Copy…**. Click the field of a missing
 reference, then pick a replacement independent of the edited operation.
 
+## Scale a solid
+
+Select a Body and choose **Scale…** next to Move. Drag the arrow or enter a
+positive factor. **Uniform** keeps analytic planes and cylinders. **Per axis**
+uses model X, Y and Z. Unequal factors can turn circles into ellipses, so an
+operation that needs a circular edge may need a new reference.
+
+Choose the origin, the centre of mass of the input solid, or a point. The
+dimensions show the input size and the predicted size. A factor of `1.1` or
+`110 %` enlarges each dimension by 10 %. For a mould, enable **Compensate for
+shrinkage** and enter the loss. A loss of `1.5 %` gives a factor of
+`1 / (1 – 0.015)`. A 60 mm length becomes approximately 60.914 mm.
+
+Select the saved Scale step and choose **Edit Scale…** to change its
+centre or factors. **Apply** adds one Undo step.
+
+To add this step through the CLI, use the following feature in `add_feature`.
+
+```json
+{"kind":"scale","center":{"kind":"body"},"shrinkage":"1.5 %"}
+```
+
+Supply exactly one of `factor`, `factors` (three values) and `shrinkage`.
+A factor may also be an expression such as `{"expression":"ratio"}`.
+The centre can be `{"kind":"origin"}`, `{"kind":"body"}`,
+`{"kind":"coordinates","xyz":{"x":5,"y":0,"z":2}}` in millimetres, or
+`{"kind":"point","point":{"kind":"datum_point","object":"<point ID>"}}`.
+
+Use the same scale definition as the `motion` in `set_motion` to revise a
+saved feature. Inspection reports the evaluated factors. Later features
+keep their original dimensions. Earlier features scale with the solid.
+
 ## Choose the source
 
 For an existing Body, use `add_feature` with a `move_body` feature.
@@ -71,6 +103,7 @@ to `add_body`:
 
 | Motion kind | Inputs |
 | --- | --- |
+| `scale` | A [centre and scale factors](#scale-a-solid). |
 | `translate` | Model-space lengths `x`, `y`, `z`. |
 | `rotate` | A straight sketch line or model edge in `axis` and a right-handed `angle`, for example `{"expression":"tilt + 5 deg"}`. |
 | `align` | The origins, X directions and normals of the planes `from` and `to` coincide after the move. |

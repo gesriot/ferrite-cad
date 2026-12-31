@@ -2,6 +2,8 @@
 //! Unsubmitted text over the accepted document, with the Model tree's selection.
 
 mod draw;
+mod sizes;
+pub(crate) use sizes::Picker;
 #[cfg(test)]
 mod tests;
 mod words;
@@ -16,6 +18,7 @@ use crate::{App, AppEvent, commands, sessions, sketch_facts::Source};
 #[derive(Debug, Default)]
 pub(crate) struct Editor {
     draft: Option<Draft>,
+    sizes: sizes::Sizes,
 }
 
 #[derive(Debug)]
@@ -34,6 +37,7 @@ struct Draft {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Field {
+    Sizes,
     Add,
     Name(ObjectId),
     Text(ObjectId),
@@ -54,6 +58,7 @@ impl Editor {
     }
 
     pub(crate) fn begin(&mut self, source: &Source) -> bool {
+        self.sizes.sync(source);
         self.draft = Some(Draft {
             document: source.version.document_id,
             selected: None,
@@ -71,6 +76,11 @@ impl Editor {
 
     /// A different document ends this form; another version of its document does not.
     pub(crate) fn document_arrived(&mut self, source: Option<&Source>) {
+        if let Some(source) = source {
+            self.sizes.sync(source);
+        } else {
+            self.sizes = Default::default();
+        }
         if self.draft.as_ref().is_some_and(|draft| {
             source.is_none_or(|source| source.version.document_id != draft.document)
         }) {
@@ -78,7 +88,39 @@ impl Editor {
         }
     }
 
-    fn apply(
+    pub(crate) fn take_picker(&mut self) -> Option<Picker> {
+        self.sizes.files.picker.take()
+    }
+
+    pub(crate) fn chosen_file(
+        &mut self,
+        picker: Picker,
+        path: std::path::PathBuf,
+        sessions: &sessions::Sessions,
+    ) {
+        if self.active() {
+            self.sizes
+                .files
+                .chosen(picker, path, sessions, &mut self.sizes.message);
+        }
+    }
+
+    pub(crate) fn inspect(&mut self, sessions: &sessions::Sessions, ctx: &egui::Context) {
+        self.sizes.inspect(sessions, ctx);
+    }
+
+    pub(crate) fn selector(
+        &self,
+        ui: &mut egui::Ui,
+        source: &Source,
+        available: commands::Availability,
+    ) -> Option<Request> {
+        let enabled =
+            source.refusal.is_none() && available.and_then(commands::Access::operation).is_ok();
+        self.sizes.selector(ui, source, enabled)
+    }
+
+    pub(crate) fn apply(
         &mut self,
         sessions: &mut sessions::Sessions,
         available: commands::Availability,
@@ -86,6 +128,13 @@ impl Editor {
         request: Request,
         deliver: impl FnOnce(sessions::Address, Result<ProducedStep>) + Send + 'static,
     ) -> Option<sessions::Address> {
+        if request.field == Field::Sizes && self.draft.is_none() {
+            if available.and_then(commands::Access::operation).is_err() || source.refusal.is_some()
+            {
+                return None;
+            }
+            return sessions.apply(request.expected, vec![request.change], deliver);
+        }
         let draft = self.draft.as_mut()?;
         if let Err(reason) = draft.can_apply(available, source) {
             sessions.status = reason.into();
@@ -146,7 +195,7 @@ impl Draft {
             self.name.clear();
             self.text.clear();
             self.slots.clear();
-            if !matches!(self.refusal, Some((Field::Add, _))) {
+            if !matches!(self.refusal, Some((Field::Add | Field::Sizes, _))) {
                 self.refusal = None;
             }
             if let Some(parameter) = selected.and_then(|id| parameter(source, id)) {
@@ -183,6 +232,16 @@ impl Draft {
 
     fn accepted(&mut self, field: Field, source: &Source) {
         match field {
+            Field::Sizes => {
+                if let Some(id) = self.selected
+                    && let Some(p) = parameter(source, id)
+                {
+                    self.text = crate::quantity::parameter_text(
+                        &p.expression,
+                        crate::quantity::unit(source.sketch_units, p.dimension),
+                    );
+                }
+            }
             Field::Add => {
                 self.add_name.clear();
                 self.add_text.clear();
@@ -273,5 +332,18 @@ impl App {
                 .and_then(|live| live.scene.edit_source.as_ref()),
             self.sessions.outcome(),
         );
+    }
+}
+
+#[cfg(test)]
+impl Request {
+    pub(crate) fn add_change(self) -> EditChange {
+        assert_eq!(self.field, Field::Add);
+        self.change
+    }
+
+    pub(crate) fn size_change(self) -> EditChange {
+        assert_eq!(self.field, Field::Sizes);
+        self.change
     }
 }

@@ -46,6 +46,7 @@ pub use document::drawing::{
     DimensionKind, DimensionStyle, DrawingNote, DrawingSheet, DrawingTarget, ProjectionAngle,
     SectionView, SheetDimension, SheetLayout, SheetView, Tolerance,
 };
+pub use document::sizes::{SizeRow, SizeTable};
 mod edit;
 mod expression_edit;
 mod reference_dimension;
@@ -66,8 +67,10 @@ pub use polygon::{AnnularExtrusion, CircleExtrusion, FullTurnRevolution, Polygon
 pub use revolve::{RevolveChoice, RevolveSegment, revolve_choices};
 pub use sketch_changes::{SketchVertex, move_sketch_vertices, validate_sketch_changes};
 
+mod pipe;
+pub use pipe::{PathPoint, Pipe, PipeSection, SpacePath};
 mod datum;
-pub use datum::{DatumEnd, DatumReference};
+pub use datum::{DatumAxis, DatumEnd, DatumPoint, DatumReference};
 mod entity_reference;
 pub use entity_reference::{EntityKind, EntityReference, ReferenceMeaning, Selection};
 mod candidate;
@@ -87,8 +90,8 @@ mod boss;
 pub use boss::{Boss, BossExtent};
 mod pattern;
 pub use pattern::{
-    Pattern, PatternAxis, PatternDirection, PatternGeometry, PatternPlane, PatternRows,
-    PatternSource, PatternTransform,
+    CurvePattern, Pattern, PatternAxis, PatternDirection, PatternGeometry, PatternPlane,
+    PatternRows, PatternSource, PatternTransform,
 };
 mod model;
 mod model_tree;
@@ -138,7 +141,7 @@ mod step_body;
 pub use split::{SplitBody, SplitSide};
 pub use step_body::{StepBody, StepReplacement, StepUse};
 mod motion;
-pub use motion::{CopyBody, CopySource, Motion, MoveBody};
+pub use motion::{CopyBody, CopySource, Motion, MoveBody, ScaleCenter, scale_factor};
 mod combine;
 pub use combine::{Combine, consumed_bodies};
 mod keep_solids;

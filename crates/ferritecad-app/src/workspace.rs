@@ -498,11 +498,24 @@ fn model(ui: &mut egui::Ui, view: &mut View<'_>, answers: &mut Answers) {
     ui.horizontal(|ui| {
         ui.heading("Model");
         if let Some((id, None, None)) = navigation.selected
-            && source.is_some_and(|s| s.datum_planes.iter().any(|(object, _)| *object == id))
+            && let Some(s) = source.filter(|s| {
+                s.axes.contains_key(&id)
+                    || s.points.contains_key(&id)
+                    || s.datum_planes.iter().any(|(object, _)| *object == id)
+            })
         {
             let shown = navigation.shown_planes.contains(&id);
             if ui
-                .button(if shown { "Hide plane" } else { "Show plane" })
+                .button(
+                    match (s.axes.contains_key(&id), s.points.contains_key(&id), shown) {
+                        (true, _, true) => "Hide axis",
+                        (true, _, false) => "Show axis",
+                        (_, true, true) => "Hide point",
+                        (_, true, false) => "Show point",
+                        (_, _, true) => "Hide plane",
+                        _ => "Show plane",
+                    },
+                )
                 .clicked()
             {
                 if shown {

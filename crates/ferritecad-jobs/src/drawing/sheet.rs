@@ -58,6 +58,7 @@ fn chains(
     lines: Vec<DrawingLine>,
     opts: &Options,
     context: &OperationContext,
+    report: impl Fn(f64),
 ) -> Result<Vec<Stroke>> {
     use LineKind::*;
     let styles = [Visible, Smooth, Hidden, SmoothHidden, Thread];
@@ -101,6 +102,7 @@ fn chains(
     }
     // A silhouette can cover only part of a far edge.
     for ((axis, fixed), mut events) in aligned {
+        context.check_cancelled()?;
         events.sort_unstable();
         let at = |value| {
             if axis == 0 {
@@ -121,11 +123,16 @@ fn chains(
             last = x;
         }
     }
+    report(0.3);
     let mut adjacency = BTreeMap::<_, BTreeSet<_>>::new();
-    for ((a, b), rank) in edges {
+    for (i, ((a, b), rank)) in edges.into_iter().enumerate() {
+        if i % 1024 == 0 {
+            context.check_cancelled()?;
+        }
         adjacency.entry((rank, a)).or_default().insert(b);
         adjacency.entry((rank, b)).or_default().insert(a);
     }
+    report(0.6);
     let mut strokes = Vec::new();
     while let Some((&(rank, start), _)) = adjacency.first_key_value() {
         context.check_cancelled()?;
@@ -140,6 +147,9 @@ fn chains(
             back.remove(&current);
             if back.is_empty() {
                 adjacency.remove(&(rank, next));
+            }
+            if path.len() % 1024 == 0 {
+                context.check_cancelled()?;
             }
             path.push(point(next));
             current = next;
@@ -167,7 +177,10 @@ impl Drawing {
         context: &OperationContext,
     ) -> Result<Self> {
         let size = options.paper.size();
-        let scale = options.scale;
+        // Keep document strokes in model millimetres until the final
+        // placement. Using a provisional ratio here makes the same view
+        // round differently for automatic and explicit scales.
+        let scale = if saved_sheet { 1. } else { options.scale };
         // Third-angle projection. Collapse empty rows and columns.
         let cell = |view| match view {
             View::Top => [0, 0],
@@ -177,8 +190,15 @@ impl Drawing {
         };
         let mut slots = [[0.; 2]; 2];
         let mut placed = Vec::new();
-        for (view, lines) in views {
-            let strokes = chains(lines, options, context)?;
+        let count = views.len();
+        for (index, (view, lines)) in views.into_iter().enumerate() {
+            let report = |fraction: f64| {
+                context
+                    .progress()
+                    .report(0.8 + 0.15 * (index as f64 + fraction) / count as f64);
+            };
+            report(0.);
+            let strokes = chains(lines, options, context, report)?;
             let mut min = [f64::INFINITY; 2];
             let mut max = [f64::NEG_INFINITY; 2];
             for p in strokes.iter().flat_map(|s| &s.points) {

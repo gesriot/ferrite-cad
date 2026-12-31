@@ -589,6 +589,9 @@ where
                         } else if let Some(shape) = shape {
                             let mesh = match cached {
                                 Some(drawing) => BodyMesh::Reused(drawing),
+                                None if !sink.exports_geometry() => BodyMesh::New(
+                                    kernel.tessellate_for_view(shape, params, &scoped)?,
+                                ),
                                 None => BodyMesh::New(kernel.tessellate(shape, params, &scoped)?),
                             };
                             registry.meshed(definition)?;

@@ -101,6 +101,13 @@ pub(crate) fn consumers(
 pub(crate) fn references<'a>(
     objects: impl Iterator<Item = (ObjectId, &'a ObjectPayload)> + Clone,
 ) -> Result<ParameterEdges> {
+    located_references(objects, |_, error| error)
+}
+
+pub(crate) fn located_references<'a>(
+    objects: impl Iterator<Item = (ObjectId, &'a ObjectPayload)> + Clone,
+    locate: impl Fn(ObjectId, CadError) -> CadError,
+) -> Result<ParameterEdges> {
     let mut names = BTreeMap::new();
     for (id, payload) in objects.clone() {
         if let ObjectPayload::Parameter(p) = payload {
@@ -131,7 +138,8 @@ pub(crate) fn references<'a>(
                 });
             }
             Ok(())
-        })?;
+        })
+        .map_err(|error| locate(id, error))?;
     }
     Ok(edges)
 }

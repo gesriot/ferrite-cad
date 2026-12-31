@@ -336,7 +336,9 @@ again selects its tab. Drop a `.fcad` onto the window to open it, or a
 `.step` or `.stp` to review the import before applying it.
 
 On Windows, choose `bin/ferritecad-viewer.exe` in **Open with**. The portable
-archive makes no registry changes. On Linux, install the `share` files under
+archive makes no registry changes. The release window opens without a console,
+so pipe the output of `ferritecad-viewer --solver-info` to read it, for example
+with `| more`. On Linux, install the `share` files under
 one desktop prefix and make `bin/ferritecad-viewer` available on the desktop
 session's path. The launcher passes the selected document as the first argument.
 

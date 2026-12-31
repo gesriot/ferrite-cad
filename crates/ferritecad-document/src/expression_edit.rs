@@ -36,11 +36,33 @@ pub enum ExpressionSlot {
     HoleHeadDiameter,
     HoleHeadDepth,
     HoleHeadAngle,
+    PipeDiameter,
+    PipeThickness,
+    BendRadius,
+    PointRadius {
+        point: StableEntityId,
+    },
+    PointX {
+        point: StableEntityId,
+    },
+    PointY {
+        point: StableEntityId,
+    },
+    PointZ {
+        point: StableEntityId,
+    },
     /// Axial travel in one turn.
     HelixPitch,
     /// Scalar turn count, possibly fractional.
     HelixTurns,
     PatternCount,
+    PatternOffset,
+    ScaleX,
+    ScaleY,
+    ScaleZ,
+    DatumX,
+    DatumY,
+    DatumZ,
     PatternSpacing,
     PatternRowCount,
     PatternRowSpacing,
@@ -103,7 +125,12 @@ pub enum ExpressionSlot {
 impl ExpressionSlot {
     pub fn dimension(self) -> Dimension {
         match self {
-            Self::PatternRowCount | Self::PatternCount | Self::HelixTurns => Dimension::Scalar,
+            Self::ScaleX
+            | Self::ScaleY
+            | Self::ScaleZ
+            | Self::PatternRowCount
+            | Self::PatternCount
+            | Self::HelixTurns => Dimension::Scalar,
             Self::RibDraft
             | Self::BossDraft
             | Self::HoleTipAngle
@@ -145,11 +172,25 @@ impl std::fmt::Display for ExpressionSlot {
             Self::HoleHeadDiameter => ("hole_head_diameter", None),
             Self::HoleHeadDepth => ("hole_head_depth", None),
             Self::HoleHeadAngle => ("hole_head_angle", None),
+            Self::PipeDiameter => ("pipe_diameter", None),
+            Self::PipeThickness => ("pipe_thickness", None),
+            Self::BendRadius => ("bend_radius", None),
+            Self::PointRadius { point } => ("point_radius", Some(point)),
+            Self::PointX { point } => ("point_x", Some(point)),
+            Self::PointY { point } => ("point_y", Some(point)),
+            Self::PointZ { point } => ("point_z", Some(point)),
             Self::HelixPitch => ("helix_pitch", None),
             Self::HelixTurns => ("helix_turns", None),
             Self::PatternCount => ("pattern_count", None),
             Self::PatternRowCount => ("pattern_row_count", None),
             Self::PatternRowSpacing => ("pattern_row_spacing", None),
+            Self::PatternOffset => ("pattern_offset", None),
+            Self::ScaleX => ("scale_x", None),
+            Self::ScaleY => ("scale_y", None),
+            Self::ScaleZ => ("scale_z", None),
+            Self::DatumX => ("datum_x", None),
+            Self::DatumY => ("datum_y", None),
+            Self::DatumZ => ("datum_z", None),
             Self::PatternSpacing => ("pattern_spacing", None),
             Self::PatternAngle => ("pattern_angle", None),
             Self::MoveX => ("move_x", None),
@@ -184,6 +225,11 @@ impl std::fmt::Display for ExpressionSlot {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum EditChange {
+    SetSizes(Box<crate::SizeTable>),
+    /// Forget the table, retaining the inputs already materialised by its active row.
+    RemoveSizes {
+        object: ObjectId,
+    },
     SetDrawing(Box<crate::DrawingSheet>),
     SetRib {
         object: ObjectId,
@@ -282,6 +328,24 @@ pub enum EditChange {
         object: ObjectId,
         selection: crate::KeepSelection,
     },
+    AddDatumPoint {
+        object: ObjectId,
+        name: Option<String>,
+        point: crate::DatumPoint,
+    },
+    SetDatumPoint {
+        object: ObjectId,
+        point: crate::DatumPoint,
+    },
+    AddDatumAxis {
+        object: ObjectId,
+        name: Option<String>,
+        axis: crate::DatumAxis,
+    },
+    SetDatumAxis {
+        object: ObjectId,
+        axis: crate::DatumAxis,
+    },
     AddDatumPlane {
         object: ObjectId,
         name: Option<String>,
@@ -316,6 +380,11 @@ pub enum EditChange {
     SetLoftRuled {
         object: ObjectId,
         ruled: bool,
+    },
+    SetPipe {
+        object: ObjectId,
+        section: crate::PipeSection,
+        path: crate::SpacePath,
     },
     /// Replace the Sweep profile sketch.
     SetSweepProfile {
@@ -578,6 +647,11 @@ pub enum FeatureAddition {
         reversed: bool,
         operation: crate::SolidOperation,
     },
+    Pipe {
+        section: crate::PipeSection,
+        path: crate::SpacePath,
+        operation: crate::SolidOperation,
+    },
     /// Transport a section along another sketch.
     Sweep {
         profile: ObjectId,
@@ -740,6 +814,16 @@ impl FeatureAddition {
                 regions: regions.clone(),
                 end_condition: end_condition.clone(),
                 reversed: *reversed,
+                operation: *operation,
+                previous,
+            }),
+            Self::Pipe {
+                section,
+                path,
+                operation,
+            } => ObjectPayload::Pipe(crate::Pipe {
+                section: section.clone(),
+                path: path.clone(),
                 operation: *operation,
                 previous,
             }),
@@ -929,7 +1013,9 @@ impl EditChange {
     pub fn expression(&self) -> Option<&Expression> {
         match self {
             Self::SetExpression { expression, .. } => Some(expression),
-            Self::SetDrawing(_)
+            Self::SetSizes(_)
+            | Self::RemoveSizes { .. }
+            | Self::SetDrawing(_)
             | Self::AddParameter { .. }
             | Self::SetParameter { .. }
             | Self::RenameObject { .. }
@@ -945,7 +1031,11 @@ impl EditChange {
             | Self::SetCombineTools { .. }
             | Self::SetKeepTools { .. }
             | Self::SetKeepSelection { .. }
+            | Self::AddDatumPoint { .. }
+            | Self::AddDatumAxis { .. }
             | Self::AddDatumPlane { .. }
+            | Self::SetDatumPoint { .. }
+            | Self::SetDatumAxis { .. }
             | Self::SetDatumPlane { .. }
             | Self::SetDatumFace { .. }
             | Self::AddStep { .. }
@@ -956,6 +1046,7 @@ impl EditChange {
             | Self::SetLoftRuled { .. }
             | Self::SetHelixHandedness { .. }
             | Self::SetSweepProfile { .. }
+            | Self::SetPipe { .. }
             | Self::SetSweepPath { .. }
             | Self::SetHelixAxis { .. }
             | Self::SetOperation { .. }
@@ -1008,6 +1099,8 @@ impl EditChange {
 
     pub fn object(&self) -> ObjectId {
         match self {
+            Self::SetSizes(table) => table.id,
+            Self::RemoveSizes { object } => *object,
             Self::SetDrawing(sheet) => sheet.id,
             Self::AddParameter { object, .. }
             | Self::SetParameter { object, .. }
@@ -1024,7 +1117,11 @@ impl EditChange {
             | Self::SetCombineTools { object, .. }
             | Self::SetKeepTools { object, .. }
             | Self::SetKeepSelection { object, .. }
+            | Self::AddDatumPoint { object, .. }
+            | Self::AddDatumAxis { object, .. }
             | Self::AddDatumPlane { object, .. }
+            | Self::SetDatumPoint { object, .. }
+            | Self::SetDatumAxis { object, .. }
             | Self::SetDatumPlane { object, .. }
             | Self::SetDatumFace { object, .. }
             | Self::AddStep { object, .. }
@@ -1051,6 +1148,7 @@ impl EditChange {
             | Self::SetLoftRuled { object, .. }
             | Self::SetHelixHandedness { object, .. }
             | Self::SetSweepProfile { object, .. }
+            | Self::SetPipe { object, .. }
             | Self::SetSweepPath { object, .. }
             | Self::SetHelixAxis { object, .. }
             | Self::SetOperation { object, .. }
@@ -1107,6 +1205,20 @@ impl EditChange {
             return set_expression(payload, *slot, Expression::new(source, 0.)?, false);
         }
         match self {
+            Self::SetDatumPoint { point, .. } => {
+                let ObjectPayload::DatumPoint(saved) = payload else {
+                    return Err(CadError::input("the selected object is not a datum point"));
+                };
+                *saved = point.clone();
+                return Ok(());
+            }
+            Self::SetDatumAxis { axis, .. } => {
+                let ObjectPayload::DatumAxis(saved) = payload else {
+                    return Err(CadError::input("the selected object is not a datum axis"));
+                };
+                *saved = axis.clone();
+                return Ok(());
+            }
             Self::SetDatumPlane { plane, .. } => {
                 let ObjectPayload::DatumPlane(saved) = payload else {
                     return Err(CadError::input("the selected object is not a datum plane"));
@@ -1283,7 +1395,7 @@ impl EditChange {
                 let ObjectPayload::Pattern(p) = payload else {
                     return Err(CadError::input("only a pattern has pattern geometry"));
                 };
-                return p.replace_geometry(*geometry);
+                return p.replace_geometry(geometry.clone());
             }
             Self::SetDraftPlane { plane, .. } => {
                 let ObjectPayload::Draft(d) = payload else {
@@ -1385,6 +1497,14 @@ impl EditChange {
                 s.profile = *profile;
                 return Ok(());
             }
+            Self::SetPipe { section, path, .. } => {
+                let ObjectPayload::Pipe(p) = payload else {
+                    return Err(CadError::input("This path belongs to a Pipe"));
+                };
+                p.section.clone_from(section);
+                p.path.clone_from(path);
+                return Ok(());
+            }
             Self::SetSweepPath { path, .. } => {
                 let ObjectPayload::Sweep(s) = payload else {
                     return Err(CadError::input("the path belongs to a Sweep"));
@@ -1412,6 +1532,7 @@ impl EditChange {
                     ObjectPayload::Revolve(r) => r.operation = *operation,
                     ObjectPayload::Loft(loft) => loft.operation = *operation,
                     ObjectPayload::Combine(c) => c.operation = *operation,
+                    ObjectPayload::Pipe(h) => h.operation = *operation,
                     ObjectPayload::Sweep(h) => h.operation = *operation,
                     ObjectPayload::Helix(h) => h.operation = *operation,
                     _ => {
@@ -1449,7 +1570,9 @@ impl EditChange {
                 r.extent = extent.clone();
                 return Ok(());
             }
-            Self::SetDrawing(_)
+            Self::SetSizes(_)
+            | Self::RemoveSizes { .. }
+            | Self::SetDrawing(_)
             | Self::AddParameter { .. }
             | Self::SetParameter { .. }
             | Self::RenameObject { .. }
@@ -1458,6 +1581,8 @@ impl EditChange {
             | Self::SetSuppressed { .. }
             | Self::SetRollback { .. }
             | Self::SetExpressionText { .. }
+            | Self::AddDatumPoint { .. }
+            | Self::AddDatumAxis { .. }
             | Self::AddDatumPlane { .. }
             | Self::AddStep { .. }
             | Self::ReplaceStep { .. }
@@ -1603,7 +1728,9 @@ impl EditChange {
                     })?;
                 sketch.constraints.remove(index);
             }
-            Self::SetDrawing(_)
+            Self::SetSizes(_)
+            | Self::RemoveSizes { .. }
+            | Self::SetDrawing(_)
             | Self::AddParameter { .. }
             | Self::SetParameter { .. }
             | Self::RenameObject { .. }
@@ -1611,6 +1738,8 @@ impl EditChange {
             | Self::RemoveObject { .. }
             | Self::SetSuppressed { .. }
             | Self::SetRollback { .. }
+            | Self::AddDatumPoint { .. }
+            | Self::AddDatumAxis { .. }
             | Self::AddDatumPlane { .. }
             | Self::AddStep { .. }
             | Self::ReplaceStep { .. }
@@ -1628,6 +1757,8 @@ impl EditChange {
             | Self::SetCombineTools { .. }
             | Self::SetKeepTools { .. }
             | Self::SetKeepSelection { .. }
+            | Self::SetDatumPoint { .. }
+            | Self::SetDatumAxis { .. }
             | Self::SetDatumPlane { .. }
             | Self::SetDatumFace { .. }
             | Self::SetEdges { .. }
@@ -1651,6 +1782,7 @@ impl EditChange {
             | Self::SetLoftRuled { .. }
             | Self::SetHelixHandedness { .. }
             | Self::SetSweepProfile { .. }
+            | Self::SetPipe { .. }
             | Self::SetSweepPath { .. }
             | Self::SetHelixAxis { .. }
             | Self::SetOperation { .. }
@@ -1695,6 +1827,9 @@ macro_rules! visit_slots {
     ($payload:ident, $visit:ident $(, $mutable:ident)?) => {{
         use ExpressionSlot as S;
         match $payload {
+ObjectPayload::DatumPoint(crate::DatumPoint::Coordinates{xyz:[x,y,z]})=>{$visit(S::DatumX,x);$visit(S::DatumY,y);$visit(S::DatumZ,z);}
+ObjectPayload::DatumPoint(_)|ObjectPayload::DatumAxis(_)=>{}
+
             ObjectPayload::DatumPlane(
                 crate::DatumPlane::Tangent { angle, .. } | crate::DatumPlane::Angle { angle, .. },
             ) => $visit(S::DatumAngle, angle),
@@ -1779,14 +1914,42 @@ macro_rules! visit_slots {
                     $visit(S::PatternCount, count);
                     $visit(S::PatternAngle, angle);
                 }
+crate::PatternTransform::AlongCurve(c) => {
+                    $visit(S::PatternOffset, & $($mutable)? c.offset_mm);
+                    if let Some(n)= & $($mutable)? c.count { $visit(S::PatternCount, n); }
+                    if let Some(d)= & $($mutable)? c.spacing_mm { $visit(S::PatternSpacing, d); }
+                }
                 crate::PatternTransform::Mirror { .. } => {}
             },
+            ObjectPayload::Pipe(crate::Pipe { section, path, .. }) => {
+                if let crate::PipeSection::Round { diameter, thickness } = section {
+                    $visit(S::PipeDiameter, diameter);
+                    $visit(S::PipeThickness, thickness);
+                }
+                if let crate::SpacePath::Points { points, radius, .. } = path {
+                    $visit(S::BendRadius, radius);
+                    for crate::PathPoint { id, xyz: [x, y, z], radius, .. } in points {
+                        let point = *id;
+                        $visit(S::PointX { point }, x);
+                        $visit(S::PointY { point }, y);
+                        $visit(S::PointZ { point }, z);
+                        if let Some(r) = radius {
+                            $visit(S::PointRadius { point }, r);
+                        }
+                    }
+                }
+            }
             ObjectPayload::Helix(crate::Helix { pitch, turns, .. }) => {
                 $visit(S::HelixPitch, pitch);
                 $visit(S::HelixTurns, turns);
             }
             ObjectPayload::MoveBody(crate::MoveBody { motion, .. })
             | ObjectPayload::CopyBody(crate::CopyBody { motion, .. }) => match motion {
+                crate::Motion::Scale { factors: [x, y, z], .. } => {
+                    $visit(S::ScaleX, x);
+                    $visit(S::ScaleY, y);
+                    $visit(S::ScaleZ, z);
+                }
                 crate::Motion::Translate { x, y, z } => {
                     $visit(S::MoveX, x);
                     $visit(S::MoveY, y);
@@ -2012,6 +2175,8 @@ impl Document {
                     source: Box::new(source),
                 };
                 match change {
+                    EditChange::SetSizes(table) => candidate.set_sizes((**table).clone())?,
+                    EditChange::RemoveSizes { object } => candidate.remove_sizes(*object)?,
                     EditChange::SetDrawing(sheet) => writer.set_drawing(sheet)?,
                     EditChange::AddParameter {
                         name,
@@ -2022,11 +2187,8 @@ impl Document {
                         candidate.add_parameter(id, name, *dimension, expression)?;
                     }
                     EditChange::SetParameter { expression, .. } => {
-                        candidate
-                            .parameter_mut(id)?
-                            .expression
-                            .source
-                            .clone_from(expression);
+                        candidate.set_parameter(id, expression)?;
+                        candidate.record_input(id)?;
                     }
                     EditChange::RenameObject { name, .. } => {
                         candidate.rename_object(id, name).map_err(cannot_edit)?;
@@ -2038,6 +2200,7 @@ impl Document {
                     }
                     EditChange::SetSuppressed { suppressed, .. } => {
                         candidate.set_suppressed(id, *suppressed)?;
+                        candidate.record_input(id)?;
                     }
                     EditChange::AddStep { reading, name, .. } => {
                         let mut step = reading.imported.clone();
@@ -2085,6 +2248,12 @@ impl Document {
                                 rollback: None,
                             }),
                         )?;
+                    }
+                    EditChange::AddDatumPoint { name, point, .. } => {
+                        candidate.add(id, name, ObjectPayload::DatumPoint(point.clone()))?;
+                    }
+                    EditChange::AddDatumAxis { name, axis, .. } => {
+                        candidate.add(id, name, ObjectPayload::DatumAxis(axis.clone()))?;
                     }
                     EditChange::AddDatumPlane { name, plane, .. } => {
                         candidate.add(id, name, ObjectPayload::DatumPlane(plane.clone()))?;
@@ -2229,6 +2398,8 @@ impl Document {
                     | EditChange::SetCombineTools { .. }
                     | EditChange::SetKeepTools { .. }
                     | EditChange::SetKeepSelection { .. }
+                    | EditChange::SetDatumPoint { .. }
+                    | EditChange::SetDatumAxis { .. }
                     | EditChange::SetDatumPlane { .. }
                     | EditChange::SetDatumFace { .. }
                     | EditChange::SetRegions { .. }
@@ -2236,6 +2407,7 @@ impl Document {
                     | EditChange::SetLoftRuled { .. }
                     | EditChange::SetHelixHandedness { .. }
                     | EditChange::SetSweepProfile { .. }
+                    | EditChange::SetPipe { .. }
                     | EditChange::SetSweepPath { .. }
                     | EditChange::SetHelixAxis { .. }
                     | EditChange::SetOperation { .. }

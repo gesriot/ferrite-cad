@@ -6,6 +6,14 @@ use Method::*;
 impl Method {
     pub(super) fn fields(self) -> &'static [(&'static str, Kind)] {
         match self {
+            AxisPoints => &[("First", Vertex), ("Second", Vertex)],
+            AxisPlanes => &[("First", Face), ("Second", Face)],
+            Cylinder => &[("Cylinder", Face)],
+            ThroughNormal => &[("Point", Vertex), ("Plane", Face)],
+            Coordinates => &[],
+            VertexPoint => &[("Vertex", Vertex)],
+            Center => &[("Circle", Edge)],
+            Intersection => &[("Axis", Edge), ("Plane", Face)],
             Tangent => &[("Surface", Face), ("Base", Face)],
             Angle => &[("Base", Face), ("Axis", Edge)],
             Points => &[("Origin", Vertex), ("X point", Vertex), ("Y side", Vertex)],
@@ -17,6 +25,14 @@ impl Method {
 
     pub(super) fn hint(self) -> &'static str {
         match self {
+            AxisPoints => "Pick two distinct points or vertices.",
+            AxisPlanes => "Pick two intersecting planes or flat faces.",
+            Cylinder => "Pick a cylindrical face.",
+            ThroughNormal => "Pick a point and a planar face or plane.",
+            Coordinates => "Enter coordinates in document units.",
+            VertexPoint => "Pick a vertex or sketch point.",
+            Center => "Pick a circular edge or sketch circle.",
+            Intersection => "Pick an axis or line and a plane.",
             Tangent => {
                 "Pick a cylinder or cone, then a plane or planar face. Zero follows the base normal."
             }
@@ -128,6 +144,8 @@ impl Form {
     pub(super) fn definition(&self) -> Result<Plane> {
         let input = |i: usize| self.inputs[i].ok_or_else(|| CadError::input(self.method.hint()));
         Ok(match self.method {
+            AxisPoints | AxisPlanes | Cylinder | ThroughNormal | Coordinates | VertexPoint
+            | Center | Intersection => return Err(CadError::input("This reference has no plane.")),
             Tangent => Plane::Tangent {
                 surface: input(0)?,
                 base: input(1)?,
@@ -164,29 +182,60 @@ impl Form {
         })
     }
 
+    pub(super) fn switch(&mut self, method: Method) {
+        self.method = method;
+        self.inputs = [None; 3];
+        self.active = 0;
+        self.problem = None;
+        self.number = if method == Angle {
+            crate::quantity::shown(30f64.to_radians(), self.values.angle())
+        } else {
+            "0".into()
+        };
+    }
+
     pub(super) fn fields(&mut self, ui: &mut egui::Ui) {
+        self.kinds(ui);
         ui.horizontal_wrapped(|ui| {
-            for (kind, label) in [
-                (Angle, "Angle"),
-                (Points, "Three points"),
-                (Midplane, "Midplane"),
-                (Tangent, "Tangent"),
-                (Normal, "Normal"),
-                (Offset, "Offset"),
-            ] {
-                if ui.selectable_value(&mut self.method, kind, label).changed() {
-                    self.inputs = [None; 3];
-                    self.active = 0;
-                    self.problem = None;
-                    self.number = if kind == Angle {
-                        crate::quantity::shown(30f64.to_radians(), self.values.angle())
-                    } else {
-                        "0".into()
-                    };
+            let choices: &[(Method, &str)] = match self.method.construction_title() {
+                Some("Axis") => &[
+                    (AxisPoints, "Two points"),
+                    (AxisPlanes, "Two planes"),
+                    (Cylinder, "Cylinder"),
+                    (ThroughNormal, "Normal"),
+                ],
+                Some(_) => &[
+                    (Coordinates, "Coordinates"),
+                    (VertexPoint, "Vertex"),
+                    (Center, "Circle centre"),
+                    (Intersection, "Intersection"),
+                ],
+                None => &[
+                    (Angle, "Angle"),
+                    (Points, "Three points"),
+                    (Midplane, "Midplane"),
+                    (Tangent, "Tangent"),
+                    (Normal, "Normal"),
+                    (Offset, "Offset"),
+                ],
+            };
+            for &(kind, label) in choices {
+                if ui.selectable_label(self.method == kind, label).clicked() && self.method != kind
+                {
+                    self.switch(kind);
                 }
             }
         });
         ui.label(self.method.hint());
+        if self.method == Coordinates {
+            for (label, text) in ["X", "Y", "Z"].into_iter().zip(&mut self.xyz) {
+                ui.horizontal(|ui| {
+                    ui.label(format!("{label} ({})", self.values.length()));
+                    ui.add(ferritecad_ui::number(egui::TextEdit::singleline(text)));
+                });
+            }
+        }
+
         for (index, &(field, _)) in self.method.fields().iter().enumerate() {
             ui.horizontal(|ui| {
                 if ui

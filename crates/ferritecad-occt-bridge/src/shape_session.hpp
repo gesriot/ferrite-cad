@@ -83,6 +83,7 @@ struct ShapeRecord {
   // File entity numbers indexed by local face handle, only for Body inputs.
   std::vector<uint32_t> step_faces;
   TopTools_IndexedMapOfShape sub_shape_ids;
+  std::optional<TopTools_IndexedMapOfShape> inner_edges;
   std::vector<uint64_t> naming_topology;
   bool inventory_complete = false;
   TopoDS_Shape shape;
@@ -92,6 +93,7 @@ struct ShapeRecord {
   void replace_shape(const TopoDS_Shape &replacement) {
     shape = replacement;
     properties.reset();
+    inner_edges.reset();
     unrestricted_volume.reset();
   }
 
@@ -145,4 +147,6 @@ struct FcOcctSession {
   ferritecad::PassCounts pass_counts;
   bool force_serial_booleans = false;
   bool force_serial_mesh = false;
+  // Only the native fault-injection test installs this observer.
+  void (*after_batch_mesh)(const TopoDS_Shape &) = nullptr;
 };

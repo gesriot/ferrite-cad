@@ -540,3 +540,86 @@ fn tab_skips_the_extent_choices_and_replaces_the_blind_depth() -> Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn preview_drill_updates_both_rims_then_finishes_the_last_request() -> Result<()> {
+    use crate::sessions::preview::{Request, interim};
+    use ferritecad_viewport::{RenderSnapshot, VERTEX_FLOATS};
+    use std::time::{Duration, Instant};
+
+    if !native() {
+        return Ok(());
+    }
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("array.fcad");
+    let points = (0..16)
+        .map(|i| centre(i, 10. + 10. * (i % 4) as f64, 5. + 10. * (i / 4) as f64))
+        .collect::<Result<_>>()?;
+    let mut doc = plate(&path, Unit::Millimeter, 10., points)?;
+    doc.write_changes(&[add(hole("through"))])?;
+    doc.close()?;
+    let mut w = open(&path, Drawn::Native);
+    let accepted = w.picture(&path)?;
+    let before = &accepted.snapshot;
+    let original = version(&w);
+    let change = |d| Request {
+        expected: original,
+        changes: vec![
+            EditChange::constant(id(7), ExpressionSlot::HoleDiameter, d).expect("diameter"),
+        ],
+    };
+    let check = |picture: &RenderSnapshot, radius: f32| {
+        let mesh = &picture.meshes()[0];
+        let mut rims = [0; 2];
+        for p in mesh.vertices().as_chunks::<VERTEX_FLOATS>().0 {
+            let d = (p[0] - 10.).hypot(p[1] - 5.);
+            if d < 4.5 {
+                assert!((d - radius).abs() < 1e-4, "rim at {d}, expected {radius}");
+                rims[usize::from(p[2] > 5.)] += 1;
+            }
+        }
+        assert!(rims.into_iter().all(|n| n > 8));
+        assert_eq!(picture.face_count(), before.face_count());
+        assert_eq!(picture.edge_count(), before.edge_count());
+    };
+    check(before, 3.);
+    let start = Instant::now();
+    for (i, d) in [5., 7.].into_iter().enumerate() {
+        let now = start + Duration::from_millis(10 * i as u64);
+        let due = w
+            .sessions
+            .preview(Some(change(d)), now, |_, _| panic!("early"))
+            .expect("timer");
+        let pending = w.sessions.take_interim().expect("first frame");
+        let quick = interim::picture(&w.scene, before, pending).expect("terminal drilled wall");
+        check(&quick, d as f32 / 2.);
+        assert!(
+            quick
+                .definition(before.pick_of(0).expect("plate"))
+                .is_none()
+        );
+        assert!(w.sessions.take_interim().is_none());
+        assert!(w.sessions.shown_preview().is_none());
+        assert_eq!(version(&w), original);
+        if i == 1 {
+            let (tx, rx) = std::sync::mpsc::channel();
+            w.sessions.preview(Some(change(d)), due, move |a, r| {
+                tx.send((a, r)).expect("receiver")
+            });
+            let (address, result) = rx
+                .recv_timeout(Duration::from_secs(10))
+                .expect("refine after stopping");
+            let exact = w
+                .sessions
+                .finish_preview(address, result, |s| Ok(s.snapshot.clone()))
+                .expect("exact candidate");
+            check(&exact, 3.5);
+            assert_eq!(w.sessions.shown_preview(), Some(&change(d)));
+        }
+    }
+    w.sessions.cancel_preview();
+    check(before, 3.);
+    assert!(!w.sessions.dirty());
+    assert!(interim::picture(&w.scene, before, &change(12.)).is_none());
+    Ok(())
+}

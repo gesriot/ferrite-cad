@@ -33,6 +33,7 @@ const EXIT_REPORT_DELIVERY: u8 = 7;
 #[derive(Clone, Copy, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Operation {
+    Sizes,
     Rebuild,
     Measure,
     Inspect,
@@ -51,6 +52,7 @@ pub enum Operation {
     ExportDxf,
     ExportDrawing,
     ImportStep,
+    ImportOutline,
     Validate,
     ListRecovery,
     ExtractRecovery,
@@ -154,6 +156,8 @@ pub struct Inspection {
     splits: Vec<serde_json::Value>,
     motions: Vec<serde_json::Value>,
     combines: Vec<serde_json::Value>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pipes: Vec<serde_json::Value>,
     sweeps: Vec<serde_json::Value>,
     helices: Vec<serde_json::Value>,
     /// Point counts and common hole dimensions.
@@ -167,6 +171,10 @@ pub struct Inspection {
     /// Saved Shell openings, direction and wall thickness.
     shells: Vec<serde_json::Value>,
     /// Saved datum definitions with their computed frames, when built.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    datum_axes: Vec<serde_json::Value>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    datum_points: Vec<serde_json::Value>,
     datum_planes: Vec<serde_json::Value>,
     /// Saved KeepSolids selections with their face references.
     keep_solids: Vec<serde_json::Value>,
@@ -262,6 +270,7 @@ impl RevolveDiscovery {
             axis: match r.axis {
                 ferritecad_document::RevolveAxis::SketchY => "sketch_y",
                 ferritecad_document::RevolveAxis::SketchX => "sketch_x",
+                ferritecad_document::RevolveAxis::Datum(_) => "datum",
                 ferritecad_document::RevolveAxis::Line(_) => "line",
                 _ => "unknown",
             },
@@ -472,6 +481,8 @@ impl From<ferritecad_document::CurveEditReport> for CurveEdit {
 
 #[derive(Serialize)]
 pub struct Edited {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    edited_size: Option<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     closed_cuts: Vec<ferritecad_types::ObjectId>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -488,6 +499,7 @@ pub struct Edited {
 impl From<crate::edit::Completed> for Edited {
     fn from((edited, issues): crate::edit::Completed) -> Self {
         Self {
+            edited_size: issues.edited_size,
             closed_cuts: edited.closed_cuts.into_iter().collect(),
             remaining_parts: import::remaining(issues.remaining),
             step_diagnostics: issues.readings,
@@ -581,6 +593,8 @@ pub fn inspect(path: &Path) -> Result<Inspection> {
     let source = ExtrudeEditSource::read(&document)?;
     let objects = document.objects()?;
     let mut measured = std::collections::BTreeMap::new();
+    let mut computed = std::collections::BTreeMap::new();
+    let mut stations = std::collections::BTreeMap::new();
     let mut planes = std::collections::BTreeMap::new();
     let mut feature_results = Vec::new();
     let (rebuild, rebuild_error) = if ferritecad_occt::is_available() {
@@ -592,6 +606,16 @@ pub fn inspect(path: &Path) -> Result<Inspection> {
                 &ferritecad_kernel::OperationContext::default(),
             )?;
             for id in built.order() {
+                if let Some((p, v)) = built.datum_axis(*id) {
+                    computed.insert(*id, serde_json::json!({"origin":p,"direction":v}));
+                }
+                if let Some(p) = built.datum_point(*id) {
+                    computed.insert(*id, serde_json::json!(p));
+                }
+                if let Some(curve) = built.curve_stations(*id) {
+                    stations.insert(*id,curve.iter().map(|s|serde_json::json!({"index":s.index,"distance_mm":s.distance,"point":s.point,"tangent":s.tangent,"skipped":s.skipped})).collect::<Vec<_>>());
+                }
+
                 if let Some(plane) = built.plane(*id) {
                     planes.insert(*id, plane);
                 }
@@ -660,6 +684,14 @@ pub fn inspect(path: &Path) -> Result<Inspection> {
                 if let Some((_, value, unit)) = crate::render::pattern_measure(p, document.meta()) {
                     row["display_value"] = value.into();
                     row["display_unit"] = unit.into();
+                }
+                if let T::AlongCurve(c) = &p.transform {
+                    row["transform"]["path"] = datum_input(c.path);
+                    let solved = stations.get(&object.id);
+                    row["instances"] = serde_json::json!(
+                        solved.map(|v| v.iter().filter(|s| s["skipped"] == false).count())
+                    );
+                    row["stations"] = serde_json::json!(solved);
                 }
                 patterns.push(row);
             }
@@ -910,6 +942,7 @@ pub fn inspect(path: &Path) -> Result<Inspection> {
         splits: split_rows(&source.objects),
         motions: motion_rows(&source.objects),
         combines: combine_rows(&source.objects),
+        pipes: pipe_rows(&source.objects, None),
         sweeps: sweep_rows(&source.objects),
         helices: helix_rows(&document, &source.objects),
         lofts: loft_rows(&source.objects),
@@ -938,6 +971,18 @@ pub fn inspect(path: &Path) -> Result<Inspection> {
             .collect(),
         patterns,
         shells: shell_rows(&document, &source.objects),
+        datum_axes: source.objects.iter().filter_map(|r|{
+            let ferritecad_document::ObjectPayload::DatumAxis(definition)=&r.payload else{return None;};
+            Some(serde_json::json!({
+                "object":r.id, "name":r.name, "definition":definition, "computed":computed.get(&r.id)
+            }))
+        }).collect(),
+        datum_points: source.objects.iter().filter_map(|r|{
+            let ferritecad_document::ObjectPayload::DatumPoint(definition)=&r.payload else{return None;};
+            Some(serde_json::json!({
+                "object":r.id, "name":r.name, "definition":definition, "computed":computed.get(&r.id)
+            }))
+        }).collect(),
         datum_planes,
         feature_results,
         keep_solids: document
@@ -1047,6 +1092,32 @@ pub(super) fn combine_rows(
                 "operation": c.operation,
                 "keep_tools": c.keep_tools
             }))
+        })
+        .collect()
+}
+
+pub(super) fn pipe_rows(
+    objects: &[ferritecad_document::ObjectRecord],
+    state: Option<&ferritecad_eval::RebuildResult>,
+) -> Vec<serde_json::Value> {
+    objects
+        .iter()
+        .filter_map(|o| {
+            let ferritecad_document::ObjectPayload::Pipe(p) = &o.payload else {
+                return None;
+            };
+            let mut row = serde_json::json!({
+                "feature_id": o.id, "name": o.name, "previous_feature_id": p.previous,
+                "operation": p.operation, "section": p.section, "path": p.path,
+            });
+            if let Some(axis) = state.and_then(|s| s.pipe_axis(o.id)) {
+                let length = axis.length();
+                row["axis_length_mm"] = length.into();
+                if axis.diameter.is_some() {
+                    row["developed_length_mm"] = length.into();
+                }
+            }
+            Some(row)
         })
         .collect()
 }
@@ -1326,6 +1397,20 @@ pub(super) fn motion_rows(objects: &[ferritecad_document::ObjectRecord]) -> Vec<
             };
             use ferritecad_document::Motion;
             let motion = match motion {
+                Motion::Scale { factors, .. } => {
+                    let mut data = serde_json::json!(motion);
+                    if let Motion::Scale {
+                        center: ferritecad_document::ScaleCenter::Point { point },
+                        ..
+                    } = motion
+                    {
+                        data["center"]["point"] = datum_input(*point);
+                    }
+                    if factors.windows(2).any(|w| w[0].value() != w[1].value()) {
+                        data["warning"] = "Circles can become ellipses.".into();
+                    }
+                    data
+                }
                 Motion::Translate { .. } => serde_json::json!(motion),
                 Motion::Rotate { axis, angle } => serde_json::json!({
                     "kind":"rotate","axis":datum_input(*axis),"angle":angle

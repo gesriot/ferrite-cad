@@ -10,10 +10,21 @@ use std::sync::Arc;
 use crate::{Dependency, DependencyRole, ObjectPayload, ObjectRecord, SolidOperation};
 
 impl ObjectPayload {
+    /// Tree label before duplicate names receive presentation-only suffixes.
+    pub(crate) fn tree_label(&self, name: Option<&str>) -> String {
+        name.filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| self.display_kind())
+            .replace(['\n', '\r'], " ")
+    }
+
     /// Operation name for people, including the subtractive case of Extrude.
     pub fn display_kind(&self) -> &'static str {
         match self {
             Self::Extrude(e) if e.operation == SolidOperation::Cut => "Cut",
+            Self::MoveBody(crate::MoveBody {
+                motion: crate::Motion::Scale { .. },
+                ..
+            }) => "Scale",
             _ => self.kind().map_or("object", |kind| kind.label()),
         }
     }
@@ -72,6 +83,8 @@ impl ObjectLabels {
             if number
                 && name.is_none_or(|s| s.trim().is_empty())
                 && let Some(prefix) = match payload {
+                    ObjectPayload::DatumAxis(_) => Some("Axis"),
+                    ObjectPayload::DatumPoint(_) => Some("Point"),
                     ObjectPayload::DatumPlane(_) => Some("Plane"),
                     ObjectPayload::Sketch(_) => Some("Sketch"),
                     _ => None,
@@ -88,10 +101,7 @@ impl ObjectLabels {
                 }
                 continue;
             }
-            let label = name
-                .filter(|s| !s.trim().is_empty())
-                .unwrap_or_else(|| payload.display_kind())
-                .replace(['\n', '\r'], " ");
+            let label = payload.tree_label(name);
             groups.entry(label).or_default().push(id);
         }
         let mut names = BTreeMap::new();

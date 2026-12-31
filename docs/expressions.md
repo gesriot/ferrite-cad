@@ -24,6 +24,33 @@ status sentence instead of a number. This also applies to slot values on a geome
 failure. The saved expression remains editable. A refused edit retains the typed
 text and reports the reason. Independent objects can still build.
 
+## Part sizes
+
+For a family of plates, add a length parameter such as `depth` and use it as
+the extrusion distance. In **Parameters…**, choose **Create sizes from
+parameters**. Use **Copy** to add a row and **Add column** to include a
+feature's enabled state. Blank cells inherit the input captured when the
+column was added. Select a row to make it active.
+
+Tab and Shift+Tab select the next and previous cells. Typing replaces a
+selection. While editing text, Left and Right move the caret until it
+reaches the edge. Choose **Apply sizes** before checking or saving.
+
+1. Choose **Save CSV…**. Tick **Semicolon** for decimal commas. Edit the
+   [spreadsheet](cli.md#part-sizes) and save it as UTF-8 CSV.
+2. Choose **Load CSV…**, review new, removed and changed rows and select the
+   active size. **Apply CSV**
+   replaces the table in one edit. **Check all** shows the volume and bounds
+   of each size. Hover over a failed check to read the reason.
+3. Choose **Export sizes…**, a format, rows and a folder. **Review files**
+   shows every filename before writing. Confirm replacement once for the
+   listed files. Cancel keeps completed files. A failed size appears in the
+   final report and the other rows continue. Choose **Show folder** to see
+   the results.
+
+**Remove table** keeps the active inputs, including feature switches. Undo
+restores the table in one step. Removing just a column restores its original input.
+
 ## Grammar and units
 
 | Input | Interpretation |

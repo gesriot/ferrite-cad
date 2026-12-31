@@ -212,3 +212,32 @@ with tempfile.TemporaryDirectory() as directory:
     assert f"instance 2, producer {pattern}" in checked("print-topology", output)
     print("PATTERN_OK whole Body, spacing and copy names")
 ```
+
+## Along a curve
+
+Choose **Along curve** and click a sketch line, arc, circle, ellipse or spline.
+Hold Shift to prefer sketch geometry. A model edge follows the same tangent
+chain as [Pipe](decisions/0061-space-path.md). **Reversed** starts from the
+other end. The original stays put. Align it with the start of the path if
+the centres should lie directly on the guide.
+
+**Fill by count** distributes all positions over the guide. **Count + pitch**
+places the requested number at a fixed interval. **Pitch to end** fits as
+many as possible. Drag the pitch arrow to adjust the interval. **Start offset**
+adds extra distance before the first copy. **Follow tangent** turns each copy
+by the change in tangent since the start.
+
+Click a marker to omit or restore that copy. The other copies keep their
+station numbers. A closed curve never adds another copy at its seam.
+
+The following edit transform places copies every 12 mm, leaving station 3 empty.
+
+```json
+{"kind":"along_curve","path":{"kind":"curve","sketch":"<sketch UUID>","curve":"<curve UUID>"},
+ "spacing":{"value":12,"unit":"mm"},"offset":{"value":2,"unit":"mm"},
+ "reversed":false,"tangent":true,"skipped":[3]}
+```
+
+Add `count` to limit the number of positions, or provide only `count` to
+fill the guide. For linear and circular patterns use
+`{"kind":"datum","object":"<axis UUID>"}` for the direction or axis.

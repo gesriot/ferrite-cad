@@ -189,6 +189,8 @@ impl Gesture {
                             return;
                         }
                     }
+                    (G::Bezier { poles }, Some(S::Start)) => poles[0] = target,
+                    (G::Bezier { poles }, Some(S::End)) => poles[3] = target,
                     (G::Line { start, .. }, Some(S::Start)) => *start = target,
                     (G::Line { end, .. }, Some(S::End)) => *end = target,
                     (G::Ellipse { center, .. } | G::Circle { center, .. }, Some(S::Center)) => {
@@ -415,6 +417,7 @@ impl Editor {
         match event {
             ViewportEvent::PointerPressed(PointerButton::Primary) => {
                 if self.lettering.is_some()
+                    || self.outline.active()
                     || claimed
                     || !editable
                     || draft.busy()

@@ -14,7 +14,7 @@ fn frame(
     };
     let mut choice = TabChoice::Waiting;
     let mut output = context.run_ui(raw, |ui| {
-        ui.horizontal(|ui| choice = documents(ui, strip));
+        ui.horizontal(|ui| choice = documents(ui, strip, false, |_| {}));
     });
     output.textures_delta.clear();
     (choice, output)

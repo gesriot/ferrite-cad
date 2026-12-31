@@ -36,6 +36,7 @@ pub(crate) struct Editor {
     pub(crate) step: crate::step_import::Editor,
     pub(crate) combine: crate::combine::Editor,
     pub(crate) planes: crate::planes::Editor,
+    pub(crate) pipe: crate::pipe::Editor,
     pub(crate) rib: crate::rib::Editor,
     pub(crate) boss: crate::boss::Editor,
     pub(crate) shapes: crate::basic_shapes::Editor,
@@ -66,8 +67,11 @@ impl Editor {
     /// Queue any reads of the accepted model before composing the form.
     pub(crate) fn inspect(&mut self, sessions: &crate::sessions::Sessions, ctx: &egui::Context) {
         self.sheet.inspect(sessions, ctx);
+        self.parameters.inspect(sessions, ctx);
         self.viewport.check_links(sessions, ctx);
         self.planes.inspect(sessions, ctx);
+        self.patterns.inspect(sessions, ctx);
+        self.pipe.inspect(sessions, ctx);
         self.placement.inspect(sessions, ctx);
         self.split.inspect(sessions, ctx);
         self.step.inspect(sessions, ctx);
@@ -88,6 +92,7 @@ impl Editor {
         self.step.can_apply = available;
         self.combine.can_apply = available;
         self.planes.can_apply = available;
+        self.pipe.can_apply = available;
         self.patterns.set_apply(available);
     }
 
@@ -108,6 +113,7 @@ impl Editor {
             .or_else(|| self.step.pending.take())
             .or_else(|| self.combine.pending.take())
             .or_else(|| self.planes.pending.take())
+            .or_else(|| self.pipe.pending.take())
             .or_else(|| self.patterns.take_request())
             .or_else(|| self.rename.as_mut()?.pending.take())
     }
@@ -229,6 +235,7 @@ impl Editor {
             || self.step.active()
             || self.combine.active()
             || self.planes.active()
+            || self.pipe.active()
             || self.patterns.active()
     }
     /// A captured handle holds window transitions
@@ -344,6 +351,10 @@ impl Editor {
         }
         if self.holes.active() {
             self.holes.draw(ui, running, outcome, &mut self.preview);
+            return;
+        }
+        if self.pipe.active() {
+            self.pipe.draw(ui, running, outcome, &mut self.preview);
             return;
         }
         if self.sweeps.active() {

@@ -21,9 +21,22 @@ impl Form {
     }
 
     fn choose(&mut self, r: Ref) {
+        if self.method == Method::Scale {
+            if matches!(
+                r,
+                Ref::DatumPoint { .. } | Ref::Model { .. } | Ref::Point { .. }
+            ) {
+                self.resize.center = ScaleCenter::Point { point: r };
+                self.problem = None;
+            } else {
+                self.problem = Some("Pick a point or vertex as the centre.".into());
+            }
+            return;
+        }
+
         self.problem = None;
         let edge = match r {
-            Ref::Curve { .. } => true,
+            Ref::Axis { .. } | Ref::Curve { .. } => true,
             Ref::Model { entity, .. } => {
                 entity.meaning.kind == ferritecad_document::EntityKind::Edge
             }
@@ -51,7 +64,13 @@ impl Form {
         if scene.edit_source.as_ref().map(|s| s.version) != Some(self.version) {
             return Err("Wait for the current document.".into());
         }
+        if self.method == Method::Scale && !matches!(hit, Hovered::Vertex(_)) {
+            return Err("Pick a vertex or a datum point.".into());
+        }
         let (kind, names) = match hit {
+            Hovered::Vertex(id) if self.method == Method::Scale => {
+                (Kind::Vertex, scene.vertices.of(id, snapshot))
+            }
             Hovered::Face(id) if self.method != Method::Rotate => {
                 (Kind::Face, scene.faces.of(id, snapshot))
             }
@@ -60,6 +79,7 @@ impl Form {
             }
             _ => {
                 return Err(match self.method {
+                    Method::Scale => "Pick a vertex or point.",
                     Method::Rotate => "Pick a straight edge or a sketch line.",
                     Method::Align => "Pick a plane or planar face.",
                     Method::Translate => "Pick a face or straight edge, or drag an arrow.",
@@ -82,6 +102,10 @@ impl Editor {
         }
         if let Err(problem) = f.independent(id) {
             f.problem = Some(problem);
+        } else if f.axes.contains(&id) {
+            f.choose(Ref::Axis { object: id });
+        } else if f.points.contains(&id) && f.method == Method::Scale {
+            f.choose(Ref::DatumPoint { object: id });
         } else if f.planes.contains(&id) {
             f.choose(Ref::Plane { object: id });
         } else if f.link.is_some()
@@ -124,7 +148,10 @@ impl Editor {
         }
         if let Some(input) = overlay {
             let id = match input {
-                Ref::Plane { object } => object,
+                Ref::Plane { object } | Ref::Axis { object } | Ref::DatumPoint { object } => {
+                    return self.row(object);
+                }
+                Ref::Point { sketch, .. } if f.method == Method::Scale => sketch,
                 Ref::Curve { sketch, .. } => sketch,
                 _ => return,
             };
@@ -177,6 +204,11 @@ impl Form {
                     refs.push(("Axis", axis))
                 }
             }
+            Method::Scale => {
+                if let ScaleCenter::Point { point } = self.resize.center {
+                    refs.push(("Centre", point));
+                }
+            }
             Method::Translate => {}
         }
         refs
@@ -192,6 +224,7 @@ impl Check {
 
 impl Editor {
     pub(crate) fn inspect(&mut self, sessions: &crate::sessions::Sessions, ctx: &egui::Context) {
+        self.read_dimensions(sessions, ctx);
         let Some(f) = self.form.as_ref() else { return };
         let inputs = f.references();
         if inputs.is_empty() {

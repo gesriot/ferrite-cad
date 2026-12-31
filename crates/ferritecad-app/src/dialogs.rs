@@ -12,6 +12,7 @@ pub(crate) use paths::{Entry, Task};
 pub(crate) enum Action {
     Open,
     Step,
+    Outline,
     SaveAs,
     ExportFbx,
     ExportStep,
@@ -19,6 +20,9 @@ pub(crate) enum Action {
     ExportStl,
     ExportThreeMf,
     StlFolder,
+    SizeFolder,
+    LoadCsv,
+    SaveCsv,
     Drawing,
 }
 
@@ -27,12 +31,16 @@ impl Action {
         match self {
             Self::Open => "Open a document",
             Self::Step => "Choose a STEP file",
+            Self::Outline => "Choose a DXF or SVG outline",
             Self::SaveAs => "Save As",
             Self::ExportFbx => "Export FBX",
             Self::ExportStep => "Export STEP",
             Self::ExportDxf => "Export DXF",
             Self::ExportThreeMf => "Export 3MF",
             Self::ExportStl => "Export STL",
+            Self::SizeFolder => "Choose size export folder",
+            Self::LoadCsv => "Load sizes from CSV",
+            Self::SaveCsv => "Save sizes as CSV",
             Self::StlFolder => "Choose STL folder",
             Self::Drawing => "Export drawing",
         }
@@ -41,9 +49,12 @@ impl Action {
     #[cfg(target_os = "macos")]
     fn null_constructor(self) -> &'static str {
         match self {
-            Self::Open | Self::Step | Self::StlFolder => {
-                "unexpected NULL returned from +[NSOpenPanel openPanel]"
-            }
+            Self::Open
+            | Self::Step
+            | Self::Outline
+            | Self::LoadCsv
+            | Self::SizeFolder
+            | Self::StlFolder => "unexpected NULL returned from +[NSOpenPanel openPanel]",
             _ => "unexpected NULL returned from +[NSSavePanel savePanel]",
         }
     }
@@ -198,8 +209,10 @@ impl Dialogs {
         // placed in the working folder that goes away with the document.
         let answer = match answer {
             Outcome::Selected(path)
-                if !matches!(action, Action::Open | Action::Step)
-                    && private.is_some_and(|dir| ferritecad_jobs::is_inside(dir, &path)) =>
+                if !matches!(
+                    action,
+                    Action::Open | Action::Step | Action::Outline | Action::LoadCsv
+                ) && private.is_some_and(|dir| ferritecad_jobs::is_inside(dir, &path)) =>
             {
                 self.failure = Some(format!(
                     "{}: {} is inside FerriteCAD's temporary working folder, which is deleted when the document is closed. Nothing was written; choose a folder of your own.",

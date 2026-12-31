@@ -76,6 +76,22 @@ fn change_json(change: &EditChange) -> Value {
         } => json!({
             "kind":"set_expression", "object":object, "slot":slot, "expression":source,
         }),
+        EditChange::AddDatumAxis { object, name, axis } => {
+            json!({"kind":"add_datum_axis","object":object,"name":name,"axis":datum_axis(axis)})
+        }
+        EditChange::SetDatumAxis { object, axis } => {
+            json!({"kind":"set_datum_axis","object":object,"axis":datum_axis(axis)})
+        }
+        EditChange::AddDatumPoint {
+            object,
+            name,
+            point,
+        } => {
+            json!({"kind":"add_datum_point","object":object,"name":name,"point":datum_point(point)})
+        }
+        EditChange::SetDatumPoint { object, point } => {
+            json!({"kind":"set_datum_point","object":object,"point":datum_point(point)})
+        }
         EditChange::AddDatumPlane {
             object,
             name,
@@ -134,6 +150,13 @@ fn change_json(change: &EditChange) -> Value {
         EditChange::SetRegions { object, regions } => json!({
             "kind":"set_regions", "object":object, "regions":regions,
         }),
+        EditChange::SetPipe {
+            object,
+            section,
+            path,
+        } => {
+            json!({"kind":"set_pipe","object":object,"section":section_json(section),"path":path_json(path)})
+        }
         EditChange::SetSweepProfile { object, profile } => {
             json!({"kind":"set_sweep_profile","object":object,"profile":profile})
         }
@@ -173,6 +196,8 @@ fn change_json(change: &EditChange) -> Value {
             side,
         } => json!({"kind":"set_split","object":object,
             "plane":datum_input(*plane),"side":side}),
+        EditChange::RemoveSizes { object } => json!({"kind":"remove_sizes","object":object}),
+        EditChange::SetSizes(table) => json!({"kind":"set_sizes","table":table}),
         EditChange::SetDrawing(sheet) => json!({"kind":"set_drawing","sheet":sheet}),
         EditChange::SetMaterial { object, material } => {
             json!({"kind":"set_material","object":object,"material":material})
@@ -244,7 +269,7 @@ fn change_json(change: &EditChange) -> Value {
             "kind":"set_pattern_second","object":object,"second":second.as_deref().map(rows)
         }),
         EditChange::SetPatternGeometry { object, geometry } => {
-            json!({"kind":"set_pattern_geometry","object":object,"geometry":placement(*geometry)})
+            json!({"kind":"set_pattern_geometry","object":object,"geometry":placement(geometry.clone())})
         }
         EditChange::SetDraftPlane { object, plane } => json!({
             "kind":"set_draft_plane","object":object,"plane":plane
@@ -509,6 +534,13 @@ fn feature_json(feature: &ferritecad_document::FeatureAddition) -> Value {
             "end_condition":end_json(end_condition),
             "reversed":reversed, "operation":operation,
         }),
+        F::Pipe {
+            section,
+            path,
+            operation,
+        } => {
+            json!({"kind":"pipe","section":section_json(section),"path":path_json(path),"operation":operation})
+        }
         F::Sweep {
             profile,
             path,
@@ -628,6 +660,7 @@ fn feature_json(feature: &ferritecad_document::FeatureAddition) -> Value {
                     placement(G::Circular { axis, reversed }),
                     Some((count, "angle", angle)),
                 ),
+                T::AlongCurve(ref c) => (curve_json_input(c), None),
                 T::Mirror { plane } => (placement(G::Mirror { plane }), None),
             };
             if let Some((count, key, value)) = slots {
@@ -750,6 +783,7 @@ fn placement(g: ferritecad_document::PatternGeometry) -> Value {
                 None
             },
         ),
+        G::AlongCurve(c) => return curve_json_input(&c),
         G::Mirror { plane } => return json!({"kind":"mirror","plane":plane}),
     };
     if let Some(edge) = r {
@@ -799,6 +833,13 @@ fn datum_plane(plane: &ferritecad_document::DatumPlane) -> Value {
 fn motion_json(m: &ferritecad_document::Motion) -> Value {
     use ferritecad_document::Motion;
     match m {
+        Motion::Scale { center, factors } => {
+            let mut c = json!(center);
+            if let ferritecad_document::ScaleCenter::Point { point } = center {
+                c["point"] = datum_input(*point);
+            }
+            json!({"kind":"scale","center":c,"factors":factors.each_ref().map(|k|json!({"expression":k.source}))})
+        }
         Motion::Translate { x, y, z } => json!({"kind":"translate","x":{"expression":x.source},
             "y":{"expression":y.source},"z":{"expression":z.source}}),
         Motion::Rotate { axis, angle } => json!({"kind":"rotate","axis":datum_input(*axis),
@@ -818,4 +859,75 @@ fn boss_extent(extent: &ferritecad_document::BossExtent) -> Value {
             json!({"kind":"up_to_face","result":result,"face":references_json(&[*face])[0]})
         }
     }
+}
+
+fn section_json(s: &ferritecad_document::PipeSection) -> Value {
+    use ferritecad_document::PipeSection::*;
+    match s {
+        Sketch { profile } => json!({"kind":"sketch","profile":profile}),
+        Round {
+            diameter,
+            thickness,
+        } => json!({"kind":"round","diameter":pipe_mm(diameter),"thickness":pipe_mm(thickness)}),
+    }
+}
+fn pipe_mm(e: &ferritecad_document::Expression) -> Value {
+    if e.source.parse::<f64>().is_ok() {
+        json!({"value":e.value(),"unit":"mm"})
+    } else {
+        json!({"expression":e.source})
+    }
+}
+fn path_json(path: &ferritecad_document::SpacePath) -> Value {
+    use ferritecad_document::SpacePath::*;
+    match path {
+        Edges { seed, reversed } => {
+            json!({"kind":"edges","seed":datum_input(*seed),"reversed":reversed})
+        }
+        Points {
+            points,
+            radius,
+            closed,
+        } => json!({
+            "kind": "points", "closed": closed, "radius": pipe_mm(radius),
+            "points": points.iter().map(|p| json!({
+                "id": p.id, "xyz": p.xyz.each_ref().map(pipe_mm),
+                "anchor": p.anchor.map(datum_input), "radius": p.radius.as_ref().map(pipe_mm),
+            })).collect::<Vec<_>>()
+        }),
+    }
+}
+fn datum_axis(a: &ferritecad_document::DatumAxis) -> Value {
+    use ferritecad_document::DatumAxis as A;
+    let mut v = json!(a);
+    match *a {
+        A::Points { first, second } | A::Planes { first, second } => {
+            v["first"] = datum_input(first);
+            v["second"] = datum_input(second);
+        }
+        A::Cylinder { face } => v["face"] = datum_input(face),
+        A::Normal { point, plane } => {
+            v["point"] = datum_input(point);
+            v["plane"] = datum_input(plane);
+        }
+    }
+    v
+}
+fn datum_point(p: &ferritecad_document::DatumPoint) -> Value {
+    use ferritecad_document::DatumPoint as D;
+    match p {
+        D::Coordinates { xyz } => {
+            json!({"kind":"coordinates","xyz":xyz.each_ref().map(|n|json!({"expression":n.source}))})
+        }
+        D::Vertex { vertex } => json!({"kind":"vertex","vertex":datum_input(*vertex)}),
+        D::Center { circle } => json!({"kind":"center","circle":datum_input(*circle)}),
+        D::Intersection { axis, plane } => {
+            json!({"kind":"intersection","axis":datum_input(*axis),"plane":datum_input(*plane)})
+        }
+    }
+}
+fn curve_json_input(c: &ferritecad_document::CurvePattern) -> Value {
+    let expr = |v: &ferritecad_document::Expression| json!({"expression":v.source});
+    json!({"kind":"along_curve","path":datum_input(c.path),"tangent":c.tangent,"reversed":c.reversed,
+    "count":c.count.as_ref().map(expr),"spacing":c.spacing_mm.as_ref().map(expr),"offset":expr(&c.offset_mm),"skipped":c.skipped})
 }

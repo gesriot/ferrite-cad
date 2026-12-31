@@ -376,6 +376,9 @@ enum Geometry {
         spacing_mm: f64,
         font: ferritecad_document::TextFont,
     },
+    Bezier {
+        poles_mm: [[f64; 2]; 4],
+    },
     Spline {
         closed: bool,
         points: Vec<InterpolationPoint>,
@@ -430,6 +433,9 @@ impl Curve {
                     align: text.align,
                     spacing_mm: text.spacing_mm,
                     font: text.font().clone(),
+                },
+                SketchGeometry::Bezier { poles } => Geometry::Bezier {
+                    poles_mm: poles.map(|p| [p.x, p.y]),
                 },
                 SketchGeometry::Spline {
                     ref points, closed, ..
