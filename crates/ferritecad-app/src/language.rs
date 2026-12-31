@@ -73,6 +73,7 @@ pub(crate) fn detect_from_env(mut get: impl FnMut(&str) -> Option<String>) -> Op
 }
 
 /// Parse the output of `/usr/bin/defaults read -g AppleLanguages`.
+#[cfg(any(target_os = "macos", test))]
 pub(crate) fn parse_apple_languages(output: &str) -> Option<Language> {
     for line in output.lines() {
         let token = line
