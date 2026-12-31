@@ -1063,15 +1063,26 @@ pub(super) fn pipe_rows(
     objects: &[ferritecad_document::ObjectRecord],
     state: Option<&ferritecad_eval::RebuildResult>,
 ) -> Vec<serde_json::Value> {
-    objects.iter().filter_map(|o|{
-        let ferritecad_document::ObjectPayload::Pipe(p)=&o.payload else{return None};
-        let mut row=serde_json::json!({"feature_id":o.id,"name":o.name,"previous_feature_id":p.previous,"operation":p.operation,"section":p.section,"path":p.path});
-        if let Some(axis)=state.and_then(|s|s.pipe_axis(o.id)){
-            row["axis_length_mm"]=axis.length().into();
-            if axis.diameter.is_some(){row["developed_length_mm"]=axis.length().into();}
-        }
-        Some(row)
-    }).collect()
+    objects
+        .iter()
+        .filter_map(|o| {
+            let ferritecad_document::ObjectPayload::Pipe(p) = &o.payload else {
+                return None;
+            };
+            let mut row = serde_json::json!({
+                "feature_id": o.id, "name": o.name, "previous_feature_id": p.previous,
+                "operation": p.operation, "section": p.section, "path": p.path,
+            });
+            if let Some(axis) = state.and_then(|s| s.pipe_axis(o.id)) {
+                let length = axis.length();
+                row["axis_length_mm"] = length.into();
+                if axis.diameter.is_some() {
+                    row["developed_length_mm"] = length.into();
+                }
+            }
+            Some(row)
+        })
+        .collect()
 }
 
 pub(super) fn sweep_rows(objects: &[ferritecad_document::ObjectRecord]) -> Vec<serde_json::Value> {
