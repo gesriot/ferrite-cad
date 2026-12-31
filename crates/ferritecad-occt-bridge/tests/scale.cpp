@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "../src/shape_session.hpp"
-#include "ferritecad_scale.h"
+#include "ferritecad_occt.h"
 #include <BRepAdaptor_Surface.hxx>
 #include <BRepBndLib.hxx>
 #include <BRepGProp.hxx>

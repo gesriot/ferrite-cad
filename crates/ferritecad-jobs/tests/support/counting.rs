@@ -270,6 +270,15 @@ impl GeometryKernel for TopologyMock {
             NamingOperation::Chamfer,
         ))
     }
+    fn scale(
+        &mut self,
+        source: ShapeHandle,
+        _: &Transform,
+        context: &OperationContext,
+    ) -> Result<OperationResult> {
+        context.check_cancelled()?;
+        Ok(self.carry(&[source], &[], NamingOperation::Move))
+    }
     fn transform(
         &mut self,
         source: ShapeHandle,
@@ -333,6 +342,7 @@ pub struct Calls {
     pub extrude_count: usize,
     pub boolean: usize,
     pub fillet: usize,
+    pub scale: usize,
     pub pattern: usize,
     pub shell: usize,
     pub chamfer: usize,
@@ -643,6 +653,21 @@ impl<K: GeometryKernel + Occupancy> GeometryKernel for Counting<K> {
         shape_topology(shape: ShapeHandle) -> Result<ShapeTopology>
     );
     forward!(queries, solid_count(shape: ShapeHandle) -> Result<usize>);
+    forward!(
+        queries,
+        measure(
+            shape: ShapeHandle,
+            entity: Option<SubShapeHandle>,
+        ) -> Result<ferritecad_kernel::Measurement>
+    );
+    forward!(
+        scale,
+        scale(
+            shape: ShapeHandle,
+            placement: &Transform,
+            ctx: &OperationContext,
+        ) -> Result<OperationResult>
+    );
     forward!(
         queries,
         transform(

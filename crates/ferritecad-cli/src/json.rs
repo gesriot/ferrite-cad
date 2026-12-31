@@ -1399,6 +1399,13 @@ pub(super) fn motion_rows(objects: &[ferritecad_document::ObjectRecord]) -> Vec<
             let motion = match motion {
                 Motion::Scale { factors, .. } => {
                     let mut data = serde_json::json!(motion);
+                    if let Motion::Scale {
+                        center: ferritecad_document::ScaleCenter::Point { point },
+                        ..
+                    } = motion
+                    {
+                        data["center"]["point"] = datum_input(*point);
+                    }
                     if factors.windows(2).any(|w| w[0].value() != w[1].value()) {
                         data["warning"] = "Circles can become ellipses.".into();
                     }

@@ -1945,7 +1945,11 @@ crate::PatternTransform::AlongCurve(c) => {
             }
             ObjectPayload::MoveBody(crate::MoveBody { motion, .. })
             | ObjectPayload::CopyBody(crate::CopyBody { motion, .. }) => match motion {
-crate::Motion::Scale{factors:[x,y,z],..}=>{ $visit(S::ScaleX,x);$visit(S::ScaleY,y);$visit(S::ScaleZ,z); }
+                crate::Motion::Scale { factors: [x, y, z], .. } => {
+                    $visit(S::ScaleX, x);
+                    $visit(S::ScaleY, y);
+                    $visit(S::ScaleZ, z);
+                }
                 crate::Motion::Translate { x, y, z } => {
                     $visit(S::MoveX, x);
                     $visit(S::MoveY, y);
