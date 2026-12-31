@@ -1213,6 +1213,57 @@ fn run<K: GeometryKernel + ?Sized>(
                     }
                     state.keys.insert(*id, key);
                 }
+                ObjectPayload::Grid(g) => {
+                    use ferritecad_document::CellShape;
+                    let faces = state.topology.resolve(
+                        ferritecad_document::EntityKind::Face,
+                        *id,
+                        g.previous,
+                        &g.faces,
+                    )?;
+                    let [face] = faces.as_slice() else {
+                        return Err(CadError::input("Select one planar face."));
+                    };
+                    let payload = g.cache_key(scoped.tolerance());
+                    let key = edge_archive_key(
+                        source.identity(kernel),
+                        &state.keys[&g.previous],
+                        payload,
+                    );
+                    let key = state.topology.cache_key(*id, key);
+                    if !source.feature(kernel, &scoped, key, *id, state, events)? {
+                        let [size, wall, margin, depth] = g.dimensions.values();
+                        let sides = match g.cell {
+                            CellShape::Circle => 0,
+                            CellShape::Triangle => 3,
+                            CellShape::Square => 4,
+                            CellShape::Hexagon => 6,
+                        };
+                        let result = kernel.grid(
+                            &ferritecad_kernel::GridRequest {
+                                face: *face,
+                                sides,
+                                size,
+                                wall,
+                                margin,
+                                depth: (!g.through).then_some(depth),
+                            },
+                            &scoped,
+                        )?;
+                        state.owned.push(result.shape);
+                        let inputs = [&state.topology.features[&g.previous]];
+                        let names =
+                            state
+                                .topology
+                                .name_operation(*id, result.shape, &inputs, kernel)?;
+                        state.topology.insert_feature(*id, names)?;
+                        state.shapes.insert(*id, result.shape);
+                        if let Source::Sidecar(cache) = &mut source {
+                            store(kernel, cache, key, *id, state, events);
+                        }
+                    }
+                    state.keys.insert(*id, key);
+                }
                 ObjectPayload::Lip(_) | ObjectPayload::Groove(_) => {
                     let (lip_id, lip, mate) = match &object.payload {
                         ObjectPayload::Lip(l) => (*id, l, None),
@@ -1269,6 +1320,72 @@ fn run<K: GeometryKernel + ?Sized>(
                         let mut inputs = vec![&state.topology.features[&previous]];
                         if mate.is_some() {
                             inputs.push(&state.topology.features[&lip.previous]);
+                        }
+                        let names =
+                            state
+                                .topology
+                                .name_operation(*id, result.shape, &inputs, kernel)?;
+                        state.topology.insert_feature(*id, names)?;
+                        state.shapes.insert(*id, result.shape);
+                        if let Source::Sidecar(cache) = &mut source {
+                            store(kernel, cache, key, *id, state, events);
+                        }
+                    }
+                    state.keys.insert(*id, key);
+                }
+                ObjectPayload::Fingers(_) | ObjectPayload::Sockets(_) => {
+                    let (fingers_id, fingers, mate) = match &object.payload {
+                        ObjectPayload::Fingers(l) => (*id, l, None),
+                        ObjectPayload::Sockets(g) => {
+                            let Some(ObjectRecord {
+                                payload: ObjectPayload::Fingers(l),
+                                suppressed: false,
+                                ..
+                            }) = objects.get(&g.fingers)
+                            else {
+                                return Err(CadError::input(
+                                    "Select active fingers for the sockets.",
+                                ));
+                            };
+                            (g.fingers, l, Some(g))
+                        }
+                        _ => unreachable!(),
+                    };
+                    let previous = mate.map_or(fingers.previous, |g| g.previous);
+                    let face = |owner, at, faces: &[ferritecad_document::EntityReference]| {
+                        let resolved = state.topology.resolve(
+                            ferritecad_document::EntityKind::Face,
+                            owner,
+                            at,
+                            faces,
+                        )?;
+                        match resolved.as_slice() {
+                            [face] => Ok(*face),
+                            _ => Err(CadError::input("Select one planar mounting face.")),
+                        }
+                    };
+                    let base = face(fingers_id, fingers.previous, &fingers.faces)?;
+                    let wall = mate.map(|g| face(*id, previous, &g.faces)).transpose()?;
+                    let payload = fingers.cache_key(
+                        scoped.tolerance(),
+                        mate.map(|g| (g, state.keys[&g.fingers])),
+                    );
+                    let key =
+                        edge_archive_key(source.identity(kernel), &state.keys[&previous], payload);
+                    let key = state.topology.cache_key(*id, key);
+                    if !source.feature(kernel, &scoped, key, *id, state, events)? {
+                        let result = kernel.joint(
+                            &ferritecad_kernel::JointRequest {
+                                base,
+                                wall,
+                                dimensions: fingers.dimensions.values(),
+                            },
+                            &scoped,
+                        )?;
+                        state.owned.push(result.shape);
+                        let mut inputs = vec![&state.topology.features[&previous]];
+                        if mate.is_some() {
+                            inputs.push(&state.topology.features[&fingers.previous]);
                         }
                         let names =
                             state

@@ -23,6 +23,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
+mod grid;
+mod joint;
 mod lip;
 mod pull;
 mod thread;
@@ -46,6 +48,9 @@ enum Settings {
     },
     Draft(Pull),
     Lip(Box<lip::Form>),
+    Joint(Box<joint::Form>),
+    Sockets(String),
+    Grid(Box<grid::Form>),
     Groove(String),
     Thread(Box<thread::Form>),
     Delete,
@@ -56,7 +61,14 @@ impl Settings {
     fn direct(&self) -> bool {
         matches!(
             self,
-            Self::Delete | Self::Move | Self::Thread(_) | Self::Lip(_) | Self::Groove(_)
+            Self::Delete
+                | Self::Move
+                | Self::Thread(_)
+                | Self::Lip(_)
+                | Self::Groove(_)
+                | Self::Joint(_)
+                | Self::Sockets(_)
+                | Self::Grid(_)
         )
     }
 
@@ -67,7 +79,9 @@ impl Settings {
         match self {
             Self::Shell { saved, direction } => saved == direction,
             Self::Lip(l) => l.unchanged(),
-            Self::Groove(_) => true,
+            Self::Joint(l) => l.unchanged(),
+            Self::Grid(l) => l.unchanged(),
+            Self::Groove(_) | Self::Sockets(_) => true,
             Self::Thread(t) => t.unchanged(),
             Self::Draft(pull) => pull.unchanged(),
             Self::Delete | Self::Move => true,
@@ -77,7 +91,9 @@ impl Settings {
         let direction = match self {
             Self::Shell { direction, .. } => direction,
             Self::Lip(l) => return l.draw(ui),
-            Self::Groove(name) => {
+            Self::Joint(l) => return l.draw(ui),
+            Self::Grid(l) => return l.draw(ui),
+            Self::Groove(name) | Self::Sockets(name) => {
                 ui.label(format!(
                     "Edit {name} to change the dimensions and clearance."
                 ));
@@ -129,15 +145,28 @@ impl Form {
         if matches!(self.settings, Settings::Thread(_)) && self.faces.len() != 1 {
             return Err(CadError::input("Select one cylindrical wall."));
         }
-        if matches!(self.settings, Settings::Lip(_) | Settings::Groove(_)) && self.faces.len() != 1
+        if matches!(
+            self.settings,
+            Settings::Lip(_)
+                | Settings::Groove(_)
+                | Settings::Joint(_)
+                | Settings::Sockets(_)
+                | Settings::Grid(_)
+        ) && self.faces.len() != 1
         {
-            return Err(CadError::input("Choose one planar wall end."));
+            return Err(CadError::input("Choose one flat face."));
         }
         let value = || self.inputs.value(&self.dimension, self.unit(), None);
         match &self.target {
             Target::Add(target) => match &self.settings {
                 Settings::Lip(l) => l.pair(target, self.new_feature, self.faces()),
-                Settings::Groove(_) => unreachable!("grooves are added with their lip"),
+                Settings::Joint(l) => l.pair(target, self.new_feature, self.faces()),
+                Settings::Grid(g) => {
+                    target.addition_for(self.new_feature, g.feature(self.faces())?, "Grid")
+                }
+                Settings::Groove(_) | Settings::Sockets(_) => {
+                    unreachable!("added with the driving feature")
+                }
                 Settings::Thread(t) => target.addition_for(
                     self.new_feature,
                     FeatureAddition::Thread {
@@ -208,7 +237,15 @@ impl Form {
                     l.edit(*object, &mut changes)?;
                     return Ok(changes);
                 }
-                if matches!(self.settings, Settings::Groove(_)) {
+                if let Settings::Joint(l) = &self.settings {
+                    l.edit(*object, &mut changes)?;
+                    return Ok(changes);
+                }
+                if let Settings::Grid(l) = &self.settings {
+                    l.edit(*object, &mut changes)?;
+                    return Ok(changes);
+                }
+                if matches!(self.settings, Settings::Groove(_) | Settings::Sockets(_)) {
                     return Ok(changes);
                 }
                 if let Settings::Thread(t) = &self.settings {
@@ -289,6 +326,22 @@ impl Editor {
                     &mut f.refusal,
                 ));
             }
+            Settings::Joint(l) => {
+                return Some(Field::length(
+                    "Clearance",
+                    &mut l.clearance,
+                    Anchor::Face(face?, 1.),
+                    &mut f.refusal,
+                ));
+            }
+            Settings::Grid(l) if !l.through => {
+                return Some(Field::length(
+                    "Depth",
+                    &mut l.depth,
+                    Anchor::Face(face?, -1.),
+                    &mut f.refusal,
+                ));
+            }
             Settings::Move => ("Offset", Anchor::Offset(face?)),
             Settings::Shell { direction, .. } => {
                 let sign = if *direction == ShellDirection::Inward {
@@ -349,6 +402,8 @@ impl Editor {
                 ObjectPayload::Body(_),
                 ModelEdit::Thread
                 | ModelEdit::Lip
+                | ModelEdit::Joint
+                | ModelEdit::Grid
                 | ModelEdit::Shell
                 | ModelEdit::Draft
                 | ModelEdit::MoveFaces
@@ -364,6 +419,10 @@ impl Editor {
                 };
                 let settings = if edit == ModelEdit::Lip {
                     Settings::Lip(lip::Form::new(source, None))
+                } else if edit == ModelEdit::Joint {
+                    Settings::Joint(joint::Form::new(source, None))
+                } else if edit == ModelEdit::Grid {
+                    Settings::Grid(grid::Form::new(source, None))
                 } else if edit == ModelEdit::Thread {
                     Settings::Thread(thread::Form::new(source, None))
                 } else if edit == ModelEdit::DeleteFaces {
@@ -390,6 +449,21 @@ impl Editor {
             }
             _ => {
                 let (saved, expression, settings) = match (&object.payload, edit) {
+                    (ObjectPayload::Grid(g), ModelEdit::EditGrid) => (
+                        &g.faces,
+                        None,
+                        Settings::Grid(grid::Form::new(source, Some((id, g)))),
+                    ),
+                    (ObjectPayload::Fingers(h), ModelEdit::EditFingers) => (
+                        &h.faces,
+                        None,
+                        Settings::Joint(joint::Form::new(source, Some(id))),
+                    ),
+                    (ObjectPayload::Sockets(c), ModelEdit::EditSockets) => (
+                        &c.faces,
+                        None,
+                        Settings::Sockets(source.object_name(c.fingers).to_owned()),
+                    ),
                     (ObjectPayload::Lip(l), ModelEdit::EditLip) => (
                         &l.faces,
                         None,
@@ -459,7 +533,8 @@ impl Editor {
             page: 0,
             picker: edge_selection::Picker::new(source.version, body, Kind::Face)
                 .across_bodies(
-                    matches!(settings, Settings::Lip(_)) && matches!(target, Target::Add(_)),
+                    matches!(settings, Settings::Lip(_) | Settings::Joint(_))
+                        && matches!(target, Target::Add(_)),
                 )
                 .suggest_details(matches!(settings, Settings::Delete | Settings::Move))
                 .editing(source, matches!(target, Target::Edit { .. }).then_some(id)),
@@ -506,6 +581,11 @@ impl Editor {
             (Settings::Shell { .. }, false) => ("Edit Shell", "Thickness"),
             (Settings::Draft(_), true) => ("Draft", "Angle"),
             (Settings::Draft(_), false) => ("Edit Draft", "Angle"),
+            (Settings::Grid(_), true) => ("Grid", ""),
+            (Settings::Grid(_), false) => ("Edit Grid", ""),
+            (Settings::Joint(_), true) => ("Finger joint", ""),
+            (Settings::Joint(_), false) => ("Edit Fingers", ""),
+            (Settings::Sockets(_), _) => ("Edit Sockets", ""),
             (Settings::Lip(_), true) => ("Lip and groove", ""),
             (Settings::Lip(_), false) => ("Edit Lip", ""),
             (Settings::Groove(_), _) => ("Edit Groove", ""),
@@ -522,10 +602,14 @@ impl Editor {
                 ui.label(name);
             }
             form.picker.status(ui);
-            let changed = if let Settings::Lip(l) = &mut form.settings
-                && adding
-            {
-                l.pick(
+            let pair = match &mut form.settings {
+                Settings::Lip(l) if adding => Some((&mut l.selection, false)),
+                Settings::Joint(s) if adding => Some((&mut s.selection, true)),
+                _ => None,
+            };
+            let changed = if let Some((selection, joint)) = pair {
+                selection.pick(
+                    joint,
                     ui,
                     &mut form.picker,
                     &mut form.faces,
@@ -585,8 +669,14 @@ impl Editor {
             &changes,
             self.can_apply
                 && !form.unchanged()
-                && (!matches!(form.settings, Settings::Lip(_) | Settings::Groove(_))
-                    || changes.is_ok())
+                && (!matches!(
+                    form.settings,
+                    Settings::Lip(_)
+                        | Settings::Groove(_)
+                        | Settings::Joint(_)
+                        | Settings::Sockets(_)
+                        | Settings::Grid(_)
+                ) || changes.is_ok())
                 && (!form.settings.direct() || !form.faces.is_empty()),
             |ui| {
                 let problem = form.refusal.as_deref();

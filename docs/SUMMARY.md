@@ -17,6 +17,7 @@
 - [Fillet and Chamfer](fillets-and-chamfers.md)
 - [Shell](shell.md)
 - [Lip and groove](lip-and-groove.md)
+- [Grids and finger joints](grids-and-joints.md)
 - [Patterns and mirrors](patterns.md)
 - [Holes](holes.md)
 - [Draft](draft.md)

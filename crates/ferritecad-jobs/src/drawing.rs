@@ -285,12 +285,23 @@ fn project_built(
             progress.report(0.3 + 0.5 * f);
         }));
         context.progress().report(0.3);
-        let mut lines = if let (Some(plan), Some(model)) = (plan, &model) {
-            let scale = dimensions::layout::mesh_scale(plan, model, &shapes, kernel, context)?;
-            kernel.sheet_drawing(&shapes, &views, scale, &projecting)?
+        let scale = if let (Some(plan), Some(model)) = (plan, &model) {
+            dimensions::layout::mesh_scale(plan, model, &shapes, kernel, context)?
         } else {
-            kernel.drawing(&shapes, &views, options.scale, &projecting)?
+            options.scale
         };
+        let walls = shapes
+            .iter()
+            .flat_map(|part| built.topology().grid_faces(part.shape))
+            .collect::<Vec<_>>();
+        let mut lines = kernel.drawing_with_grids(
+            &shapes,
+            &views,
+            scale,
+            model.is_some(),
+            &walls,
+            &projecting,
+        )?;
         context.check_cancelled()?;
         if lines.views.len() != views.len() {
             return Err(CadError::kernel("drawing is missing a view"));

@@ -344,4 +344,11 @@ pub(super) const FEATURES: &[(&str, &str, &str)] = &[
         "!Cylinder…;Enter;#6,-8,10;!Thread…;Left-handed;Designation only;Apply;undo;redo",
     ),
     ("arrow", "Plate", "@Extrude1;Enter;arrow 5;Apply;undo;redo"),
+    ("honeycomb", "", "5v;a;#30,20,10;Apply;undo;redo"),
+    ("joint", "", "+Count;=3;Apply;undo;redo"),
+    (
+        "grid",
+        "",
+        "5v;a;#30,20,10;Square;Circle;Triangle;Through;Apply;undo;redo",
+    ),
 ];

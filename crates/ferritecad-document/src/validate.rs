@@ -722,6 +722,22 @@ fn check_semantic_references(
             edges,
             report,
         ),
+        ObjectPayload::Fingers(l) => check_sweep_predecessor(
+            object,
+            SolidOperation::Add,
+            Some(l.previous),
+            by_id,
+            edges,
+            report,
+        ),
+        ObjectPayload::Grid(l) => check_sweep_predecessor(
+            object,
+            SolidOperation::Cut,
+            Some(l.previous),
+            by_id,
+            edges,
+            report,
+        ),
         ObjectPayload::Groove(g) => {
             check_sweep_predecessor(
                 object,
@@ -740,6 +756,27 @@ fn check_semantic_references(
                     "groove.lip",
                     Some(object.id),
                     "A groove requires its matching lip.".to_owned(),
+                );
+            }
+        }
+        ObjectPayload::Sockets(g) => {
+            check_sweep_predecessor(
+                object,
+                SolidOperation::Cut,
+                Some(g.previous),
+                by_id,
+                edges,
+                report,
+            );
+            if !matches!(
+                by_id.get(&g.fingers).map(|o| &o.payload),
+                Some(ObjectPayload::Fingers(_))
+            ) || !edges.contains(&(object.id, g.fingers, DependencyRole::Support))
+            {
+                report.error(
+                    "sockets.fingers",
+                    Some(object.id),
+                    "Sockets require matching fingers.".to_owned(),
                 );
             }
         }
@@ -956,7 +993,10 @@ fn check_feature_history(objects: &[crate::document::ObjectRecord], report: &mut
             | ObjectPayload::MoveFaces(_)
             | ObjectPayload::Thread(_)
             | ObjectPayload::Lip(_)
+            | ObjectPayload::Fingers(_)
+            | ObjectPayload::Grid(_)
             | ObjectPayload::Groove(_)
+            | ObjectPayload::Sockets(_)
             | ObjectPayload::DeleteFaces(_)
             | ObjectPayload::Draft(_)
             | ObjectPayload::Shell(_)
@@ -1036,7 +1076,10 @@ fn check_feature_history(objects: &[crate::document::ObjectRecord], report: &mut
             | ObjectPayload::MoveFaces(_)
             | ObjectPayload::Thread(_)
             | ObjectPayload::Lip(_)
+            | ObjectPayload::Fingers(_)
+            | ObjectPayload::Grid(_)
             | ObjectPayload::Groove(_)
+            | ObjectPayload::Sockets(_)
             | ObjectPayload::DeleteFaces(_)
             | ObjectPayload::Draft(_)
             | ObjectPayload::Shell(_)
@@ -1077,6 +1120,15 @@ fn check_feature_history(objects: &[crate::document::ObjectRecord], report: &mut
                 "groove.body",
                 Some(row.id),
                 "Choose a different body for the groove.".to_owned(),
+            );
+        }
+        if let ObjectPayload::Sockets(g) = &row.payload
+            && history_owners.get(&row.id) == history_owners.get(&g.fingers)
+        {
+            report.error(
+                "sockets.body",
+                Some(row.id),
+                "Choose a different body for the sockets.".to_owned(),
             );
         }
     }

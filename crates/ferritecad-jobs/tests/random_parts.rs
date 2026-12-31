@@ -202,7 +202,9 @@ fn drawing(
     Ok(())
 }
 
-const FAMILIES: [&str; 6] = ["drawing", "mesh", "scale", "pipe", "curve", "outline"];
+const FAMILIES: [&str; 8] = [
+    "drawing", "mesh", "scale", "pipe", "curve", "outline", "grid", "joint",
+];
 fn sweep(families: &[&str], start: u64, n: u64) -> Result<()> {
     if !ferritecad_fixtures::native_dependencies(&[(ferritecad_occt::is_available(), "OCCT")]) {
         return Ok(());

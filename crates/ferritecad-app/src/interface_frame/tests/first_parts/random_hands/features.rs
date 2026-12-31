@@ -7,7 +7,7 @@ use ferritecad_types::{Dimension, StableEntityId};
 
 impl Driver {
     pub(super) fn prepare(&mut self, name: &str) {
-        if matches!(name, "sizes" | "curve") {
+        if matches!(name, "sizes" | "curve" | "grid" | "honeycomb" | "joint") {
             self.fixture(name);
         }
         self.settle();
@@ -15,7 +15,19 @@ impl Driver {
 
     fn fixture(&mut self, kind: &str) {
         let path = self.lesson.files.path().join("fixture.fcad");
-        if kind == "sizes" {
+        if kind == "joint" {
+            use ferritecad_fixtures::joint;
+            let mut doc = Document::create(&path).expect("plates");
+            joint::stock(&mut doc, 3., 40.).expect("plates");
+            let mut kernel = ferritecad_occt::OcctKernel::new().expect("kernel");
+            let faces = joint::faces(&doc, &mut kernel).expect("plate ends");
+            doc.write_changes(&joint::pair(faces, joint::dimensions()))
+                .expect("joint");
+            doc.close().expect("close");
+        } else if matches!(kind, "grid" | "honeycomb") {
+            let doc = plate(&path, 60.).expect("plate");
+            doc.close().expect("close");
+        } else if kind == "sizes" {
             let mut doc = Document::create(&path).expect("document");
             let part = ferritecad_fixtures::result_sets::plate(&mut doc).expect("plate");
             doc.write_changes(&[
@@ -47,7 +59,26 @@ impl Driver {
         self.lesson.frame.ctx.set_theme(egui::Theme::Light);
         let w = &mut self.lesson.frame.window;
         w.input.resize(self.size.0, self.size.1);
-        if kind == "sizes" {
+        if kind == "joint" {
+            sketch_mode::tests::window::enter(
+                w,
+                ferritecad_fixtures::joint::id(8),
+                ferritecad_ui::ModelEdit::EditFingers,
+            );
+        } else if matches!(kind, "grid" | "honeycomb") {
+            sketch_mode::tests::window::enter(w, id(2), ferritecad_ui::ModelEdit::Grid);
+            let picker = w.creates.sketch.shells.picker().expect("faces");
+            for (index, entry) in w.scene.catalogue.iter().enumerate() {
+                if let ferritecad_scene::SceneItem::Body(body) = entry.item {
+                    picker.index_body_faces(
+                        &self.lesson.frame.snapshot,
+                        index,
+                        &w.scene.faces,
+                        body,
+                    );
+                }
+            }
+        } else if kind == "sizes" {
             assert!(
                 w.creates
                     .sketch
@@ -348,6 +379,23 @@ fn check_result(d: &Driver, name: &str, edits: usize) {
                 objects.any(|o| matches!(o, P::Thread(t) if t.spec.left_handed && t.spec.cosmetic))
             );
             2
+        }
+        "honeycomb" => {
+            assert!(objects.any(|o|matches!(o,P::Grid(g) if g.through && g.cell==ferritecad_document::CellShape::Hexagon)));
+            1
+        }
+        "grid" => {
+            assert!(objects.any(|o|matches!(o,P::Grid(g) if !g.through && g.cell==ferritecad_document::CellShape::Triangle)));
+            1
+        }
+        "joint" => {
+            assert!(
+                objects
+                    .clone()
+                    .any(|o| matches!(o,P::Fingers(f) if f.dimensions.count.value()==3.))
+            );
+            assert!(objects.any(|o| matches!(o, P::Sockets(_))));
+            1
         }
         "arrow" => {
             assert_eq!(height(), 15.);

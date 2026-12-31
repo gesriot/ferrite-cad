@@ -28,6 +28,8 @@ impl Tool {
             Rib => "Click an open sketch between walls.",
             Fillet | Chamfer => "Click edges on one body.",
             Lip => "Click the flat end of the housing wall.",
+            Joint => "Click the flat end of the first plate.",
+            Grid => "Click a flat face for the grid.",
             Thread => "Click a cylindrical shaft or hole wall.",
             Shell | Draft | DeleteFaces | MoveFaces => "Click faces on one body.",
             NewSketch => "Click a base plane or a planar face.",
@@ -63,6 +65,8 @@ impl<'a> Context<'_, 'a> {
                         | DeleteFaces
                         | Thread
                         | Lip
+                        | Joint
+                        | Grid
                         | MoveFaces
                         | Cut
                         | Move
@@ -154,12 +158,13 @@ impl Target {
                 match (self.tool, scene.pick) {
                     (Fillet | Chamfer, Pick::Edge(..))
                     | (
-                        Shell | Draft | DeleteFaces | MoveFaces | Thread | Lip | NewSketch,
+                        Shell | Draft | DeleteFaces | MoveFaces | Thread | Lip | Joint | Grid
+                        | NewSketch,
                         Pick::Face(..),
                     ) => {}
                     (
                         Fillet | Chamfer | Shell | Draft | DeleteFaces | MoveFaces | Thread | Lip
-                        | NewSketch,
+                        | Joint | Grid | NewSketch,
                         _,
                     )
                     | (_, Pick::None | Pick::Other) => return Err(self.tool.hint().into()),
@@ -246,7 +251,7 @@ impl Target {
     fn accepts(&self, hit: Hovered) -> bool {
         match self.tool {
             Fillet | Chamfer => matches!(hit, Hovered::Edge(_)),
-            Shell | Draft | DeleteFaces | MoveFaces | Thread | Lip | NewSketch => {
+            Shell | Draft | DeleteFaces | MoveFaces | Thread | Lip | Joint | Grid | NewSketch => {
                 matches!(hit, Hovered::Face(_))
             }
             _ => !self.sketch() && hit != Hovered::Nothing,
@@ -269,7 +274,15 @@ impl Editor {
                 Hovered::Face(f)
                     if matches!(
                         t.tool,
-                        Shell | Draft | DeleteFaces | MoveFaces | Thread | Lip | NewSketch
+                        Shell
+                            | Draft
+                            | DeleteFaces
+                            | MoveFaces
+                            | Thread
+                            | Lip
+                            | Joint
+                            | Grid
+                            | NewSketch
                     ) =>
                 {
                     let unique = scene.faces.of(f, snapshot).len() == 1;

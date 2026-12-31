@@ -184,6 +184,21 @@ pub(crate) fn all_named<T: Copy>(
     captions + 9. * (groups.len() - 1) as f32 <= ui.available_width()
 }
 
+/// The strip can keep all labels by using its four-point separators
+/// and trimming one point of padding on either side of each caption.
+pub(crate) fn compact_captions_fit<T: Copy>(
+    ui: &Ui,
+    groups: &[Group<T>],
+    command: impl Fn(T) -> Command,
+) -> bool {
+    let captions: f32 = groups
+        .iter()
+        .flat_map(|g| g.1)
+        .map(|&item| command(item).width(ui) - 2.)
+        .sum();
+    captions + 4. * (groups.len() - 1) as f32 <= ui.available_width()
+}
+
 /// Preserve the viewport when switching tabs or resizing. The first `named`
 /// groups keep their captions: groups behind them turn into menus, the last
 /// one first. The menu reuses the actual command widget.

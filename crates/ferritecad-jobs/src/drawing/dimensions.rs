@@ -937,6 +937,9 @@ impl Sheet {
         }
         let mut groups: Vec<SheetDimension> = vec![];
         for (&target, s) in &self.model.members {
+            if self.model.grids.contains(&target.name.producer) {
+                continue;
+            }
             let Some(note) = s.callout else { continue };
             let Some(v) = next
                 .views

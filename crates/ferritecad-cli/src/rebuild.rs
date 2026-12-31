@@ -91,6 +91,14 @@ pub fn json(args: RebuildArgs) -> Result<serde_json::Value> {
         if !rims.is_empty() {
             response["rims"] = serde_json::json!(rims);
         }
+        let joints = crate::json::joint_rows(&objects);
+        if !joints.is_empty() {
+            response["joints"] = serde_json::json!(joints);
+        }
+        let grids = crate::json::grid_rows(&objects);
+        if !grids.is_empty() {
+            response["grids"] = serde_json::json!(grids);
+        }
         let threads = crate::json::thread_rows(&objects);
         if !threads.is_empty() {
             response["threads"] = serde_json::json!(threads);
@@ -397,6 +405,9 @@ fn report(
                 line.push_str(&crate::render::helix_detail(h, document.meta()));
             }
             ObjectPayload::Loft(loft) => line.push_str(&crate::render::loft_detail(loft)),
+            ObjectPayload::Grid(g) => line.push_str(&crate::render::grid_detail(g)),
+            ObjectPayload::Fingers(h) => line.push_str(&crate::render::fingers_detail(h)),
+            ObjectPayload::Sockets(c) => line.push_str(&format!("matching fingers {}", c.fingers)),
             ObjectPayload::Lip(l) => line.push_str(&crate::render::lip_detail(l, document.meta())),
             ObjectPayload::Groove(g) => line.push_str(&format!("matching lip {}", g.lip)),
             ObjectPayload::Thread(t) => line.push_str(&t.spec.to_string()),

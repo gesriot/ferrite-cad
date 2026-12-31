@@ -150,6 +150,10 @@ pub struct Inspection {
     threads: Vec<serde_json::Value>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     rims: Vec<serde_json::Value>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    joints: Vec<serde_json::Value>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    grids: Vec<serde_json::Value>,
     /// Named faces, neutral datum, pull direction and angle.
     drafts: Vec<serde_json::Value>,
     lofts: Vec<serde_json::Value>,
@@ -938,6 +942,8 @@ pub fn inspect(path: &Path) -> Result<Inspection> {
         chamfers,
         threads: thread_rows(&source.objects),
         rims: rim_rows(&source.objects),
+        joints: joint_rows(&source.objects),
+        grids: grid_rows(&source.objects),
         move_faces: offset_face_rows(&source.objects),
         delete_faces: deletion_rows(&source.objects),
         drafts: draft_rows(&document, &source.objects),
@@ -1429,6 +1435,22 @@ pub(super) fn motion_rows(objects: &[ferritecad_document::ObjectRecord]) -> Vec<
         .collect()
 }
 
+pub(super) fn grid_rows(objects: &[ferritecad_document::ObjectRecord]) -> Vec<serde_json::Value> {
+    objects
+        .iter()
+        .filter_map(|o| {
+            let ferritecad_document::ObjectPayload::Grid(g) = &o.payload else {
+                return None;
+            };
+            Some(
+                serde_json::json!({"feature_id":o.id,"previous_feature_id":g.previous,
+            "cell":g.cell,"through":g.through,"dimensions":g.dimensions,
+            "faces":g.faces.iter().map(reference_json).collect::<Vec<_>>()}),
+            )
+        })
+        .collect()
+}
+
 pub(super) fn rim_rows(objects: &[ferritecad_document::ObjectRecord]) -> Vec<serde_json::Value> {
     use ferritecad_document::ObjectPayload;
     objects
@@ -1444,6 +1466,32 @@ pub(super) fn rim_rows(objects: &[ferritecad_document::ObjectRecord]) -> Vec<ser
                     g.previous,
                     &g.faces,
                     serde_json::json!({"kind":"groove","lip":g.lip}),
+                ),
+                _ => return None,
+            };
+            row["feature_id"] = serde_json::json!(o.id);
+            row["previous_feature_id"] = serde_json::json!(previous);
+            row["faces"] = faces.iter().map(reference_json).collect();
+            Some(row)
+        })
+        .collect()
+}
+
+pub(super) fn joint_rows(objects: &[ferritecad_document::ObjectRecord]) -> Vec<serde_json::Value> {
+    use ferritecad_document::ObjectPayload;
+    objects
+        .iter()
+        .filter_map(|o| {
+            let (previous, faces, mut row) = match &o.payload {
+                ObjectPayload::Fingers(l) => (
+                    l.previous,
+                    &l.faces,
+                    serde_json::json!({"kind":"fingers","dimensions":l.dimensions}),
+                ),
+                ObjectPayload::Sockets(g) => (
+                    g.previous,
+                    &g.faces,
+                    serde_json::json!({"kind":"sockets","fingers":g.fingers}),
                 ),
                 _ => return None,
             };

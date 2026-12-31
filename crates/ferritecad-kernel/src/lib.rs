@@ -180,6 +180,27 @@ pub struct BossRequest {
     pub limit: FacePlane,
 }
 
+/// A planar array of equal openings in one cut.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct GridRequest {
+    pub face: SubShapeHandle,
+    /// Zero for a circle or the number of polygon sides.
+    pub sides: u32,
+    pub size: f64,
+    pub wall: f64,
+    pub margin: f64,
+    pub depth: Option<f64>,
+}
+
+/// A row of fingerss or their receivers on the opposite plate.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct JointRequest {
+    pub base: SubShapeHandle,
+    pub wall: Option<SubShapeHandle>,
+    /// Count, width, clearance and cutter radius.
+    pub dimensions: [f64; 4],
+}
+
 /// Build a lip from a rim or cut its mate into an opposing face.
 #[derive(Debug, Clone, Copy)]
 pub struct LipRequest {

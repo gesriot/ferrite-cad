@@ -320,6 +320,27 @@ impl Candidate {
                         .and_then(|r| r.payload.previous_feature());
                 }
             }
+            if let ObjectPayload::Sockets(g) = &row.payload {
+                if !matches!(
+                    self.objects.get(&g.fingers).map(|o| &o.payload),
+                    Some(ObjectPayload::Fingers(_))
+                ) {
+                    return Err(CadError::input(
+                        "Select the fingers that define the sockets.",
+                    ));
+                }
+                let mut next = Some(g.previous);
+                let mut seen = BTreeSet::new();
+                while let Some(id) = next.filter(|id| seen.insert(*id)) {
+                    if id == g.fingers {
+                        return Err(CadError::input("Choose a different body for the sockets."));
+                    }
+                    next = self
+                        .objects
+                        .get(&id)
+                        .and_then(|r| r.payload.previous_feature());
+                }
+            }
             if matches!(
                 &row.payload,
                 ObjectPayload::DatumPlane(_)
@@ -619,7 +640,10 @@ impl Candidate {
                         | ObjectPayload::MoveFaces(_)
                         | ObjectPayload::Thread(_)
                         | ObjectPayload::Lip(_)
+                        | ObjectPayload::Fingers(_)
+                        | ObjectPayload::Grid(_)
                         | ObjectPayload::Groove(_)
+                        | ObjectPayload::Sockets(_)
                         | ObjectPayload::DeleteFaces(_)
                         | ObjectPayload::Draft(_)
                         | ObjectPayload::Loft(_)

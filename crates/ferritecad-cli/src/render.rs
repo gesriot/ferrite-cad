@@ -326,6 +326,9 @@ fn describe(
         ObjectPayload::Sweep(s) => sweep_detail(s),
         ObjectPayload::Helix(h) => helix_detail(h, meta),
         ObjectPayload::Loft(loft) => loft_detail(loft),
+        ObjectPayload::Grid(g) => grid_detail(g),
+        ObjectPayload::Fingers(h) => fingers_detail(h),
+        ObjectPayload::Sockets(c) => format!("matching fingers {}", c.fingers),
         ObjectPayload::Lip(l) => lip_detail(l, meta),
         ObjectPayload::Groove(g) => format!("matching lip {}", g.lip),
         ObjectPayload::Thread(t) => t.spec.to_string(),
@@ -682,4 +685,22 @@ pub(super) fn boss_detail(
         units.angle(h.draft.value()),
         units.length(h.fillet.value())
     )
+}
+
+pub(super) fn grid_detail(g: &ferritecad_document::Grid) -> String {
+    let [size, wall, margin, depth] = g.dimensions.values();
+    let extent = if g.through {
+        "through".into()
+    } else {
+        format!("{depth} mm deep")
+    };
+    format!(
+        "{:?}, {size} mm opening, {wall} mm wall, {margin} mm margin, {extent}",
+        g.cell
+    )
+}
+
+pub(super) fn fingers_detail(h: &ferritecad_document::Fingers) -> String {
+    let [n, w, c, r] = h.dimensions.values();
+    format!("count {n}, width {w} mm, clearance {c} mm, cutter radius {r} mm")
 }
