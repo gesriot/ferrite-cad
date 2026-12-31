@@ -718,3 +718,27 @@ fn refuse_an_output_catalogue_before_reading_model_payloads() {
         assert_eq!(std::fs::read(&path).expect("unchanged file"), bytes);
     }
 }
+
+/// SQLite passes the name to the system unchanged. Without the extended form
+/// Windows stops at 260 characters.
+#[test]
+fn a_document_opens_under_a_long_path() -> Result<()> {
+    let root = TempDir::new().expect("folder");
+    let mut folder = root.path().to_path_buf();
+    while folder.as_os_str().len() < 300 {
+        folder.push("деталь 0123456789012345678901234567890123456789");
+    }
+    std::fs::create_dir_all(&folder).expect("folders");
+    let path = folder.join("деталь.fcad");
+    let mut document = Document::create(&path)?;
+    populate(&mut document)?;
+    let id = document.meta().document_id;
+    document.close()?;
+    assert_eq!(Document::open_read_only(&path)?.meta().document_id, id);
+    let document = Document::open(&path)?;
+    let cache = folder.join("деталь.cache");
+    for _ in 0..2 {
+        CacheStore::open(&cache, id, "kernel", "1")?;
+    }
+    document.close()
+}

@@ -377,6 +377,31 @@ impl Editor {
             .map(|f| &mut f.picker)
     }
 
+    /// Start with the selected row as the source: a feature that can be
+    /// repeated, or the whole body.
+    pub(crate) fn begin_selected(
+        &mut self,
+        path: &Path,
+        source: &Source,
+        body: ObjectId,
+        edit: ModelEdit,
+        row: Option<ObjectId>,
+    ) -> bool {
+        if !self.begin(path, source, body, edit) {
+            return false;
+        }
+        if let Some(row) = row
+            && let Some(form) = &mut self.form
+        {
+            if row == body {
+                form.whole = true;
+            } else if form.check(source, row).is_ok() {
+                form.features.push(row);
+            }
+        }
+        true
+    }
+
     pub(crate) fn begin(
         &mut self,
         path: &Path,

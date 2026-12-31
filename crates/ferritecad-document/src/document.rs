@@ -1405,8 +1405,29 @@ impl DocumentWriter<'_> {
     }
 }
 
+/// The spelling SQLite can open. On Windows it hands the name to the system as
+/// it is, and a name over 260 characters needs the extended form. The standard
+/// library adds that form by itself, so every other access already works.
+pub(crate) fn reachable(path: &Path) -> std::borrow::Cow<'_, Path> {
+    // Room for the journal names SQLite appends.
+    const PLAIN: usize = 240;
+    if cfg!(windows)
+        && std::path::absolute(path).is_ok_and(|full| full.as_os_str().len() > PLAIN)
+        && let Some(parent) = path.parent()
+        && let Some(name) = path.file_name()
+        && let Ok(folder) = std::fs::canonicalize(if parent.as_os_str().is_empty() {
+            Path::new(".")
+        } else {
+            parent
+        })
+    {
+        return folder.join(name).into();
+    }
+    path.into()
+}
+
 fn open_connection(path: &Path, flags: OpenFlags) -> Result<Connection> {
-    Connection::open_with_flags(path, flags)
+    Connection::open_with_flags(reachable(path), flags)
         .map_err(|e| CadError::io(format!("opening {}", path.display()), e))
 }
 

@@ -395,6 +395,17 @@ pub(crate) fn translate_status<'a>(lang: Language, text: &'a str) -> Cow<'a, str
         }
         _ => {}
     }
+    if let Some(reason) = text.strip_prefix("Not saved: ") {
+        return match reason {
+            "another program is using the file, or it is protected. Close it there or use Save As." => {
+                Cow::Borrowed(
+                    "Не сохранено: файл занят другой программой или защищён. Закройте его там или выберите «Сохранить как».",
+                )
+            }
+            "the disk is full." => Cow::Borrowed("Не сохранено: на диске нет места."),
+            other => Cow::Owned(format!("Не сохранено: {other}")),
+        };
+    }
     if let Some(name) = text
         .strip_prefix("Saved ")
         .and_then(|s| s.strip_suffix('.'))

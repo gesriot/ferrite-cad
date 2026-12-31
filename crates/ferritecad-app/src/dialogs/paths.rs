@@ -249,12 +249,14 @@ impl App {
             self.sessions.private_directory(),
         );
         match answer {
-            Some((task, path)) => self.start_file(task, path),
+            Some((task, path)) => self.start_file(task, path, true),
             None => self.dialogs.active(),
         }
     }
 
-    fn start_file(&mut self, task: Task, path: PathBuf) -> bool {
+    /// `asked` says that the path comes from the system dialog, which has
+    /// already asked about replacing an existing file.
+    fn start_file(&mut self, task: Task, path: PathBuf, asked: bool) -> bool {
         match task {
             Task::Open => self.open_chosen(path),
             Task::Sizes(picker) => {
@@ -266,7 +268,12 @@ impl App {
             Task::Outline => return self.creates.sketch.viewport.read_outline(path),
             Task::Step => self.creates.sketch.step.chosen(path),
             Task::SaveAs(after) => {
-                return self.start_save(ferritecad_jobs::SaveTarget::As(path), after);
+                let target = if asked {
+                    ferritecad_jobs::SaveTarget::Replace(path)
+                } else {
+                    ferritecad_jobs::SaveTarget::As(path)
+                };
+                return self.start_save(target, after);
             }
             Task::Model(format) => self.export_to(format, Some(path)),
             Task::Drawing(intent) => self.write_drawing(intent, path),
@@ -306,7 +313,7 @@ impl App {
             &mut self.input,
             self.sessions.private_directory(),
         );
-        if !path.is_some_and(|p| self.start_file(entry.task, p)) {
+        if !path.is_some_and(|p| self.start_file(entry.task, p, false)) {
             match after {
                 Some(sessions::Continuation::Quit(_)) => self.abort_quit(),
                 Some(sessions::Continuation::CloseForm(id)) => self.return_close_form(id),
