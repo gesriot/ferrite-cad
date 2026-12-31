@@ -47,6 +47,9 @@ const MORE: &[&str] = &[
 ];
 
 pub fn route(seed: u64) -> (&'static str, &'static str, &'static str) {
+    if seed >= FIRST_FEATURE {
+        return FEATURES[((seed - FIRST_FEATURE) % FEATURES.len() as u64) as usize];
+    }
     match seed % 5 {
         0 => (
             "empty",
@@ -281,3 +284,64 @@ impl Random {
         self.number(4) == 0
     }
 }
+
+// Preserve the starting documents of earlier recorded sessions.
+pub(super) const FIRST_FEATURE: u64 = 10_000;
+pub(super) const FEATURES: &[(&str, &str, &str)] = &[
+    (
+        "sizes",
+        "Create sizes from parameters",
+        "Copy;first;paste;use-second;use-first;Close;undo;redo;save",
+    ),
+    (
+        "curve",
+        "",
+        "Add selected feature;Along curve;Pitch to end;Follow tangent;guide;skip;Apply;undo;redo",
+    ),
+    (
+        "svg",
+        "New;Create document",
+        "k;XY;svg;0.020;=0.05;Enter;Insert;Finish;e;=5;Enter",
+    ),
+    (
+        "dxf",
+        "New;Create document",
+        "k;XY;dxf;Insert;Finish;e;=8;Enter",
+    ),
+    (
+        "pipe-points",
+        "New;Create document",
+        "!Pipe…;Add point;Add point;cell 1,0;=60;Add point;cell 2,0;=60;cell 2,1;=50;arrow 4;Apply",
+    ),
+    (
+        "pipe-edge",
+        "Plate",
+        "7;a;!Pipe…;Edge chain;#30,0,10;Reverse;Apply",
+    ),
+    (
+        "axis",
+        "Plate",
+        "!Point…;Apply;!Point…;+Z (mm);=20;Apply;!Axis…;@Point 1;@Point 2;Apply",
+    ),
+    (
+        "scale",
+        "Plate",
+        "@Plate;!Scale…;Compensate for shrinkage;0 %;=1.5 %;Apply;undo;redo",
+    ),
+    (
+        "drawing",
+        "Plate;sheet;Save sheet",
+        "Auto;Section;Vertical cut;top;Leader note…;Note text;=Deburr;Apply;top;paper;3D model;@Extrude1;Enter;=18;Enter;undo;redo;Sheet 1",
+    ),
+    (
+        "engrave",
+        "Plate",
+        "7;a;#30,20,10;!Text…;=A;Engrave;Apply text;undo;redo",
+    ),
+    (
+        "thread",
+        "New;Create document",
+        "!Cylinder…;Enter;#6,-8,10;!Thread…;Left-handed;Designation only;Apply;undo;redo",
+    ),
+    ("arrow", "Plate", "@Extrude1;Enter;arrow 5;Apply;undo;redo"),
+];

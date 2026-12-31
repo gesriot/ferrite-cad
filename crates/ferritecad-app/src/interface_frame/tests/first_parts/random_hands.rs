@@ -4,6 +4,7 @@
 //! select a range of sessions, FCAD_ACTIONS their length (100). For example, pass
 //! `--ignored --nocapture --test-threads=1 random_hands::extended` to
 //! the viewer test binary with FCAD_SEED=20 FCAD_SESSIONS=10.
+//! Start at FCAD_SEED=10000 to cycle through the feature forms.
 //! FCAD_REPLAY accepts the JSON trace printed on failure, using the same
 //! seed for the initial document. Each pair is an action and whether to
 //! defer pending replies. Set FCAD_SHRINK=1 to minimize a failing replay.
@@ -13,6 +14,7 @@ use egui::{Pos2, pos2, vec2};
 use std::path::PathBuf;
 
 mod driver;
+mod features;
 mod input;
 mod invariants;
 mod routes;
@@ -32,15 +34,18 @@ enum Progress {
 fn session(seed: u64, count: usize, replay: Option<Vec<Step>>, progress: &mpsc::Sender<Progress>) {
     let Some(lesson) = Lesson::new() else { return };
     let mut d = Driver::new(lesson);
-    d.settle();
     let (name, init, steps) = routes::route(seed);
+    d.prepare(name);
     let check = |d: &mut Driver| {
         // The extra cold rebuild is not part of the window's response time.
         drop(d.lesson.draw_frame(d.size));
         progress.send(Progress::Rendered).expect("watch");
         d.checks.check(&mut d.lesson, d.size);
     };
-    for op in init.split(';') {
+    if matches!(name, "sizes" | "curve") {
+        check(&mut d);
+    }
+    for op in init.split(';').filter(|s| !s.is_empty()) {
         progress.send(Progress::Settling).expect("watch");
         assert!(d.act(op), "setup {op}");
         d.settle();
@@ -49,7 +54,7 @@ fn session(seed: u64, count: usize, replay: Option<Vec<Step>>, progress: &mpsc::
     let w = &d.lesson.frame.window;
     let s = w.scene.edit_source.as_ref().expect("start");
     match name {
-        "empty" => assert!(s.objects.is_empty()),
+        "empty" | "svg" | "dxf" | "pipe-points" | "thread" => assert!(s.objects.is_empty()),
         "step" => assert!(s.objects.iter().any(|o| matches!(
             o.payload,
             ferritecad_document::ObjectPayload::ImportedStep(_)

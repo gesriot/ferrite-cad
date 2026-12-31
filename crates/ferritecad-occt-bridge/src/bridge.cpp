@@ -1280,8 +1280,23 @@ void put_validation_diagnostic(std::vector<uint8_t> &out, uint32_t &count,
 
 #include "between.hpp"
 #include "perforated.hpp"
-#include "drawing.hpp"
 #include "thread.hpp"
+
+namespace {
+// Use the same boundary sampling for the viewport, exports and drawings.
+// An explicit context is independent of CSF_MeshAlgo.
+Handle(BRepMesh_Context) mesh_context(bool batch) {
+  Handle(BRepMesh_Context) context = new BRepMesh_Context(IMeshTools_MeshAlgoType_Watson);
+  context->SetEdgeDiscret(new thread_wall::ShoulderEdges);
+  if (batch)
+    context->SetFaceDiscret(new BRepMesh_FaceDiscret(new PerforatedFactory));
+  else
+    context->SetFaceDiscret(new BRepMesh_FaceDiscret(new ferritecad::SplineMeshFactory));
+  return context;
+}
+}  // namespace
+
+#include "drawing.hpp"
 
 extern "C" {
 
@@ -6441,12 +6456,7 @@ FcOcctStatus fc_occt_tessellate(
       mesher.ChangeParameters() = parameters;
       ++session->pass_counts.mesh_performs;
       if (parameters.InParallel) ++session->pass_counts.mesh_in_parallel;
-      // An explicit context is independent of CSF_MeshAlgo.
-      Handle(BRepMesh_Context) context = new BRepMesh_Context(IMeshTools_MeshAlgoType_Watson);
-      if (batch)
-        context->SetFaceDiscret(new BRepMesh_FaceDiscret(new PerforatedFactory));
-      else
-        context->SetFaceDiscret(new BRepMesh_FaceDiscret(new ferritecad::SplineMeshFactory));
+      auto context = mesh_context(batch);
       mesher.Perform(context, indicator->Start());
       return mesher.GetStatusFlags() | (mesher.IsDone() ? 0 : IMeshData_Failure);
     };

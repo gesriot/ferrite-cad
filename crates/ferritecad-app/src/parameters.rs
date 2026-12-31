@@ -120,7 +120,7 @@ impl Editor {
         self.sizes.selector(ui, source, enabled)
     }
 
-    fn apply(
+    pub(crate) fn apply(
         &mut self,
         sessions: &mut sessions::Sessions,
         available: commands::Availability,
