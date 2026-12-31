@@ -10,6 +10,7 @@ mod drawing;
 mod geometry;
 mod pipe;
 mod random_hands;
+mod sizes;
 
 const SIZE: (u32, u32) = (1792, 960);
 

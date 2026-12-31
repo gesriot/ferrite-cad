@@ -139,7 +139,7 @@ pub(crate) fn finish_print(
             display(destination),
             report.triangles
         );
-        if requested && open_in_slicer(destination).is_err() {
+        if requested && open_in_default_app(destination).is_err() {
             line.push_str(" – could not open the default 3MF application.");
         }
         ExportStatus::WroteThreeMf(line)
@@ -147,7 +147,7 @@ pub(crate) fn finish_print(
     finish_outcome(exports, input, generation, outcome);
 }
 
-fn open_in_slicer(path: &Path) -> std::io::Result<()> {
+pub(crate) fn open_in_default_app(path: &Path) -> std::io::Result<()> {
     let path = std::path::absolute(path)?;
     let launcher = if cfg!(target_os = "macos") {
         "/usr/bin/open"

@@ -202,6 +202,12 @@ impl Document {
 }
 
 impl DocumentWriter<'_> {
+    pub(crate) fn remove_sizes(&mut self) -> Result<()> {
+        self.tx
+            .execute_batch("DROP TABLE IF EXISTS part_sizes")
+            .map_err(|e| CadError::io("removing part sizes", e))
+    }
+
     pub(crate) fn set_sizes(&mut self, table: &SizeTable) -> Result<()> {
         let mut bytes = Vec::new();
         ciborium::into_writer(table, &mut bytes)

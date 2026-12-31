@@ -5,35 +5,22 @@ use super::{DocumentVersion, EditChange, Field, Request, Source};
 use egui::{Key, Modifiers, Ui};
 use ferritecad_document::{ObjectKind, ObjectPayload, SizeTable};
 use ferritecad_jobs::sizes::SizeCheck;
-use ferritecad_kernel::{CancelToken, OperationContext};
-use std::sync::mpsc;
+mod files;
+pub(crate) use files::Picker;
 
 #[derive(Default, Debug)]
 pub(super) struct Sizes {
     draft: Option<SizeTable>,
     version: Option<DocumentVersion>,
     checks: Vec<SizeCheck>,
-    requested: bool,
-    running: Option<Worker>,
-    message: String,
-}
-
-#[derive(Debug)]
-struct Worker {
-    cancel: CancelToken,
-    receive: mpsc::Receiver<Result<Vec<SizeCheck>, String>>,
-}
-impl Drop for Worker {
-    fn drop(&mut self) {
-        self.cancel.cancel();
-    }
+    pub(super) files: files::Files,
+    pub(super) message: String,
 }
 
 impl Sizes {
     pub(super) fn sync(&mut self, source: &Source) {
         if self.version != Some(source.version) {
-            self.running = None;
-            self.requested = false;
+            self.files = Default::default();
             let switched = self
                 .draft
                 .as_ref()
@@ -53,50 +40,8 @@ impl Sizes {
         }
     }
 
-    pub(super) fn inspect(&mut self, sessions: &crate::sessions::Sessions, ctx: &egui::Context) {
-        if std::mem::take(&mut self.requested) {
-            let Some(snapshot) = sessions
-                .export_source()
-                .filter(|s| Some(s.version()) == self.version)
-            else {
-                self.message = "Reopen the current part to check its sizes.".into();
-                return;
-            };
-            let (send, receive) = mpsc::channel();
-            let operation = OperationContext::default();
-            self.running = Some(Worker {
-                cancel: operation.cancel().clone(),
-                receive,
-            });
-            let ctx = ctx.clone();
-            let result = std::thread::Builder::new()
-                .name("Check sizes".into())
-                .spawn(move || {
-                    let report = ferritecad_occt::OcctKernel::new()
-                        .and_then(|mut k| {
-                            ferritecad_jobs::sizes::check(snapshot.path(), &mut k, &operation)
-                        })
-                        .map_err(|e| e.to_string());
-                    let _ = send.send(report);
-                    ctx.request_repaint();
-                });
-            if let Err(e) = result {
-                self.message = e.to_string();
-                self.running = None;
-            }
-        }
-        let Some(worker) = &self.running else { return };
-        match worker.receive.try_recv() {
-            Ok(Ok(checks)) => self.checks = checks,
-            Ok(Err(reason)) => self.message = reason,
-            Err(mpsc::TryRecvError::Disconnected) => self.message = "Size check stopped.".into(),
-            Err(mpsc::TryRecvError::Empty) => return,
-        }
-        self.running = None;
-    }
-
     pub(super) fn dirty(&self, source: &Source) -> bool {
-        self.version == Some(source.version) && self.draft != source.sizes
+        self.version == Some(source.version) && (self.draft != source.sizes || self.files.active())
     }
 
     pub(super) fn selector(&self, ui: &mut Ui, source: &Source, enabled: bool) -> Option<Request> {
@@ -145,11 +90,32 @@ impl Sizes {
             field: Field::Sizes,
             change: EditChange::SetSizes(Box::new(t)),
         };
+        if self.files.active() {
+            let action = self.files.draw(ui, source, tab, &mut self.message);
+            if !self.message.is_empty() {
+                ui.label(&self.message);
+            }
+            return action;
+        }
+        if self.draft.is_none()
+            && !source
+                .objects
+                .iter()
+                .any(|o| matches!(o.payload, ObjectPayload::Parameter(_)))
+        {
+            ui.weak("Add a parameter first to create a size table.");
+            return None;
+        }
         let Some(table) = &mut self.draft else {
-            return ui
+            let action = ui
                 .button("Create sizes from parameters")
                 .clicked()
                 .then(|| request(SizeTable::from_parameters(&source.objects, "Size 1")));
+            self.files.controls(ui, source, tab, &mut self.message);
+            if !self.message.is_empty() {
+                ui.label(&self.message);
+            }
+            return action;
         };
         let dirty = Some(&*table) != source.sizes.as_ref();
         ui.horizontal(|ui| {
@@ -179,23 +145,21 @@ impl Sizes {
                     ui.label("All parameters and features are included.");
                 }
             });
-            if self.running.is_some() || self.requested {
-                ui.spinner();
-                if ui.button("Cancel check").clicked() {
-                    self.running = None;
-                    self.requested = false;
-                    self.message = "Check cancelled.".into();
-                }
-            } else if ui
+            if ui
                 .add_enabled(!dirty, egui::Button::new("Check all"))
                 .on_disabled_hover_text("Apply the table first.")
                 .clicked()
             {
                 self.message.clear();
-                self.requested = true;
+                self.files.check();
                 ui.ctx().request_repaint();
             }
         });
+        let file_action = ui
+            .add_enabled_ui(!dirty, |ui| {
+                self.files.controls(ui, source, tab, &mut self.message)
+            })
+            .inner;
         ui.weak("Blank cells use the original input. Use true or false for Enabled.");
         if !ferritecad_eval::solver_available()
             && source.objects.iter().any(
@@ -237,9 +201,9 @@ impl Sizes {
                 table.clone_from(source.sizes.as_ref().expect("editing an existing table"));
                 self.message.clear();
             }
-            ui.weak(format!("{} sizes", table.rows.len()));
+            ui.weak(size_count(table.rows.len()));
         });
-        action.or_else(|| selected.map(request))
+        file_action.or(action).or_else(|| selected.map(request))
     }
 }
 
@@ -247,6 +211,8 @@ fn navigation(
     input: &mut egui::InputState,
     [r, c]: [usize; 2],
     [height, width]: [usize; 2],
+    cursor: Option<egui::text::CCursorRange>,
+    length: usize,
 ) -> Option<[usize; 2]> {
     for (key, modifiers, dr, dc) in [
         (Key::Tab, Modifiers::SHIFT, 0, -1),
@@ -257,6 +223,17 @@ fn navigation(
         (Key::ArrowLeft, Modifiers::NONE, 0, -1),
         (Key::ArrowRight, Modifiers::NONE, 0, 1),
     ] {
+        if matches!(key, Key::ArrowLeft | Key::ArrowRight) {
+            let selection = cursor.map_or(length..length, |s| {
+                let r = s.as_sorted_char_range();
+                r.start.0..r.end.0
+            });
+            let whole = selection == (0..length);
+            let edge = if key == Key::ArrowLeft { 0 } else { length };
+            if !whole && (!selection.is_empty() || selection.start != edge) {
+                continue;
+            }
+        }
         if input.consume_key(modifiers, key) {
             if key == Key::Tab {
                 let n = (r * width + c)
@@ -271,6 +248,14 @@ fn navigation(
         }
     }
     None
+}
+
+fn size_count(count: usize) -> String {
+    if count == 1 {
+        "1 size".into()
+    } else {
+        format!("{count} sizes")
+    }
 }
 
 fn result(ui: &mut Ui, check: Option<&SizeCheck>) {
@@ -321,6 +306,9 @@ fn grid(
             .flat_map(|r| (0..shape[1]).map(move |c| [r, c]))
             .find(|&[r, c]| cell_id(r, c) == id)
     {
+        let cursor =
+            egui::TextEdit::load_state(ui.ctx(), id).and_then(|state| state.cursor.char_range());
+        let length = cell_text(t, r, c).chars().count();
         ui.input_mut(|input| {
             if let Some(i) = input.events.iter().position(
                 |e| matches!(e, egui::Event::Paste(text) if text.contains(['\n','\t','\r'])),
@@ -328,7 +316,7 @@ fn grid(
             {
                 *message = paste_cells(t, r, c, &text).err().unwrap_or_default();
             }
-            focus = navigation(input, [r, c], shape);
+            focus = navigation(input, [r, c], shape, cursor, length);
         });
         if focus.is_some() {
             ui.memory_mut(|m| m.move_focus(egui::FocusDirection::None));
@@ -408,6 +396,9 @@ fn grid(
                             }
                         });
                     }
+                    if response.gained_focus() && !response.changed() {
+                        select_cell(ui, cell_id(r, c), text);
+                    }
                     if response.gained_focus() || focus == Some([r, c]) {
                         response.scroll_to_me(None);
                     }
@@ -420,7 +411,7 @@ fn grid(
             }
         });
     if let Some([r, c]) = focus {
-        ui.memory_mut(|m| m.request_focus(cell_id(r, c)));
+        select_cell(ui, cell_id(r, c), cell_text(t, r, c));
     }
     t.active = t.rows[active].name.clone();
     if let Some(i) = copy {
@@ -431,7 +422,7 @@ fn grid(
         }
         row.name = format!("Size {n}");
         t.rows.insert(i + 1, row);
-        ui.memory_mut(|m| m.request_focus(cell_id(i + 1, 0)));
+        select_cell(ui, cell_id(i + 1, 0), &t.rows[i + 1].name);
     }
     if let Some(i) = remove {
         t.rows.remove(i);
@@ -444,6 +435,25 @@ fn grid(
         requested.active = t.rows[r].name.clone();
         requested
     })
+}
+
+fn cell_text(t: &SizeTable, r: usize, c: usize) -> &str {
+    if c == 0 {
+        &t.rows[r].name
+    } else {
+        &t.rows[r].cells[c - 1]
+    }
+}
+
+fn select_cell(ui: &Ui, id: egui::Id, text: &str) {
+    use egui::text::{CCursor, CCursorRange};
+    ui.memory_mut(|m| m.request_focus(id));
+    let mut state = egui::TextEdit::load_state(ui.ctx(), id).unwrap_or_default();
+    state.cursor.set_char_range(Some(CCursorRange::two(
+        CCursor::new(0),
+        CCursor::new(text.chars().count()),
+    )));
+    state.store(ui.ctx(), id);
 }
 
 fn paste_cells(t: &mut SizeTable, r: usize, c: usize, text: &str) -> Result<(), String> {

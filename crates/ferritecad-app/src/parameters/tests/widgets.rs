@@ -982,3 +982,58 @@ fn part_sizes_copy_paste_navigate_and_apply_together() {
     ui.press(&mut w, "Cancel check", true);
     rect(&ui.settle(&mut w), "Check cancelled.", true);
 }
+
+#[test]
+fn part_sizes_replace_a_selected_cell_then_move_within_unicode_text() {
+    let f = fixture();
+    let mut w = open(&f, Drawn::Mock);
+    let mut ui = Ui::new(&mut w);
+    let create = ui
+        .press(&mut w, "Create sizes from parameters", true)
+        .parameter
+        .expect("create");
+    assert!(apply(&mut w, create));
+    let tab = w.sessions.tab().key();
+    let table = w
+        .scene
+        .edit_source
+        .as_ref()
+        .expect("source")
+        .sizes
+        .as_ref()
+        .expect("table")
+        .id;
+    let cell = |c: usize| egui::Id::new(("size cell", tab, table, 1usize, c));
+    ui.press(&mut w, "Copy", true);
+    ui.settle(&mut w);
+    ui.frame(&mut w, vec![egui::Event::Text("Мал".into())]);
+    let focus = || ui.ctx.memory(|m| m.focused());
+    assert_eq!(focus(), Some(cell(0)));
+    let press = |ui: &mut Ui, w: &mut Window, k| {
+        ui.frame(w, vec![key(k, egui::Modifiers::NONE)]);
+    };
+    press(&mut ui, &mut w, egui::Key::ArrowLeft);
+    ui.frame(&mut w, vec![egui::Event::Text("с".into())]);
+    rect(&ui.settle(&mut w), "Масл", true);
+    press(&mut ui, &mut w, egui::Key::ArrowRight);
+    assert_eq!(ui.ctx.memory(|m| m.focused()), Some(cell(0)));
+    press(&mut ui, &mut w, egui::Key::ArrowRight);
+    assert_eq!(ui.ctx.memory(|m| m.focused()), Some(cell(1)));
+    ui.frame(&mut w, vec![egui::Event::Text("12".into())]);
+    for _ in 0..2 {
+        press(&mut ui, &mut w, egui::Key::ArrowLeft);
+        assert_eq!(ui.ctx.memory(|m| m.focused()), Some(cell(1)));
+    }
+    press(&mut ui, &mut w, egui::Key::ArrowLeft);
+    assert_eq!(ui.ctx.memory(|m| m.focused()), Some(cell(0)));
+    ui.frame(&mut w, vec![egui::Event::Text("New".into())]);
+    let edit = ui
+        .press(&mut w, "Apply sizes", true)
+        .parameter
+        .expect("apply");
+    let EditChange::SetSizes(t) = edit.change else {
+        unreachable!()
+    };
+    assert_eq!(t.rows[1].name, "New");
+    assert_eq!(t.rows[1].cells[0], "12");
+}

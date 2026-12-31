@@ -10,7 +10,7 @@ use ferritecad_jobs::{
 };
 use ferritecad_types::{CadError, ObjectId};
 use ferritecad_ui::{StlBodyRow, StlExportForm};
-pub(crate) use print::{finish_print, run_print};
+pub(crate) use print::{finish_print, open_in_default_app, run_print};
 
 /// Captured together, from the accepted scene/form, before the Save dialog.
 #[derive(Debug, Clone)]

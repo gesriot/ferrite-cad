@@ -133,6 +133,20 @@ fn open_closed_tight_and_extreme_bends() -> Result<()> {
         )?;
         verify(&mut k, &b, area * (80. + 10. * PI), 8 * sides)?;
         b.release_all(&mut k);
+        // The transported normal frame returns rotated at the seam.
+        let b = build(
+            &mut k,
+            add(
+                path(
+                    &[[0.; 3], [40., 0., 0.], [40., 40., 0.], [5., 50., 15.]],
+                    10.,
+                    true,
+                ),
+                round(wall),
+            ),
+        )?;
+        verify(&mut k, &b, area * 152.0150190480945, 8 * sides)?;
+        b.release_all(&mut k);
     }
     Ok(())
 }
@@ -613,6 +627,10 @@ fn pipe_parameters_and_bitwise_cache() -> Result<()> {
         assert!(
             bits(&b, &mut k)? == fresh,
             "{result:?} changed pipe volume or mesh bits"
+        );
+        assert_eq!(
+            b.pipe_axis(id(7)).expect("cached").length().to_bits(),
+            cold.pipe_axis(id(7)).expect("cold").length().to_bits()
         );
         assert!(
             cold.topology().features[&id(7)]
