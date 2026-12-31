@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: MIT
 #pragma once
+#include <BRepMesh_EdgeDiscret.hxx>
+#include <IMeshData_Model.hxx>
+#include <IMeshTools_CurveTessellator.hxx>
 #include <BRepTools_ReShape.hxx>
 #include <BRepBuilderAPI_Sewing.hxx>
 #include <BRepBuilderAPI_MakeFace.hxx>
@@ -226,4 +229,64 @@ TopoDS_Face shoulder(const gp_Ax2 &frame, const TopoDS_Wire &a, const TopoDS_Wir
   }
   throw std::runtime_error("Could not close the end of the thread.");
 }
+
+// At a partial thread's shoulder the circular stock and the helical profile
+// can be just 0.0001 mm apart. Their independent chord approximations can
+// cross. Refine the shared edges before either adjacent face is meshed.
+class ShoulderEdges final : public BRepMesh_EdgeDiscret {
+  static bool on_thread(const IMeshData::IEdgeHandle &edge) {
+    for (int i = 0; i < edge->PCurvesNb(); ++i) {
+      const auto &wall = edge->GetPCurve(i)->GetFace()->GetSurface();
+      if (wall->GetType() == GeomAbs_BSplineSurface && wall->UDegree() == degree &&
+          wall->VDegree() == 1) return true;
+    }
+    return false;
+  }
+
+  static void refine(const IMeshData::IFaceHandle &face, const IMeshTools_Parameters &params) {
+    if (face->WiresNb() != 2 || face->GetSurface()->GetType() != GeomAbs_Plane) return;
+    const auto &a = face->GetWire(0), &b = face->GetWire(1);
+    const auto &round = a->EdgesNb() == 1 ? a : b;
+    const auto &profile = a->EdgesNb() == 1 ? b : a;
+    if (round->EdgesNb() != 1 || profile->EdgesNb() < 4 || !on_thread(profile->GetEdge(0)))
+      return;
+    const BRepAdaptor_Curve rim(round->GetEdge(0)->GetEdge());
+    if (rim.GetType() != GeomAbs_Circle) return;
+    const auto circle = rim.Circle();
+    // The extrema of each linear flank occur at its ends. Use the actual
+    // clearance so larger allowances and finer requests keep their samples.
+    double gap = std::numeric_limits<double>::max();
+    for (int j = 0; j < profile->EdgesNb(); ++j) {
+      const auto &curve = profile->GetEdge(j)->GetCurve();
+      if (curve->ParametersNb() < 2) return;
+      for (int k : {0, curve->ParametersNb() - 1}) {
+        const double radius = circle.Location().Distance(curve->GetPoint(k));
+        gap = std::min(gap, std::abs(radius - circle.Radius()));
+      }
+    }
+    if (gap <= Precision::Confusion()) return;
+    const double limit = 0.4 * gap;  // less than half the gap on each side
+    for (const auto &wire : {a, b}) {
+      for (int j = 0; j < wire->EdgesNb(); ++j) {
+        const auto &edge = wire->GetEdge(j);
+        if (edge->GetDeflection() <= limit) continue;
+        edge->SetDeflection(limit);
+        edge->Clear(false);
+        Tessellate3d(edge, CreateEdgeTessellator(edge, params), true);
+        Tessellate2d(edge, true);
+      }
+    }
+  }
+
+  bool performInternal(const Handle(IMeshData_Model) &model,
+                       const IMeshTools_Parameters &params,
+                       const Message_ProgressRange &range) override {
+    if (!BRepMesh_EdgeDiscret::performInternal(model, params, range)) return false;
+    for (int i = 0; i < model->FacesNb(); ++i) {
+      if (!range.More()) return false;
+      refine(model->GetFace(i), params);
+    }
+    return true;
+  }
+};
 } // namespace thread_wall

@@ -184,11 +184,7 @@ FcOcctStatus drawing_lines(FcOcctSession *session, const FcOcctDrawingPart *part
         BRepMesh_IncrementalMesh mesh;
         mesh.SetShape(shape);
         mesh.ChangeParameters() = params;
-        Handle(BRepMesh_Context) context = new BRepMesh_Context(IMeshTools_MeshAlgoType_Watson);
-        if (batch)
-          context->SetFaceDiscret(new BRepMesh_FaceDiscret(new PerforatedFactory));
-        else
-          context->SetFaceDiscret(new BRepMesh_FaceDiscret(new ferritecad::SplineMeshFactory));
+        auto context = mesh_context(batch);
         Handle(DrawingIndicator) indicator =
             new DrawingIndicator(cancel, token, progress, output, i, count);
         mesh.Perform(context, indicator->Start());
