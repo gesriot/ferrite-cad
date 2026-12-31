@@ -61,6 +61,7 @@ pub enum ModelEdit {
     EditPlane,
     /// Edit a saved Sweep, including one that failed to build.
     EditSweep,
+    EditPipe,
     /// Create an extrusion from the accepted sketch profile.
     Extrude,
     /// Create a revolution from the accepted sketch profile.
@@ -123,6 +124,7 @@ impl ModelEdit {
             Self::EditCombine => "Edit Combine…",
             Self::EditPlane => "Edit plane…",
             Self::EditSweep => "Edit Sweep…",
+            Self::EditPipe => "Edit Pipe…",
             Self::EditHelix => "Edit Helix…",
             Self::Extrude => "Extrude…",
             Self::Revolve => "Revolve…",

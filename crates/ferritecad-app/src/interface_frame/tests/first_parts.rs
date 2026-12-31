@@ -8,6 +8,7 @@ use std::fs;
 mod capture;
 mod drawing;
 mod geometry;
+mod pipe;
 mod random_hands;
 
 const SIZE: (u32, u32) = (1792, 960);

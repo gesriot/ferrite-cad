@@ -422,6 +422,35 @@ impl Sheet {
                     location.scale,
                 )
             };
+            // Keep the bends intact. The generic symmetry axes above are straight.
+            for pipe in &mut model.pipes {
+                for span in &pipe.spans {
+                    let points: Vec<_> = span
+                        .iter()
+                        .map(|&p| place(super::project(v.view, p)))
+                        .collect();
+                    let length = points
+                        .windows(2)
+                        .map(|w| norm(sub(w[0], w[1])))
+                        .sum::<f64>();
+                    if length < 1e-7 {
+                        continue;
+                    }
+                    if pipe.leader.is_none_or(|(len, _)| length > len) {
+                        let k = points.len() / 2;
+                        let mid = if points.len().is_multiple_of(2) {
+                            step(points[k - 1], sub(points[k], points[k - 1]), 0.5)
+                        } else {
+                            points[k]
+                        };
+                        pipe.leader = Some((length, mid));
+                    }
+                    v.strokes.push(super::Stroke {
+                        kind: LineKind::Center,
+                        points,
+                    });
+                }
+            }
             for (&target, s) in &model.members {
                 context.check_cancelled()?;
                 if let Some(pick) = s.pick(target, v.view, place, location.scale) {
@@ -1320,6 +1349,40 @@ impl Sheet {
                 caption.at = at;
             }
             occupied.push(caption.bounds());
+        }
+        for pipe in &self.model.pipes {
+            let Some((_, tip)) = pipe.leader else {
+                continue;
+            };
+            let mut note = Annotation {
+                label: Label::new(tip, format!("Ø{}", self.length(pipe.diameter)), 2.5),
+                value: Some(pipe.diameter),
+                lines: vec![],
+            };
+            // Try short leaders first and avoid the frame, geometry and existing notes.
+            let directions = [
+                [1., -1.],
+                [-1., -1.],
+                [1., 1.],
+                [-1., 1.],
+                [1., 0.],
+                [-1., 0.],
+                [0., 1.],
+                [0., -1.],
+            ];
+            let place = (3..=(w.max(h) / 4.) as i32).any(|i| {
+                directions.iter().any(|&dir| {
+                    note.label.at = step(tip, dir, f64::from(i) * 4.);
+                    let b = note.label.bounds();
+                    b.fits(self.plan.size) && !occupied.iter().any(|o| o.overlaps(b))
+                })
+            });
+            if place {
+                note.leader(tip);
+                occupied.push(note.label.bounds());
+                lines.extend(note.lines);
+                labels.push(note.label);
+            }
         }
         Page {
             size: self.plan.size,

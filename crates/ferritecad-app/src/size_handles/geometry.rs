@@ -78,7 +78,7 @@ impl Anchor {
         let drawing = |id| scene.sketches?.presentation(scene.edit_source?, id);
         let visible = |i| visible.shows(i, snapshot);
         match self {
-            Move(..) => None,
+            Move(..) | Pipe(_) | LocalBend(_) | Station(..) => None,
             Face(face, _) | Offset(face) => {
                 let sign = if let Face(_, s) = self { s } else { 1. };
                 visible(snapshot.definition_of_face(face)?).then_some(())?;

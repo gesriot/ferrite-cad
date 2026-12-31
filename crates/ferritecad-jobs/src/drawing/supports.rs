@@ -167,8 +167,16 @@ impl Support {
     }
 }
 
+#[derive(Debug)]
+pub(super) struct Pipe {
+    pub diameter: f64,
+    pub spans: Vec<Vec<[f64; 3]>>,
+    pub leader: Option<(f64, [f64; 2])>,
+}
+
 #[derive(Debug, Default)]
 pub(super) struct Model {
+    pub pipes: Vec<Pipe>,
     pub threads: BTreeSet<ObjectId>,
     pub cut: Option<ferritecad_document::SectionView>,
     pub profiles: Vec<ferritecad_kernel::DrawingSection>,

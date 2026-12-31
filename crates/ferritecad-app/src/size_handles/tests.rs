@@ -365,3 +365,13 @@ fn native_inclined_fillet_in_both_units() -> Result<()> {
 fn native_inclined_chamfer_in_both_units() -> Result<()> {
     inclined_dimension("Chamfer", 1, None)
 }
+
+pub(crate) fn drag_size(w: &mut Window, slot: usize, mm: f32) {
+    let a = arrow(w, slot);
+    move_by(w, a, mm);
+    assert!(
+        w.creates
+            .sketch
+            .pointer(&mut w.input, &mouse(ElementState::Released), false)
+    );
+}

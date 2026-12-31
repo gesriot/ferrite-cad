@@ -147,6 +147,31 @@ fn reverse(mut r: Run) -> Result<Run> {
     Ok(r)
 }
 
+impl RebuildResult {
+    /// Resolve a station without constructing the tool, including an incomplete draft.
+    pub fn pipe_point(
+        &self,
+        object: ObjectId,
+        source: DatumReference,
+        kernel: &mut (impl GeometryKernel + ?Sized),
+        context: &OperationContext,
+    ) -> Result<P> {
+        crate::datum::path_point(self, object, source, kernel, context)
+    }
+
+    /// Use the accepted model edge chain for the path overlay.
+    pub fn pipe_edges(
+        &self,
+        object: ObjectId,
+        seed: DatumReference,
+        reversed: bool,
+        kernel: &mut (impl GeometryKernel + ?Sized),
+        context: &OperationContext,
+    ) -> Result<Vec<Run>> {
+        chain(object, seed, reversed, self, kernel, context).map(|(runs, _)| runs)
+    }
+}
+
 fn chain(
     id: ObjectId,
     seed: DatumReference,

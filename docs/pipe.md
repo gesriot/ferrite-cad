@@ -5,6 +5,27 @@ radius. Set the thickness to zero for a rod. Each bend is tangent to
 both straight runs. Use the radius of the centreline, greater than half
 the outside diameter. Leave enough straight length on each side.
 
+## In the window
+
+1. Open **Pipe…** beside **Sweep** on the Model ribbon. Choose **New body**,
+   **Add** or **Cut**. For a spatial Sweep pick a sketch in the section list.
+2. Set **Diameter**, **Wall** and **Bend**. **Add point** creates a row for
+   absolute X, Y and Z. Click a model vertex, circular rim or sketch point
+   to start a row of offsets. Hold Shift to prefer the sketch. A value in
+   **R** overrides the common bend radius at that corner.
+3. Select a row or a numbered point. Drag its coloured arrows to move it.
+   The gold arrows change the diameter and bend radius. Click **+** on a
+   segment or use **Insert** to split it. **Delete** removes the selected
+   point. Switch on **Closed path** to join the ends.
+4. For a path already on the part, switch to **Edge chain** and click one
+   straight or circular edge. **Reverse** swaps the start and finish.
+5. Check the axis and developed length. **Preview** controls the solid.
+   Enter applies the operation, Escape cancels it and Space repeats the
+   last command. Use **Edit Pipe…** in the model tree to revise the path.
+
+On a drawing sheet, round pipes show their projected centreline and
+outside diameter in the sheet units.
+
 ## Command line
 
 This edit makes a hollow handrail with two bends in different planes.

@@ -28,6 +28,9 @@ pub(crate) enum Anchor {
     Offset(FacePickId),
     Body(ObjectId, f64),
     Move(ObjectId, usize),
+    Station(StableEntityId, usize),
+    LocalBend(StableEntityId),
+    Pipe(usize),
 }
 
 pub(crate) struct Field<'a> {
@@ -133,7 +136,10 @@ impl Drag {
             return;
         }
         let ticks = ((self.initial + delta) / unit / grid).round();
-        let signed = matches!(field.anchor, Anchor::Move(..) | Anchor::Offset(_));
+        let signed = matches!(
+            field.anchor,
+            Anchor::Move(..) | Anchor::Offset(_) | Anchor::Station(..)
+        );
         let value = (if signed { ticks } else { ticks.max(1.) }) * grid + 0.;
         let precision = (-grid.log10() - 1e-10).ceil().max(0.) as usize;
         let number = format!("{value:.precision$}");
@@ -181,6 +187,9 @@ impl Handles {
 
 impl Editor {
     fn field(&mut self, slot: usize) -> Option<Field<'_>> {
+        if self.pipe.active() {
+            return self.pipe.size(slot);
+        }
         if self.placement.active() {
             return self.placement.size(slot);
         }
@@ -318,4 +327,4 @@ impl Editor {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

@@ -54,6 +54,7 @@ tools! {
         Text("Text…", Text, "Emboss or engrave text on the selected planar face.", ""),
         Hole("Hole…", Hole, "Make holes at sketch points.", "H"),
         Sweep(ModelEdit::Sweep.label(), Sweep, "Carry a section along a path.", ""),
+        Pipe("Pipe…", Pipe, "Bend a tube, rod or sketch section through points or along edges.", ""),
         Loft(ModelEdit::Loft.label(), Loft, "Join a series of profiles into a solid.", ""),
         Helix(ModelEdit::Helix.label(), Helix, "Sweep a section along a helix.", ""),
     ],
@@ -160,6 +161,7 @@ enum Start<'a> {
     Lettering(ObjectId, &'a EntityMeaning, SketchPlane),
     Edit(ObjectId),
     Sweep(ObjectId, crate::sweeps::Kind),
+    Pipe,
     Rib(ObjectId),
     Boss(ObjectId),
     Hole(ObjectId),
@@ -317,6 +319,7 @@ impl<'frame, 'a> Context<'frame, 'a> {
                 })
             }
             Parameters => Ok(Start::Table),
+            Pipe => Ok(Start::Pipe),
             Plane => Ok(Start::Plane),
             Move | Copy | Split => {
                 let id = self.body(source)?;
@@ -538,8 +541,8 @@ impl<'frame, 'a> Context<'frame, 'a> {
             Split => Next::Split,
             Combine => Next::Combine,
             Cut => Next::Cut,
-            Text | Keep | Plane | Sketch | Parameters | Rib | Boss | Block | Cylinder | Sphere
-            | Cone | Torus => {
+            Pipe | Text | Keep | Plane | Sketch | Parameters | Rib | Boss | Block | Cylinder
+            | Sphere | Cone | Torus => {
                 return None;
             }
         })
@@ -694,6 +697,7 @@ impl Press<'_> {
             }
             Start::Keep => editor.keep_solids.choose(),
             Start::Table => editor.parameters.begin(source),
+            Start::Pipe => editor.pipe.begin(path, source, None),
             Start::Plane => editor.planes.begin(path, source, None),
             Start::Place(body, link) => editor.placement.begin(path, source, body, link),
             Start::Split(body) => editor.split.begin(path, source, body),

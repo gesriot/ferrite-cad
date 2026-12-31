@@ -191,6 +191,9 @@ pub(super) fn layout(
         placement = workspace::place_view(input, region, bounds, viewport_ready);
         if placement.is_ok() && !region.is_empty() && snapshot.bounds().is_none() {
             placement = view.sections.sketch.sweeps.fit_inputs(input);
+            if placement.is_ok() {
+                placement = view.sections.sketch.pipe.fit(input);
+            }
         }
         if placement.is_ok() && !start {
             placement =
@@ -265,6 +268,12 @@ pub(super) fn layout(
                         input.section.map(|view| view.plane()),
                     );
                 }
+            }
+            if !view.sections.sketch.preview.whole {
+                view.sections
+                    .sketch
+                    .pipe
+                    .paint(ui.ctx(), input.camera(), region);
             }
             answers.translation = view.sections.sketch.paint_sizes(
                 ui.ctx(),
