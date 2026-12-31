@@ -3,8 +3,10 @@
 
 ## Lighten a plate
 
-Choose **Grid…** in Faces. Pick the top of a flat plate. Try **Hexagon**
-with a 6 mm opening, 1 mm wall and 2 mm margin. Preview and **Apply**.
+Choose **Grid…** in Faces. Pick the top of a flat plate. The cell size,
+wall and margin start smaller on narrow faces. On a 60 × 40 mm plate,
+try **Hexagon** with a 6 mm opening, 1 mm wall and 2 mm margin.
+Preview and **Apply**.
 Edit the grid to try **Circle**, **Square** or **Triangle**.
 
 - Cell size is the diameter of the largest circle that fits inside the
@@ -22,14 +24,16 @@ Edit the grid to try **Circle**, **Square** or **Triangle**.
 
 ## Join two plates
 
-Make two 20 × 40 × 3 mm plates touching along their 40 mm ends. Choose
-the first body and **Joint…** in Faces. Select its rectangular end and
-the matching end on the other plate. For a buried face use the pick
-prompt with Left, Right and Enter, or hide one body at a time.
+Make two 20 × 40 × 3 mm plates touching along their 40 mm ends. Hide
+the second plate to expose the joint. Choose **Joint…** in Faces and
+click the first plate’s rectangular end. Check the suggested matching
+end. If several faces could fit, pick the other end yourself. You can
+focus the pick prompt and use Left, Right and Enter for a buried face.
 
-1. Set Count to 4 and Width to 0. The four fingers are 5 mm wide and
-   project by the plate thickness. To specify width instead, enter 0
-   for Count and, for example, 4 mm for Width. The row stays centred.
+1. Use **By count** for four fingers on this plate. Each finger is
+   5 mm wide and projects by the plate thickness. To specify the width
+   directly, choose **By width** and enter, for example, 4 mm.
+   The row stays centred.
 2. Set Clearance to 0.2 mm for that much play at each side and at the
    tip. Try a 0.5 mm cutter radius for dogbone relief in the two inside
    corners of each socket. Zero leaves square corners.

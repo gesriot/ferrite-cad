@@ -329,6 +329,9 @@ impl WindowFrame {
                 &mut gpu.picture,
                 &mut w.scene.sketches,
                 &w.creates.sketch.viewport,
+                &w.scene.visibility,
+                &w.scene.catalogue,
+                w.scene.edit_source.as_ref(),
             )
             .expect("synchronise sketch drawing");
             w.creates.sketch.viewport.look(&mut w.input);

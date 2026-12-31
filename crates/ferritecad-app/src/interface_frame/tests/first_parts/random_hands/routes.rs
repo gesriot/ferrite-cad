@@ -347,13 +347,18 @@ pub(super) const FEATURES: &[(&str, &str, &str)] = &[
     (
         "snap",
         "",
-        "5v;a;#-6,0,0;3v;a;#0,0,10;Ledge;Window;Apply;undo;redo",
+        "!Snap…;5v;a;#-6,0,0;3v;a;#0,4,10;#0,-6,9;Ledge;Window;Apply;undo;redo",
     ),
-    ("honeycomb", "", "5v;a;#30,20,10;Apply;undo;redo"),
-    ("joint", "", "+Count;=3;Apply;undo;redo"),
+    ("honeycomb", "", "!Grid…;5v;a;#30,20,10;Apply;undo;redo"),
+    (
+        "joint",
+        "",
+        "!Joint…;4v;a;#0,0,1.5;+Count;=3;Apply;undo;redo",
+    ),
     (
         "grid",
         "",
-        "5v;a;#30,20,10;Square;Circle;Triangle;Through;Apply;undo;redo",
+        "!Grid…;5v;a;#30,20,10;Square;Circle;Triangle;Through;Apply;undo;redo",
     ),
+    ("lip", "", "!Lip…;5v;a;#0,-18.5,0;Apply;undo;redo"),
 ];

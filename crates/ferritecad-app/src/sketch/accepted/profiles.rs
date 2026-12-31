@@ -143,6 +143,7 @@ impl Accepted {
             let drawings = self
                 .presentations
                 .iter()
+                .filter(|drawing| !self.hidden_profiles.contains(&drawing.sketch()))
                 .map(|drawing| {
                     let plane = drawing.plane();
                     let mut ends = std::collections::BTreeMap::<_, Vec<usize>>::new();

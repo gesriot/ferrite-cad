@@ -11,10 +11,11 @@ separate for printing. See [the design decision](decisions/0063-print-details.md
    and the underside of the lid must meet, with opposite outward normals.
    Use a constant-width wall. Straight runs can meet at corners. Join
    circular arcs tangentially. A connector opening needs two square ends.
-2. Select the housing and choose **Lip…**. Pick the wall end,
-   then the underside of the lid. For hidden faces, focus the pick prompt,
-   use Left and Right to browse and press Enter to choose. Picking on the
-   same body again replaces its face.
+2. Hide the lid to expose the rim. Choose **Lip…** and click the wall
+   end. Check the suggested lid face. If several faces could fit, choose
+   the underside yourself. Focus the pick prompt, use Left and Right
+   to browse and press Enter to choose a hidden face. Clicking another
+   face on the same body replaces its pick.
 3. For a 3 mm wall and a 4 mm lid, try 1.5 mm height, 1 mm thickness,
    0.2 mm clearance, 2° draft and a 0.1 mm top radius. The groove is
    1.4 mm wide at its mouth and 1.7 mm deep. Clearance applies on

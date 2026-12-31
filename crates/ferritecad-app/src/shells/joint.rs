@@ -7,6 +7,9 @@ use ferritecad_document::JointDimensions;
 pub(super) struct Form {
     pub selection: lip::Selection,
     sockets: ObjectId,
+    fitted: bool,
+    by_width: bool,
+    other: String,
     count: Field,
     width: Field,
     pub clearance: Field,
@@ -20,11 +23,30 @@ impl Form {
         Box::new(Self {
             selection: lip::Selection::new(source),
             sockets: ObjectId::new(),
+            other: String::new(),
+            fitted: false,
+            by_width: id
+                .and_then(|id| source.expression_slot(id, ExpressionSlot::JointWidth))
+                .is_some_and(|s| s.expression.value() > 0.),
             count: field(ExpressionSlot::JointCount, 4.),
             width: field(ExpressionSlot::JointWidth, 0.),
             clearance: field(ExpressionSlot::JointClearance, 0.2),
             radius: field(ExpressionSlot::JointRadius, 0.),
         })
+    }
+
+    pub fn fit(&mut self, stock: &fitting::Stock, face: fitting::Face) {
+        self.selection.suggest(stock, face, true);
+        if std::mem::replace(&mut self.fitted, true) {
+            return;
+        }
+        let [a, b] = stock.spans(face);
+        let count = (a.max(b) / 10.).round().clamp(1., 1000.);
+        let gap = 0.2_f64.min(a.max(b) / (8. * count));
+        self.clearance.text = crate::quantity::shown(gap, self.clearance.unit);
+        if !self.by_width {
+            self.count.text = count.to_string();
+        }
     }
 
     pub fn pair(
@@ -79,16 +101,41 @@ impl Form {
             })
     }
     pub fn draw(&mut self, ui: &mut egui::Ui) -> bool {
-        ui.label("Set either Count or Width to zero. The joint uses the other value.");
+        let old = self.by_width;
         ui.horizontal(|ui| {
-            ui.label("Count");
-            ui.add(ferritecad_ui::number(
-                egui::TextEdit::singleline(&mut self.count.text).desired_width(82.),
-            ))
-            .changed()
-        })
-        .inner
-            | self.width.draw(ui, "Width")
+            ui.radio_value(&mut self.by_width, false, "By count");
+            ui.radio_value(&mut self.by_width, true, "By width");
+        });
+        if old != self.by_width {
+            // Only one input can drive the joint. Keep the other text, including
+            // a saved formula, available if the user switches back.
+            let (inactive, active, default) = if self.by_width {
+                (&mut self.count, &mut self.width, 5.)
+            } else {
+                (&mut self.width, &mut self.count, 4.)
+            };
+            let previous = std::mem::replace(&mut inactive.text, "0".into());
+            active.text = if self.other.is_empty() {
+                crate::quantity::shown(default, active.unit)
+            } else {
+                std::mem::take(&mut self.other)
+            };
+            self.other = previous;
+        }
+        let changed = if self.by_width {
+            self.width.draw(ui, "Width")
+        } else {
+            ui.horizontal(|ui| {
+                ui.label("Count");
+                ui.add(ferritecad_ui::number(
+                    egui::TextEdit::singleline(&mut self.count.text).desired_width(82.),
+                ))
+                .changed()
+            })
+            .inner
+        };
+        (old != self.by_width)
+            | changed
             | self.clearance.draw(ui, "Clearance")
             | self.radius.draw(ui, "Cutter radius")
     }

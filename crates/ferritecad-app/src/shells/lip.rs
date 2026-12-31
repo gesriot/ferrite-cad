@@ -7,6 +7,7 @@ use ferritecad_document::LipDimensions;
 pub(super) struct Form {
     pub selection: Selection,
     groove: ObjectId,
+    fitted: bool,
     pub height: Field,
     thickness: Field,
     clearance: Field,
@@ -21,12 +22,36 @@ impl Form {
         Box::new(Self {
             selection: Selection::new(source),
             groove: ObjectId::new(),
+            fitted: false,
             height: field(ExpressionSlot::LipHeight, 1.5),
             thickness: field(ExpressionSlot::LipThickness, 1.),
             clearance: field(ExpressionSlot::LipClearance, 0.2),
             draft: field(ExpressionSlot::LipDraft, 0.),
             fillet: field(ExpressionSlot::LipFillet, 0.),
         })
+    }
+
+    pub fn fit(&mut self, stock: &fitting::Stock, face: fitting::Face) {
+        self.selection.suggest(stock, face, false);
+        if !self.fitted
+            && let Some(width) = stock.band_width(face)
+        {
+            self.fitted = true;
+            // The strip estimate uses tessellated arcs. Round the suggestion
+            // to avoid displaying chord error as a design dimension.
+            let scale = ((width / 3.).min(1.) * 100.).round().max(1.) / 100.;
+            self.thickness.text = crate::quantity::shown(scale, self.thickness.unit);
+            self.clearance.text = crate::quantity::shown(0.2 * scale, self.clearance.unit);
+            let depth = self
+                .selection
+                .lid
+                .as_ref()
+                .and_then(|(_, p)| stock.faces.get(&p.reference.meaning))
+                .and_then(|&lid| stock.thickness(lid, stock.centre(lid)))
+                .unwrap_or(5.);
+            self.height.text =
+                crate::quantity::shown((1.5 * scale).min(depth * 0.5), self.height.unit);
+        }
     }
 
     pub fn pair(
@@ -110,6 +135,7 @@ pub(super) enum Pair {
 pub(super) struct Selection {
     targets: Vec<EdgeTarget>,
     pub lid: Option<(EdgeTarget, PickedEntity)>,
+    suggested: bool,
 }
 
 impl Selection {
@@ -121,8 +147,20 @@ impl Selection {
                 .filter_map(|c| c.target.clone())
                 .collect(),
             lid: None,
+            suggested: false,
         }
     }
+    pub fn suggest(&mut self, stock: &fitting::Stock, face: fitting::Face, joint: bool) {
+        if self.lid.is_some() && !self.suggested {
+            return;
+        }
+        self.lid = stock.mate(face, joint).and_then(|(body, other)| {
+            let target = self.targets.iter().find(|t| t.body == body)?;
+            Some((target.clone(), other))
+        });
+        self.suggested = self.lid.is_some();
+    }
+
     pub fn pick(
         &mut self,
         pair: Pair,
@@ -150,6 +188,8 @@ impl Selection {
                 Pair::Joint => "Choose the matching end of the second plate.",
                 Pair::Lip => "Choose the facing end of the lid on another body.",
             }
+        } else if self.suggested {
+            "Matching face selected. Click another face to replace it."
         } else {
             "Click another face on either body to replace it."
         });
@@ -171,6 +211,7 @@ impl Selection {
                 rim.clear();
                 rim.push(face);
             } else {
+                self.suggested = false;
                 self.lid = Some((target.clone(), face));
             }
             changed = true;

@@ -2530,6 +2530,18 @@ fn hovered_at(hit: Hit) -> Hovered {
     Hovered::Nothing
 }
 
+// A hidden tree or export row can still be under the cursor.
+fn visible_hover(answer: Hovered, snapshot: &RenderSnapshot, visibility: &Visibility) -> Hovered {
+    if answer
+        .definition(snapshot)
+        .is_some_and(|i| !visibility.shows(i, snapshot))
+    {
+        Hovered::Nothing
+    } else {
+        answer
+    }
+}
+
 /// Records what the pointer is over, and says whether anything changed.
 ///
 /// Answered through the picture that is on screen, so a question about a
@@ -5712,7 +5724,9 @@ impl App {
             .split
             .hover(model, model.prepared.snapshot(), answer);
         let answer = self.creates.sketch.command_hover(answer, model);
-        if hover(&mut model.hovered, model.prepared.snapshot(), answer) {
+        let snapshot = model.prepared.snapshot();
+        let answer = visible_hover(answer, snapshot, &model.visibility);
+        if hover(&mut model.hovered, snapshot, answer) {
             self.input.request_redraw();
         }
     }
@@ -5996,6 +6010,9 @@ impl Live {
             &mut scene.prepared,
             &mut scene.sketches,
             &sections.sketch.viewport,
+            &scene.visibility,
+            &scene.catalogue,
+            scene.edit_source.as_ref(),
         )?;
         if sections.sketch.viewport.needs_face_extent() {
             sections

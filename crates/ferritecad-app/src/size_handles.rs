@@ -2,6 +2,7 @@
 //! One tab owns the hit targets, captured screen tangent and preview sample.
 //! A drag changes only the text the ordinary operation form will validate.
 mod geometry;
+pub(crate) use geometry::vertices;
 mod paint;
 pub(crate) use paint::View;
 
@@ -31,6 +32,7 @@ pub(crate) enum Anchor {
     Station(StableEntityId, usize),
     LocalBend(StableEntityId),
     Pipe(usize),
+    Snap(usize),
 }
 
 pub(crate) struct Field<'a> {
@@ -139,7 +141,7 @@ impl Drag {
         let ticks = ((self.initial + delta) / unit / grid).round();
         let signed = matches!(
             field.anchor,
-            Anchor::Move(..) | Anchor::Offset(_) | Anchor::Station(..)
+            Anchor::Move(..) | Anchor::Offset(_) | Anchor::Station(..) | Anchor::Snap(1)
         );
         let value = (if signed { ticks } else { ticks.max(1.) }) * grid + 0.;
         let precision = (-grid.log10() - 1e-10).ceil().max(0.) as usize;
@@ -207,13 +209,15 @@ impl Editor {
         if self.boss.active() {
             return self.boss.size(slot);
         }
+        if self.shells.active() {
+            return self.shells.size(slot);
+        }
         if slot != 0 {
             return None;
         }
         self.sweeps
             .size()
             .or_else(|| self.rib.size())
-            .or_else(|| self.shells.size())
             .or_else(|| self.fillets.size())
             .or_else(|| self.chamfers.size())
     }

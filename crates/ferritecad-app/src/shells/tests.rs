@@ -907,20 +907,40 @@ fn snap_style_and_clearance_change_both_preview_meshes_and_allow_high_strain() -
     let mut k = OcctKernel::new()?;
     let [base, wall] = faces(&doc, &mut k)?;
     doc.close()?;
-    let mut w = open(&source, Drawn::Native);
+    let mut w = Window::new(Drawn::Native, None);
+    let (scene, tab) =
+        crate::sessions::open_for_view(w.private.path(), &source, &OperationContext::default())?;
+    let model = tab.current().path().to_owned();
+    let mut accepted = None;
+    w.present_with(
+        &model,
+        Ok(scene),
+        crate::sessions::Bind::Open(Box::new(tab)),
+        |s, _| {
+            accepted = Some(s);
+            Ok(())
+        },
+    )?;
     enter(&mut w, part(2), ModelEdit::Snap);
-    let scene = w.picture(&path(&w)).expect("scene");
-    let picker = w.creates.sketch.shells.picker().expect("picker");
-    for (i, item) in scene.catalogue.iter().enumerate() {
-        if let ferritecad_scene::SceneItem::Body(body) = item.item {
-            picker.index_body_faces(&scene.snapshot, i, &scene.faces, body);
-        }
-    }
+    let snapshot = accepted.expect("accepted picture");
+    let v = Some(version(&w));
+    w.creates
+        .sketch
+        .shells
+        .picker()
+        .expect("face picker")
+        .bind_snapshot(&w.scene, &snapshot, v);
+    w.creates.sketch.shells.bind_stock(&w.scene, &snapshot);
     let mut ui = Ui::new(&mut w);
     pick(&mut w, &mut ui, base);
     assert!(ui.preview.is_none());
     pick(&mut w, &mut ui, wall);
-    ui.type_value(&mut w, "1.5", "2.5");
+    assert!(
+        text(&ui.settle(&mut w))
+            .iter()
+            .any(|s| s.contains("PC/ABS") && !s.contains("Warning"))
+    );
+    ui.type_value(&mut w, "1.5", "3");
     assert!(
         text(&ui.settle(&mut w))
             .iter()

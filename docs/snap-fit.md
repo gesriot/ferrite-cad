@@ -7,23 +7,29 @@ or catches behind a ledge on a second body. Both bodies stay printable.
 1. Place the base under XY, with its top at Z = 0. Put a 3 mm upright
    wall on the positive X side of X = 0. Make the wall 20 mm high.
    Leave at least 4 mm of base to the left of the wall.
-2. Choose the base and **Snap…** in Faces. Pick the top, then the inside
-   wall. For a hidden face, focus the pick prompt and use Left, Right
-   and Enter. To replace a pick, click the same body again.
-3. Enter the point where the wall plane meets the base plane. X and Y
-   start at the projected world origin. X follows projected world X
-   (world Y for a normal within about 8° of ±X). Y is the outward normal
-   crossed with X. Direction turns from X toward Y and points into the
-   wall. For this example use 0, 0 and 0°.
-4. Try length 10, thickness 1.5, width 5, reach 1 and clearance 0.2 mm.
-   Length ends where the tooth starts. Entry (30°) and release (60°)
-   are measured from the arm. The tooth adds 2.31 mm to its length.
-   Choose **Window** for a through opening in a parallel-sided wall,
-   or **Ledge** for a raised stop. The arm moves back to clear the stop.
-5. Set Count to 2 and Pitch to 10 mm for a row along positive Y.
-   The row turns with Direction. Each instance needs a complete footprint.
-   Check the strain estimate, preview and **Apply**. Undo removes the pair.
+2. Choose **Snap…** in Faces. Click the top of the base, then the inside
+   wall near the intended hook. The faces must meet at 90°. The hook
+   starts on their intersection, facing into the wall. For a hidden face,
+   focus the pick prompt and use Left, Right and Enter. With no click
+   position the hook starts near the middle of the wall.
+3. Click the wall again or drag **Slide** along it. The dots mark the
+   hook positions. Increase Count to make a row and drag **Pitch** to
+   change the spacing. The row runs along the base normal crossed with
+   the hook direction. Leave room for all the hooks and their clearances.
+4. Check the suggested sizes against your part. The initial arm and tooth
+   scale with the wall thickness and available room. Drag **Length** to
+   move the start of the tooth. Entry (30°) and release (60°) are measured
+   from the arm. A 1 mm reach adds 2.31 mm to its length. Choose **Window**
+   for a through opening in a parallel-sided wall, or **Ledge** for a
+   raised stop. The arm moves back to clear the stop.
+5. Check the strain estimate, preview and **Apply**. Undo removes the pair.
    **Edit Hook…** changes both parts. **Edit Catch…** replaces the wall.
+
+For an exact location, expand **Position**. X and Y start at the projected
+world origin. X follows projected world X (world Y for a normal within
+about 8° of ±X). Y is the outward normal crossed with X. Direction turns
+from X toward Y. These values are stored as dimensions. If a later edit
+moves the wall plane, check the position again.
 
 The strain warning is advisory. Unknown materials show the strain without
 a limit. See [the estimate and limits](decisions/0063-print-details.md#snap-fit).
