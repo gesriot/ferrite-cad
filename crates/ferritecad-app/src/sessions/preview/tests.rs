@@ -294,6 +294,15 @@ fn preview_reports_a_calculation_only_after_one_is_scheduled() {
     let deadline = w.sessions.preview(Some(input), now, |_, _| panic!("early"));
     assert!(deadline.is_some());
     assert_eq!(shown(&w), ["Calculating preview…"]);
+    let ctx = egui::Context::default();
+    w.sessions.status.clear();
+    let (line, other) = w.sessions.activity_rows(&ctx, "plate.fcad");
+    assert!(line.contains("plate.fcad") && line.contains("Calculating preview"));
+    assert!(other.is_empty());
+    w.sessions.cancel_preview();
+    let (line, other) = w.sessions.activity_rows(&ctx, "plate.fcad");
+    assert_eq!(line, "plate.fcad");
+    assert!(other.is_empty());
 }
 
 #[test]

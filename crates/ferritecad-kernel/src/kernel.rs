@@ -629,6 +629,17 @@ pub trait GeometryKernel {
         context: &OperationContext,
     ) -> Result<Mesh>;
 
+    /// Display meshes may choose other diagonals within the same boundaries.
+    /// File writers always use the ordinary tessellation.
+    fn tessellate_for_view(
+        &mut self,
+        shape: ShapeHandle,
+        params: &TessellationParams,
+        context: &OperationContext,
+    ) -> Result<Mesh> {
+        self.tessellate(shape, params, context)
+    }
+
     /// Serialises a shape together with sub-shapes to be found again.
     ///
     /// Returns one [`ArchiveSlot`] per requested sub-shape, in the order given.

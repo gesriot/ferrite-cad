@@ -147,4 +147,6 @@ struct FcOcctSession {
   ferritecad::PassCounts pass_counts;
   bool force_serial_booleans = false;
   bool force_serial_mesh = false;
+  // Only the native fault-injection test installs this observer.
+  void (*after_batch_mesh)(const TopoDS_Shape &) = nullptr;
 };

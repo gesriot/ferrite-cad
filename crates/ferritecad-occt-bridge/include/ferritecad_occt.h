@@ -844,8 +844,9 @@ FcOcctStatus fc_occt_shape_is_valid(FcOcctSession *session, uint64_t shape,
                                     FcOcctError *out_error) FC_OCCT_NOEXCEPT;
 
 /*
- * Triangulates a shape in a single pass, reporting which face, edge and vertex
- * each element belongs to.
+ * Triangulates a shape, reporting which face, edge and vertex each element
+ * belongs to. With viewport = 1, perforated planes may use a batch algorithm
+ * with a clean Watson retry. File writers pass 0.
  *
  * On success `*out_mesh` receives a bridge-owned result handle; read its
  * arrays with `fc_occt_mesh_view` and release it with `fc_occt_mesh_free`. On
@@ -904,7 +905,8 @@ FcOcctStatus fc_occt_shape_is_valid(FcOcctSession *session, uint64_t shape,
  */
 FcOcctStatus fc_occt_tessellate(
     FcOcctSession *session, uint64_t shape, double linear_deflection,
-    double angular_deflection, uint8_t relative, FcOcctCancelFn cancel,
+    double angular_deflection, uint8_t relative, uint8_t viewport,
+    FcOcctCancelFn cancel,
     void *cancel_context, FcOcctMesh **out_mesh,
     FcOcctError *out_error) FC_OCCT_NOEXCEPT;
 

@@ -600,8 +600,8 @@ with serial execution on the same platform.
 
 ## What meshing does, and does not, do
 
-FerriteCAD explicitly selects Watson, the default OCCT meshing algorithm,
-so `CSF_MeshAlgo` cannot change the mesh used for display, STL or FBX.
+FerriteCAD explicitly selects its meshing algorithms, so `CSF_MeshAlgo`
+cannot change the mesh used for display, STL or FBX.
 With the same build, input and settings, exports are reproducible on a
 given platform. Mesh bytes can differ across platforms, as can triangle
 counts on curved surfaces.
@@ -617,10 +617,18 @@ plates with many holes, but a partial Revolve produced an open mesh on
 macOS and a face with no triangles on Windows. On macOS the gap was
 already present in the triangulation returned by OCCT. Delabella also
 chose different diagonals on rectangular faces across platforms. We
-therefore use Watson on every face for model tessellation. For the
+therefore keep Watson on every face for exports. For the
 private mesh of a document drawing, [ADR 0057](decisions/0057-drawing-dimensions.md)
 allows the Delabella algorithm already in TKMesh on heavily perforated
 planes, with a boundary check and a Watson retry.
+
+In the viewport, a plane with at least 16 inner wires can instead use a
+sweep over OCCT's sampled boundary. The sweep inserts no extra vertices.
+OCCT legalizes the interior diagonals. The adapter checks every boundary
+link once and each interior link twice, then checks triangle orientation
+at display precision. On failure it clears the triangulations and retries
+with Watson. Curved faces and sparsely perforated planes keep their usual
+algorithms. The same rules apply to accepted and preview scenes.
 
 Three things about `BRepMesh_IncrementalMesh` that the adapter depends on,
 measured on 7.9.3.

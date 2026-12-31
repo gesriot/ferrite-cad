@@ -192,8 +192,9 @@ impl WindowFrame {
         // The panel is laid out before a click can open or finish a chooser.
         let operation = w.creates.sketch.operation_open();
         let settled = can_begin_new(&w.creates, &Loads::default(), exports) && !w.sessions.busy();
+        let (line, document_line) = w.sessions.activity_rows(&self.ctx, "Ready");
         let activity = Activity {
-            line: "Ready",
+            line: &line,
             can_open: can_open(
                 &w.creates,
                 &w.sessions,
@@ -217,7 +218,7 @@ impl WindowFrame {
             can_export_stl: can_export_stl(&w.scene) && settled && !exports.configuring_stl(),
             can_frame_scene: w.scene.visibility.bounds(&self.snapshot).is_some(),
             orthographic: w.input.projection() == Projection::Orthographic,
-            document_line: &w.sessions.status,
+            document_line: &document_line,
             ..Default::default()
         };
         let creating = w.creates.running() || w.sessions.busy();
