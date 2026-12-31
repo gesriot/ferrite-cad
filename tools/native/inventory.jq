@@ -45,7 +45,7 @@ def die($msg): ($msg | halt_error(1));
 | ([$rootrows[] | .bin] | sort)                            as $root_names
 | ([$stagedrows[] | .owner] | unique)                      as $owners
 | ([$owners[] | select(. as $o | ($root_names | index($o)) == null)]) as $component_owners
-| ([$component_owners[] | select(. != "occt" and . != "planegcs")]) as $unknown_owners
+| ([$component_owners[] | select(. != "occt" and . != "planegcs" and . != "msvc-runtime")]) as $unknown_owners
 | (if ($unknown_owners | length) > 0
    then die("a staged file is owned by something this inventory has no component for: "
             + ($unknown_owners | join(", ")))
@@ -115,6 +115,26 @@ def die($msg): ($msg | halt_error(1));
     loadedBy: loaded_by("planegcs"),
     fileModel: "one-component-with-file-inventory"
   } as $planegcs
+
+| {
+    id: ("native+msvc-runtime@" + $msvc_version),
+    name: "Microsoft Visual C++ runtime",
+    version: $msvc_version,
+    role: "runtime-native",
+    stagedRuntimeFile: true,
+    targets: targets_staging("msvc-runtime"),
+    source: {
+      kind: "binary-package",
+      version: $msvc_version,
+      url: $msvc_url,
+      sha256: $msvc_sha256,
+      pin: "tools/msvc-runtime/pin.env",
+      note: "unmodified release DLLs from the package named here, distributed under the Visual Studio 2026 licence terms for distributable code"
+    },
+    stagedFilenames: staged_for("msvc-runtime"),
+    loadedBy: loaded_by("msvc-runtime"),
+    fileModel: "one-component-with-file-inventory"
+  } as $msvc
 
 # The Windows import library. It is not a runtime file: it carries no planegcs
 # implementation and the staged layout does not hold it. Written down because a
@@ -241,7 +261,7 @@ def die($msg): ($msg | halt_error(1));
          links: ([$linkedrows[] | select(.binary == $bin) | .owner] | unique | sort)}]
       | sort_by(.binary)),
 
-    components: (([$occt, $planegcs, $import_library, $eigen, $boost] + $assets_out)
+    components: (([$occt, $planegcs, $msvc, $import_library, $eigen, $boost] + $assets_out)
       | sort_by(.id)),
 
     targets: ([$targetrows[]
@@ -257,12 +277,13 @@ def die($msg): ($msg | halt_error(1));
            | {path: .path,
               owner: (if $is_root != null then $owner
                       elif $owner == "occt" then $occt.id
+                      elif $owner == "msvc-runtime" then $msvc.id
                       else $planegcs.id end),
               ownerKind: (if $is_root != null then "product-root" else "component" end)}]
            | sort_by(.path)),
          systemLibraries: {
            shipped: false,
-           rule: "A library the operating system ships is not part of the delivery and is never copied. tools/runtime-closure.sh decides this by where a name resolves - /lib, /lib64, /usr/lib, /usr/lib64, the program interpreter and the virtual DSO on Linux; /usr/lib and /System/Library on macOS, where the dyld shared cache means there is no file at all; System32, SysWOW64, WinSxS and the API set names the loader redirects on Windows. Open CASCADE is linked into each product executable; only planegcs is staged as a separate native runtime library.",
+           rule: "A library the operating system ships is not part of the delivery and is never copied. tools/runtime-closure.sh decides this by where a name resolves - /lib, /lib64, /usr/lib, /usr/lib64, the program interpreter and the virtual DSO on Linux; /usr/lib and /System/Library on macOS, where the dyld shared cache means there is no file at all; System32, SysWOW64, WinSxS and the API set names the loader redirects on Windows. Open CASCADE is linked into each product executable; planegcs is staged as a separate native runtime library on every target, and the Visual C++ runtime beside it on Windows, where the operating system does not ship one.",
            enumerated: false,
            enumerationNote: "The set differs between runner images and is therefore evidence of one run rather than a property of the product. Each run of the combined runtime layout workflow uploads what it observed; this document commits the rule instead."
          }}]

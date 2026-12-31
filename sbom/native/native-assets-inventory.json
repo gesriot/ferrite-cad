@@ -284,6 +284,39 @@
       "version": "3.4.0"
     },
     {
+      "fileModel": "one-component-with-file-inventory",
+      "id": "native+msvc-runtime@14.52.37029",
+      "loadedBy": [
+        "ferritecad",
+        "ferritecad-viewer"
+      ],
+      "name": "Microsoft Visual C++ runtime",
+      "role": "runtime-native",
+      "source": {
+        "kind": "binary-package",
+        "note": "unmodified release DLLs from the package named here, distributed under the Visual Studio 2026 licence terms for distributable code",
+        "pin": "tools/msvc-runtime/pin.env",
+        "sha256": "40d09d7e3ee369b84c7fb47cb76e773c54f2614e24d72fbcbf38a3821f67f86b",
+        "url": "https://download.visualstudio.microsoft.com/download/pr/aad09a18-fd5d-45d3-91e5-9fc87e932d9f/40d09d7e3ee369b84c7fb47cb76e773c54f2614e24d72fbcbf38a3821f67f86b/Microsoft.VC.14.52.CRT.Redist.X64.base.vsix",
+        "version": "14.52.37029"
+      },
+      "stagedFilenames": {
+        "aarch64-apple-darwin": [],
+        "x86_64-pc-windows-msvc": [
+          "msvcp140.dll",
+          "msvcp140_2.dll",
+          "vcruntime140.dll",
+          "vcruntime140_1.dll"
+        ],
+        "x86_64-unknown-linux-gnu": []
+      },
+      "stagedRuntimeFile": true,
+      "targets": [
+        "x86_64-pc-windows-msvc"
+      ],
+      "version": "14.52.37029"
+    },
+    {
       "id": "native+occt@8.0.2",
       "linkedInto": [
         "ferritecad",
@@ -379,6 +412,7 @@
         "occt"
       ],
       "loads": [
+        "msvc-runtime",
         "planegcs"
       ],
       "package": "ferritecad-cli",
@@ -402,6 +436,7 @@
         "occt"
       ],
       "loads": [
+        "msvc-runtime",
         "planegcs"
       ],
       "package": "ferritecad-app",
@@ -500,7 +535,7 @@
       "systemLibraries": {
         "enumerated": false,
         "enumerationNote": "The set differs between runner images and is therefore evidence of one run rather than a property of the product. Each run of the combined runtime layout workflow uploads what it observed; this document commits the rule instead.",
-        "rule": "A library the operating system ships is not part of the delivery and is never copied. tools/runtime-closure.sh decides this by where a name resolves - /lib, /lib64, /usr/lib, /usr/lib64, the program interpreter and the virtual DSO on Linux; /usr/lib and /System/Library on macOS, where the dyld shared cache means there is no file at all; System32, SysWOW64, WinSxS and the API set names the loader redirects on Windows. Open CASCADE is linked into each product executable; only planegcs is staged as a separate native runtime library.",
+        "rule": "A library the operating system ships is not part of the delivery and is never copied. tools/runtime-closure.sh decides this by where a name resolves - /lib, /lib64, /usr/lib, /usr/lib64, the program interpreter and the virtual DSO on Linux; /usr/lib and /System/Library on macOS, where the dyld shared cache means there is no file at all; System32, SysWOW64, WinSxS and the API set names the loader redirects on Windows. Open CASCADE is linked into each product executable; planegcs is staged as a separate native runtime library on every target, and the Visual C++ runtime beside it on Windows, where the operating system does not ship one.",
         "shipped": false
       },
       "triple": "aarch64-apple-darwin"
@@ -523,9 +558,29 @@
           "path": "bin/ferritecad.exe"
         },
         {
+          "owner": "native+msvc-runtime@14.52.37029",
+          "ownerKind": "component",
+          "path": "bin/msvcp140.dll"
+        },
+        {
+          "owner": "native+msvc-runtime@14.52.37029",
+          "ownerKind": "component",
+          "path": "bin/msvcp140_2.dll"
+        },
+        {
           "owner": "native+planegcs@1.0.1",
           "ownerKind": "component",
           "path": "bin/planegcs.dll"
+        },
+        {
+          "owner": "native+msvc-runtime@14.52.37029",
+          "ownerKind": "component",
+          "path": "bin/vcruntime140.dll"
+        },
+        {
+          "owner": "native+msvc-runtime@14.52.37029",
+          "ownerKind": "component",
+          "path": "bin/vcruntime140_1.dll"
         },
         {
           "owner": "native+occt@8.0.2",
@@ -541,7 +596,7 @@
       "systemLibraries": {
         "enumerated": false,
         "enumerationNote": "The set differs between runner images and is therefore evidence of one run rather than a property of the product. Each run of the combined runtime layout workflow uploads what it observed; this document commits the rule instead.",
-        "rule": "A library the operating system ships is not part of the delivery and is never copied. tools/runtime-closure.sh decides this by where a name resolves - /lib, /lib64, /usr/lib, /usr/lib64, the program interpreter and the virtual DSO on Linux; /usr/lib and /System/Library on macOS, where the dyld shared cache means there is no file at all; System32, SysWOW64, WinSxS and the API set names the loader redirects on Windows. Open CASCADE is linked into each product executable; only planegcs is staged as a separate native runtime library.",
+        "rule": "A library the operating system ships is not part of the delivery and is never copied. tools/runtime-closure.sh decides this by where a name resolves - /lib, /lib64, /usr/lib, /usr/lib64, the program interpreter and the virtual DSO on Linux; /usr/lib and /System/Library on macOS, where the dyld shared cache means there is no file at all; System32, SysWOW64, WinSxS and the API set names the loader redirects on Windows. Open CASCADE is linked into each product executable; planegcs is staged as a separate native runtime library on every target, and the Visual C++ runtime beside it on Windows, where the operating system does not ship one.",
         "shipped": false
       },
       "triple": "x86_64-pc-windows-msvc"
@@ -597,7 +652,7 @@
       "systemLibraries": {
         "enumerated": false,
         "enumerationNote": "The set differs between runner images and is therefore evidence of one run rather than a property of the product. Each run of the combined runtime layout workflow uploads what it observed; this document commits the rule instead.",
-        "rule": "A library the operating system ships is not part of the delivery and is never copied. tools/runtime-closure.sh decides this by where a name resolves - /lib, /lib64, /usr/lib, /usr/lib64, the program interpreter and the virtual DSO on Linux; /usr/lib and /System/Library on macOS, where the dyld shared cache means there is no file at all; System32, SysWOW64, WinSxS and the API set names the loader redirects on Windows. Open CASCADE is linked into each product executable; only planegcs is staged as a separate native runtime library.",
+        "rule": "A library the operating system ships is not part of the delivery and is never copied. tools/runtime-closure.sh decides this by where a name resolves - /lib, /lib64, /usr/lib, /usr/lib64, the program interpreter and the virtual DSO on Linux; /usr/lib and /System/Library on macOS, where the dyld shared cache means there is no file at all; System32, SysWOW64, WinSxS and the API set names the loader redirects on Windows. Open CASCADE is linked into each product executable; planegcs is staged as a separate native runtime library on every target, and the Visual C++ runtime beside it on Windows, where the operating system does not ship one.",
         "shipped": false
       },
       "triple": "x86_64-unknown-linux-gnu"

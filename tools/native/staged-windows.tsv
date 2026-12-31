@@ -20,6 +20,10 @@
 # patch bump edit every line of a file that measures something else.
 ferritecad	bin/ferritecad.exe
 ferritecad-viewer	bin/ferritecad-viewer.exe
+msvc-runtime	bin/msvcp140.dll
+msvc-runtime	bin/msvcp140_2.dll
+msvc-runtime	bin/vcruntime140.dll
+msvc-runtime	bin/vcruntime140_1.dll
 occt	licenses/occt/LICENSE_LGPL_21.txt
 occt	licenses/occt/OCCT_LGPL_EXCEPTION.txt
 planegcs	bin/planegcs.dll

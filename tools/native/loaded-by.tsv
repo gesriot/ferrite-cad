@@ -15,6 +15,11 @@
 # that is not written here, and a line here that the closure does not support,
 # are two different failures.
 #
+# Only Windows stages the Visual C++ runtime. The other targets have no
+# component of that name, so its rows say nothing about them.
+#
 # Two columns, tab separated: the owning component's key, and the binary.
+msvc-runtime	ferritecad
+msvc-runtime	ferritecad-viewer
 planegcs	ferritecad
 planegcs	ferritecad-viewer
