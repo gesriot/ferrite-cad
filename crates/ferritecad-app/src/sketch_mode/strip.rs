@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! The draft owns rule checks, history and completion in the same frame as the fields.
 use super::{Draft, Pending, Tool, rules::Button};
+use crate::language::{Language, Text, phrases, text, tr};
 use crate::ribbon::{Command, Group, Icon, Tile, strip};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -20,7 +21,7 @@ use Action::*;
 
 const GROUPS: &[Group<Action>] = &[
     Group(
-        "Draw",
+        text!("Draw"),
         &[
             Pick(Tool::Select),
             Pick(Tool::Project),
@@ -36,7 +37,7 @@ const GROUPS: &[Group<Action>] = &[
         ],
     ),
     Group(
-        "Edit",
+        text!("Edit"),
         &[
             Pick(Tool::Trim),
             Pick(Tool::Extend),
@@ -54,7 +55,7 @@ const GROUPS: &[Group<Action>] = &[
         ],
     ),
     Group(
-        "Rules",
+        text!("Rules"),
         &[
             Rule(Button::Coincident),
             Rule(Button::Horizontal),
@@ -71,7 +72,7 @@ const GROUPS: &[Group<Action>] = &[
         ],
     ),
     Group(
-        "Dimensions",
+        text!("Dimensions"),
         &[
             Rule(Button::Distance),
             Rule(Button::Radius),
@@ -83,22 +84,26 @@ const GROUPS: &[Group<Action>] = &[
 ];
 
 pub(crate) fn shortcuts() -> impl Iterator<Item = (&'static str, &'static str)> {
+    shortcuts_in(Language::English)
+}
+
+pub(crate) fn shortcuts_in(lang: Language) -> impl Iterator<Item = (&'static str, &'static str)> {
     GROUPS
         .iter()
         .flat_map(|g| g.1)
-        .filter_map(|&action| {
+        .filter_map(move |&action| {
             let name = match action {
-                Pick(tool) => tool.label(),
-                Rule(button) => button.label(),
-                Convert => "Construction",
+                Pick(tool) => tool.text().get(lang),
+                Rule(button) => button.text().get(lang),
+                Convert => tr!(lang, "Construction"),
                 _ => return None,
             };
             (!action.key().is_empty()).then_some((action.key(), name))
         })
         .chain([
-            ("G", Tool::CenterRectangle.label()),
-            ("E", "Finish and open Extrude"),
-            ("H", "Finish and open Hole"),
+            ("G", Tool::CenterRectangle.text().get(lang)),
+            ("E", tr!(lang, "Finish and open Extrude")),
+            ("H", tr!(lang, "Finish and open Hole")),
         ])
 }
 
@@ -127,178 +132,207 @@ impl Action {
         match self {
             Pick(tool) => {
                 let (icon, help) = match tool {
-                    Tool::Select => (Icon::Select, "Pick points, curves or constraints to edit."),
+                    Tool::Select => (
+                        Icon::Select,
+                        text!("Pick points, curves or constraints to edit."),
+                    ),
                     Tool::Project => (
                         Icon::Project,
-                        "Use an edge or vertex of the model in this sketch.",
+                        text!("Use an edge or vertex of the model in this sketch."),
                     ),
-                    Tool::Line => (Icon::Line, "Draw connected straight segments."),
+                    Tool::Line => (Icon::Line, text!("Draw connected straight segments.")),
                     Tool::Ellipse => (
                         Icon::Circle,
-                        "Set the center, first axis and perpendicular radius.",
+                        text!("Set the center, first axis and perpendicular radius."),
                     ),
-                    Tool::Diameter => (Icon::Circle, "Pick opposite ends of a diameter."),
-                    Tool::ThreeCircle => (Icon::Circle, "Draw a circle through three points."),
+                    Tool::Diameter => (Icon::Circle, text!("Pick opposite ends of a diameter.")),
+                    Tool::ThreeCircle => {
+                        (Icon::Circle, text!("Draw a circle through three points."))
+                    }
                     Tool::TwoTangents => (
                         Icon::Circle,
-                        "Pick two supports and a point on the new circle.",
+                        text!("Pick two supports and a point on the new circle."),
                     ),
                     Tool::ThreeTangents => (
                         Icon::Circle,
-                        "Pick three lines or circles near the contacts.",
+                        text!("Pick three lines or circles near the contacts."),
                     ),
-                    Tool::MidLine => (Icon::Line, "Pick the midpoint and an end."),
+                    Tool::MidLine => (Icon::Line, text!("Pick the midpoint and an end.")),
                     Tool::Axis => (
                         Icon::Line,
-                        "Draw the construction axis for Revolve and Mirror.",
+                        text!("Draw the construction axis for Revolve and Mirror."),
                     ),
                     Tool::TangentArc => (
                         Icon::Arc,
-                        "Continue the last line smoothly. Space toggles line and arc.",
+                        text!("Continue the last line smoothly. Space toggles line and arc."),
                     ),
-                    Tool::Circle => (Icon::Circle, "Set a centre and a point on the circle."),
+                    Tool::Circle => (
+                        Icon::Circle,
+                        text!("Set a centre and a point on the circle."),
+                    ),
                     Tool::Text => (
                         Icon::Text,
-                        "Click the baseline anchor and type on the sketch.",
+                        text!("Click the baseline anchor and type on the sketch."),
                     ),
-                    Tool::Point => (Icon::Point, "Place a sketch point."),
+                    Tool::Point => (Icon::Point, text!("Place a sketch point.")),
                     Tool::Rectangle => (
                         Icon::Rectangle,
-                        "Draw from opposite corners. Press G for a center rectangle or use the arrow for more methods.",
+                        text!(
+                            "Draw from opposite corners. Press G for a center rectangle or use the arrow for more methods."
+                        ),
                     ),
-                    Tool::CenterRectangle => (Icon::Rectangle, "Pick the center, then a corner."),
-                    Tool::ThreePointRectangle => {
-                        (Icon::Rectangle, "Pick a side and the perpendicular height.")
+                    Tool::CenterRectangle => {
+                        (Icon::Rectangle, text!("Pick the center, then a corner."))
                     }
-                    Tool::Slot => (Icon::Slot, "Draw a slot with round ends."),
-                    Tool::Polygon => (Icon::Polygon, "Draw a regular polygon."),
-                    Tool::ThreePointArc => (Icon::Arc, "Draw an arc through three points."),
-                    Tool::CenterArc => (Icon::CenterArc, "Set the centre and ends of an arc."),
-                    Tool::Spline => (Icon::Spline, "Draw a smooth curve through points."),
+                    Tool::ThreePointRectangle => (
+                        Icon::Rectangle,
+                        text!("Pick a side and the perpendicular height."),
+                    ),
+                    Tool::Slot => (Icon::Slot, text!("Draw a slot with round ends.")),
+                    Tool::Polygon => (Icon::Polygon, text!("Draw a regular polygon.")),
+                    Tool::ThreePointArc => (Icon::Arc, text!("Draw an arc through three points.")),
+                    Tool::CenterArc => {
+                        (Icon::CenterArc, text!("Set the centre and ends of an arc."))
+                    }
+                    Tool::Spline => (Icon::Spline, text!("Draw a smooth curve through points.")),
                     Tool::Trim => (
                         Icon::Trim,
-                        "Remove part of a curve up to its intersections.",
+                        text!("Remove part of a curve up to its intersections."),
                     ),
-                    Tool::Extend => (Icon::Extend, "Lengthen a curve to an intersection."),
-                    Tool::Offset => (Icon::Offset, "Copy a chain at a given distance."),
-                    Tool::Fillet => (Icon::Fillet, "Round a corner between two lines."),
-                    Tool::Chamfer => (Icon::Chamfer, "Bevel a corner between two lines."),
-                    Tool::Mirror => (Icon::Mirror, "Reflect selected curves across a line."),
+                    Tool::Extend => (Icon::Extend, text!("Lengthen a curve to an intersection.")),
+                    Tool::Offset => (Icon::Offset, text!("Copy a chain at a given distance.")),
+                    Tool::Fillet => (Icon::Fillet, text!("Round a corner between two lines.")),
+                    Tool::Chamfer => (Icon::Chamfer, text!("Bevel a corner between two lines.")),
+                    Tool::Mirror => (
+                        Icon::Mirror,
+                        text!("Reflect selected curves across a line."),
+                    ),
                 };
-                Command::new(tool.label(), icon, help, self.key())
+                Command::new(tool.text(), icon, help, self.key())
             }
             Reference => match selected_measurement(draft) {
                 Some((_, true)) => Command::new(
-                    "Make driving",
+                    text!("Make driving"),
                     Icon::Driving,
-                    "Use this value to constrain the sketch.",
+                    text!("Use this value to constrain the sketch."),
                     "",
                 ),
                 Some((_, false)) => Command::new(
-                    "Make reference",
+                    text!("Make reference"),
                     Icon::Reference,
-                    "Measure without constraining the sketch.",
+                    text!("Measure without constraining the sketch."),
                     "",
                 ),
                 None => Command::new(
-                    "Reference",
+                    Text::new("Reference", "Справочный"),
                     Icon::Reference,
-                    "Show a measurement without constraining the sketch.",
+                    text!("Show a measurement without constraining the sketch."),
                     "",
                 ),
             },
             Rule(button) => {
                 let (icon, help) = match button {
-                    Button::Coincident => (Icon::Coincident, "Join two points."),
-                    Button::Horizontal => (Icon::Horizontal, "Keep a line horizontal."),
-                    Button::Vertical => (Icon::Vertical, "Keep a line vertical."),
-                    Button::Parallel => (Icon::Parallel, "Keep two lines parallel."),
-                    Button::Perpendicular => {
-                        (Icon::Perpendicular, "Hold two lines at a right angle.")
+                    Button::Coincident => (Icon::Coincident, text!("Join two points.")),
+                    Button::Horizontal => (Icon::Horizontal, text!("Keep a line horizontal.")),
+                    Button::Vertical => (Icon::Vertical, text!("Keep a line vertical.")),
+                    Button::Parallel => (Icon::Parallel, text!("Keep two lines parallel.")),
+                    Button::Perpendicular => (
+                        Icon::Perpendicular,
+                        text!("Hold two lines at a right angle."),
+                    ),
+                    Button::Equal => (Icon::Equal, text!("Give two segments equal lengths.")),
+                    Button::Collinear => {
+                        (Icon::Collinear, text!("Align two segments on one line."))
                     }
-                    Button::Equal => (Icon::Equal, "Give two segments equal lengths."),
-                    Button::Collinear => (Icon::Collinear, "Align two segments on one line."),
-                    Button::Fix => (Icon::Fix, "Lock a point at its current position."),
-                    Button::Distance => (Icon::Distance, "Set a length or distance."),
-                    Button::Radius => (Icon::Radius, "Set the radius of a circle or arc."),
-                    Button::Diameter => (Icon::Diameter, "Set the diameter of a circle or arc."),
-                    Button::Angle => (Icon::Angle, "Set the angle between two lines."),
-                    Button::Tangent => (Icon::Tangent, "Make two curves meet tangentially."),
-                    Button::Symmetric => {
-                        (Icon::Symmetric, "Keep two points symmetric about a line.")
+                    Button::Fix => (Icon::Fix, text!("Lock a point at its current position.")),
+                    Button::Distance => (Icon::Distance, text!("Set a length or distance.")),
+                    Button::Radius => (Icon::Radius, text!("Set the radius of a circle or arc.")),
+                    Button::Diameter => (
+                        Icon::Diameter,
+                        text!("Set the diameter of a circle or arc."),
+                    ),
+                    Button::Angle => (Icon::Angle, text!("Set the angle between two lines.")),
+                    Button::Tangent => (Icon::Tangent, text!("Make two curves meet tangentially.")),
+                    Button::Symmetric => (
+                        Icon::Symmetric,
+                        text!("Keep two points symmetric about a line."),
+                    ),
+                    Button::Midpoint => {
+                        (Icon::Midpoint, text!("Place a point halfway along a line."))
                     }
-                    Button::Midpoint => (Icon::Midpoint, "Place a point halfway along a line."),
-                    Button::PointOnCurve => (Icon::PointOnCurve, "Keep a point on a curve."),
+                    Button::PointOnCurve => (Icon::PointOnCurve, text!("Keep a point on a curve.")),
                 };
-                Command::new(button.label(), icon, help, self.key())
+                Command::new(button.text(), icon, help, self.key())
             }
             Delete => Command::new(
                 if draft.selected_spline_point().is_some() {
-                    "Delete point"
+                    text!("Delete point")
                 } else {
-                    "Delete"
+                    text!("Delete")
                 },
                 Icon::Delete,
-                "Remove the selected sketch elements.",
+                text!("Remove the selected sketch elements."),
                 "Delete",
             ),
             Convert => {
-                if let Some(label) = draft.spline_insert_label() {
+                if let Some(label) = draft.spline_insert_text() {
                     Command::new(
                         label,
                         Icon::Insert,
-                        "Insert a point halfway through the span.",
+                        text!("Insert a point halfway through the span."),
                         "",
                     )
                 } else {
                     Command::new(
-                        "Construction",
+                        text!("Construction"),
                         Icon::Construction,
-                        "Switch selected curves between regular and construction geometry.",
+                        text!("Switch selected curves between regular and construction geometry."),
                         self.key(),
                     )
                 }
             }
             Undo => Command::new(
-                "Undo",
+                text!("Undo"),
                 Icon::Undo,
-                "Take back the last sketch edit.",
+                text!("Take back the last sketch edit."),
                 "Primary+Z",
             ),
             Redo => Command::new(
-                "Redo",
+                text!("Redo"),
                 Icon::Redo,
-                "Restore the last sketch edit you undid.",
+                text!("Restore the last sketch edit you undid."),
                 "Primary+Shift+Z",
             ),
             Patterns => Command::new(
-                "Patterns",
+                text!("Patterns"),
                 Icon::Pattern,
-                "Repeat points and curves or create a bolt circle.",
+                text!("Repeat points and curves or create a bolt circle."),
                 "",
             ),
             Icons => Command::new(
-                "Icons",
+                text!("Icons"),
                 Icon::Icons,
-                "Show rule icons. Conflicts and redundant rules stay visible.",
+                text!("Show rule icons. Conflicts and redundant rules stay visible."),
                 "",
             ),
-            Look => Command::new("Look at sketch", Icon::Look, "Face the sketch plane.", ""),
+            Look => Command::new(
+                text!("Look at sketch"),
+                Icon::Look,
+                text!("Face the sketch plane."),
+                "",
+            ),
         }
     }
 
-    fn reason(self, draft: &Draft, solver: bool) -> Option<String> {
+    fn reason(self, draft: &Draft, solver: bool, lang: Language) -> Option<String> {
         match self {
             Pick(t) if t != Tool::Mirror && t.curve_tool() && draft.selected_spline() => {
-                Some(format!(
-                    "{} cannot use a spline. Clear the selection to edit other curves.",
-                    t.label()
-                ))
+                Some(phrases::spline_tool_refusal(lang, t.text().get(lang)))
             }
             Pick(Tool::MidLine | Tool::TwoTangents | Tool::ThreeTangents | Tool::TangentArc)
                 if !solver =>
             {
-                Some("This method needs a sketch solver to keep the rule.".into())
+                Some(tr!(lang, "This method needs a sketch solver to keep the rule.").into())
             }
             Pick(Tool::TangentArc)
                 if !draft.state.curves.iter().any(|c| {
@@ -306,9 +340,11 @@ impl Action {
                         && matches!(c.geometry, ferritecad_document::SketchGeometry::Line { .. })
                 }) =>
             {
-                Some("Draw a line first.".into())
+                Some(tr!(lang, "Draw a line first.").into())
             }
-            Pick(Tool::Offset) if !solver => Some("Offset needs a sketch solver.".into()),
+            Pick(Tool::Offset) if !solver => {
+                Some(tr!(lang, "Offset needs a sketch solver.").into())
+            }
             Rule(_) | Reference
                 if draft.tool.corner()
                     || matches!(
@@ -326,29 +362,30 @@ impl Action {
                         Some(Pending::Rectangle(_) | Pending::RectangleEdge { .. })
                     ) =>
             {
-                Some("Finish placing geometry and choose Select first.".into())
+                Some(tr!(lang, "Finish placing geometry and choose Select first.").into())
             }
             Reference if !solver && matches!(selected_measurement(draft), Some((_, true))) => {
-                Some("Driving dimensions need a sketch solver.".into())
+                Some(tr!(lang, "Driving dimensions need a sketch solver.").into())
             }
             Rule(button) => button
                 .rule(&draft.state.curves, &draft.state.selected, solver)
-                .err(),
+                .err()
+                .map(|e| phrases::translate_refusal(lang, &e).into_owned()),
             Delete if draft.state.selected.is_empty() => {
-                Some("Select a curve, point or rule.".into())
+                Some(tr!(lang, "Select a curve, point or rule.").into())
             }
             Convert
                 if draft.spline_insert_label().is_none()
                     && (draft.tool == Tool::Project
                         || !draft.state.selected.iter().any(|s| s.whole().is_some())) =>
             {
-                Some("Choose Select and pick a curve.".into())
+                Some(tr!(lang, "Choose Select and pick a curve.").into())
             }
             Undo if draft.undo.is_empty() && !matches!(draft.pending, Some(Pending::Spline(_))) => {
-                Some("Make a sketch edit first.".into())
+                Some(tr!(lang, "Make a sketch edit first.").into())
             }
             Redo if draft.redo.is_empty() || matches!(draft.pending, Some(Pending::Spline(_))) => {
-                Some("Finish the spline and undo a sketch edit first.".into())
+                Some(tr!(lang, "Finish the spline and undo a sketch edit first.").into())
             }
             _ => None,
         }
@@ -366,6 +403,7 @@ fn selected_measurement(draft: &Draft) -> Option<(ferritecad_types::StableEntity
 
 pub(super) fn reference(ui: &egui::Ui, draft: &mut Draft, pressed: bool) -> bool {
     use crate::ribbon::keys;
+    let lang = Language::from_ui(ui);
     let key = egui::Id::new(("reference dimension", draft.sketch));
     if pressed {
         if let Some((id, reference)) = selected_measurement(draft) {
@@ -378,7 +416,7 @@ pub(super) fn reference(ui: &egui::Ui, draft: &mut Draft, pressed: bool) -> bool
     let choice = keys::choices(
         ui.ctx(),
         key,
-        "Reference dimension",
+        tr!(lang, "Reference dimension"),
         ui.is_enabled(),
         |ui| {
             let mut selected = None;
@@ -391,11 +429,14 @@ pub(super) fn reference(ui: &egui::Ui, draft: &mut Draft, pressed: bool) -> bool
                 let answer = button
                     .rule(&draft.state.curves, &draft.state.selected, true)
                     .and_then(|r| r.as_reference().map_err(|e| e.to_string()));
-                let response = ui.add_enabled(answer.is_ok(), egui::Button::new(button.label()));
+                let response =
+                    ui.add_enabled(answer.is_ok(), egui::Button::new(button.text().get(lang)));
                 match answer {
                     Ok(rule) if response.clicked() => selected = Some((rule, button)),
                     Err(why) => {
-                        response.on_disabled_hover_text(why);
+                        response.on_disabled_hover_text(
+                            phrases::translate_refusal(lang, &why).as_ref(),
+                        );
                     }
                     _ => {}
                 }
@@ -419,14 +460,15 @@ pub(super) fn commands(
     patterns: bool,
     blocked: Option<&str>,
 ) -> Option<Action> {
+    let lang = Language::from_ui(ui);
     let solver = ferritecad_eval::solver_available();
     let reason = |a: Action| {
         if let Some(why) = blocked {
             Some(why.to_owned())
         } else if patterns && matches!(a, Rule(_) | Reference) {
-            Some("Close Patterns before adding a constraint.".to_owned())
+            Some(tr!(lang, "Close Patterns before adding a constraint.").to_owned())
         } else {
-            a.reason(draft, solver)
+            a.reason(draft, solver, lang)
         }
     };
     let actions = || {
@@ -478,7 +520,10 @@ pub(super) fn commands(
                 tile,
                 reason.as_deref(),
                 selected,
-                (!modes.is_empty()).then_some("Click the arrow or right-click to choose a method."),
+                (!modes.is_empty()).then_some(tr!(
+                    lang,
+                    "Click the arrow or right-click to choose a method."
+                )),
             );
             let mut choose = false;
             if !modes.is_empty() {
@@ -514,10 +559,10 @@ pub(super) fn commands(
         },
     );
     for (a, title) in [
-        (Pick(Tool::Line), "Line method"),
-        (Pick(Tool::Circle), "Circle method"),
-        (Pick(Tool::Rectangle), "Rectangle method"),
-        (Pick(Tool::ThreePointArc), "Arc method"),
+        (Pick(Tool::Line), tr!(lang, "Line method")),
+        (Pick(Tool::Circle), tr!(lang, "Circle method")),
+        (Pick(Tool::Rectangle), tr!(lang, "Rectangle method")),
+        (Pick(Tool::ThreePointArc), tr!(lang, "Arc method")),
     ] {
         if let Some(selected) = crate::ribbon::keys::choices(
             ui.ctx(),
@@ -578,7 +623,7 @@ fn variants(action: Action) -> &'static [Tool] {
 }
 
 fn variant_id(draft: &Draft, a: Action) -> egui::Id {
-    egui::Id::new(("drawing methods", draft.sketch, a.command(draft).name))
+    egui::Id::new(("drawing methods", draft.sketch, a.command(draft).name.en))
 }
 
 pub(super) fn completion(
@@ -595,14 +640,21 @@ pub(super) fn completion(
             .layout(egui::Layout::left_to_right(egui::Align::Min)),
     );
     row.spacing_mut().item_spacing.x = 0.;
-    let tile = Tile::Strip(43., true);
+    let tile = Tile::Strip(43., true, false);
     let primary = if busy {
-        Command::new("Stop", Icon::Stop, "Interrupt the current solve.", "Esc")
+        Command::new(
+            text!("Stop"),
+            Icon::Stop,
+            text!("Interrupt the current solve."),
+            "Esc",
+        )
     } else {
         Command::new(
-            "Finish",
+            text!("Finish"),
             Icon::Finish,
-            "Accept this sketch. For a new sketch, E finishes and opens Extrude, H finishes and opens Hole.",
+            text!(
+                "Accept this sketch. For a new sketch, E finishes and opens Extrude, H finishes and opens Hole."
+            ),
             "",
         )
     };
@@ -616,9 +668,9 @@ pub(super) fn completion(
         )
         .clicked();
     let cancel = Command::new(
-        "Cancel",
+        text!("Cancel"),
         Icon::Cancel,
-        "Discard this sketch draft and return to the previous tab.",
+        text!("Discard this sketch draft and return to the previous tab."),
         "",
     )
     .button(&mut row, tile, blocked, false, None)

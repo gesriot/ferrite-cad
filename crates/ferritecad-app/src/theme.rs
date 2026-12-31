@@ -43,12 +43,14 @@ pub(crate) fn picture(ctx: &Context, unit: Unit) -> WindowStyle {
 }
 
 pub(crate) fn menu(ui: &mut egui::Ui) {
+    let lang = ferritecad_ui::Language::from_ui(ui);
     let current = ui.ctx().options(|o| o.theme_preference);
-    ui.menu_button("Theme", |ui| {
+    let system = ferritecad_ui::Text::new("System", "Системная").get(lang);
+    ui.menu_button(crate::language::tr!(lang, "Theme"), |ui| {
         for (preference, label) in [
-            (ThemePreference::System, "System"),
-            (ThemePreference::Light, "Light"),
-            (ThemePreference::Dark, "Dark"),
+            (ThemePreference::System, system),
+            (ThemePreference::Light, crate::language::tr!(lang, "Light")),
+            (ThemePreference::Dark, crate::language::tr!(lang, "Dark")),
         ] {
             if ui.selectable_label(current == preference, label).clicked() {
                 ui.ctx().set_theme(preference);
@@ -59,7 +61,10 @@ pub(crate) fn menu(ui: &mut egui::Ui) {
         }
     })
     .response
-    .on_hover_text("Choose a theme or follow the system setting.");
+    .on_hover_text(crate::language::tr!(
+        lang,
+        "Choose a theme or follow the system setting."
+    ));
 }
 
 #[cfg(test)]

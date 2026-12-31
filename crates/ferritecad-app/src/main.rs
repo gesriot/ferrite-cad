@@ -58,6 +58,7 @@ mod holes;
 mod interface_frame;
 mod journal;
 mod keep_solids;
+mod language;
 mod last_tabs;
 #[cfg(target_os = "macos")]
 mod macos_quit;
@@ -513,7 +514,7 @@ fn elapsed_line<'a>(
     if seconds == 0 {
         text.into()
     } else {
-        format!("{text} {seconds} s").into()
+        language::phrases::elapsed_seconds(ferritecad_ui::Language::of(ctx), text, seconds).into()
     }
 }
 
@@ -531,14 +532,21 @@ impl Status {
     }
 
     /// The line to put in front of the user.
+    #[cfg(test)]
     fn line(&self) -> String {
+        self.line_in(ferritecad_ui::Language::English)
+    }
+
+    fn line_in(&self, lang: ferritecad_ui::Language) -> String {
         match self {
-            Self::Idle => "No document".to_owned(),
+            Self::Idle => language::tr!(lang, "No document").to_owned(),
             Self::Loading { file, fraction, .. } => {
-                format!("Opening {file}… {:.0}%", fraction * 100.0)
+                language::phrases::opening_progress(lang, file, *fraction)
             }
-            Self::Ready { file } => file.clone(),
-            Self::Failed { file, message } => format!("Could not open {file}: {message}"),
+            Self::Ready { file } => language::phrases::display_tab_name(lang, file).into_owned(),
+            Self::Failed { file, message } => {
+                language::phrases::could_not_open(lang, file, message)
+            }
         }
     }
 }
@@ -3368,12 +3376,15 @@ impl ApplicationHandler<AppEvent> for App {
                     self.tabs.model_navigation(self.sessions.tab()),
                     &live.egui,
                 );
+                let lang = ferritecad_ui::Language::of(&live.egui);
                 // Save As changes the logical name without opening a new scene.
                 // Preserve pending/failed Open messages, but name the accepted
                 // session rather than the last successfully opened filename.
                 let line = match (self.loads.status(), self.sessions.name()) {
-                    (Status::Ready { .. }, Some(name)) => name,
-                    (status, _) => status.line(),
+                    (Status::Ready { .. }, Some(name)) => {
+                        language::phrases::display_tab_name(lang, &name).into_owned()
+                    }
+                    (status, _) => status.line_in(lang),
                 };
                 // Read from the fields rather than through `self`, which `live`
                 // holds: the same two questions `settled` and `document_idle` ask.
@@ -3410,7 +3421,7 @@ impl ApplicationHandler<AppEvent> for App {
                         && let [name] = face.meanings()
                     {
                         contours.push((
-                            "Selected face".to_owned(),
+                            language::tr!(lang, "Selected face").to_owned(),
                             ferritecad_jobs::DxfSource::Face {
                                 feature: name.feature,
                                 digest: name.digest,
@@ -3600,7 +3611,7 @@ impl ApplicationHandler<AppEvent> for App {
                 self.creates.set_can_create(creatable);
                 // §30M: the crash copies an earlier window left, and the open
                 // document's own copy, in words borrowed for this frame.
-                let recovery_offers = self.recoveries.offers();
+                let recovery_offers = self.recoveries.offers_in(lang);
                 let recovery_line = self.sessions.recovery_line();
                 // §30N: the current version's checkpoints, read when the version
                 // was made; nothing is read from disk for this frame.
@@ -3614,15 +3625,19 @@ impl ApplicationHandler<AppEvent> for App {
                 } else {
                     model_available
                 };
-                let checkpoint_allowed = checkpoints::availability(
+                let checkpoint_allowed = checkpoints::availability_in(
                     settled && live.scene.document.is_some(),
                     form_open(&self.creates.sketch),
                     checkpoint_source.as_deref(),
                     &self.checkpoint_name,
+                    lang,
                 );
-                let checkpoint_words = checkpoint_source
-                    .as_deref()
-                    .map(|current| (checkpoints::rows(current), checkpoints::usage(current)));
+                let checkpoint_words = checkpoint_source.as_deref().map(|current| {
+                    (
+                        checkpoints::rows_in(current, lang),
+                        checkpoints::usage_in(current, lang),
+                    )
+                });
                 let checkpoint_rows: Vec<ferritecad_ui::CheckpointRow<'_>> = checkpoint_words
                     .as_ref()
                     .map(|(rows, _)| {
@@ -3640,7 +3655,7 @@ impl ApplicationHandler<AppEvent> for App {
                 let tab_rows = self.tabs.labels(&self.sessions);
                 let descriptions: Vec<_> = tab_rows
                     .iter()
-                    .map(|(tab, ..)| self.tabs.description(&self.sessions, *tab))
+                    .map(|(tab, ..)| self.tabs.description_in(&self.sessions, *tab, lang))
                     .collect();
                 let tab_labels: Vec<ferritecad_ui::TabLabel<'_>> = tab_rows
                     .iter()
@@ -5879,6 +5894,7 @@ impl App {
     fn start(&mut self, event_loop: &ActiveEventLoop) -> Result<Live> {
         let egui = egui::Context::default();
         theme::configure(&egui);
+        language::restore(&egui, last_tabs::Folder::default_place().ok());
         let (window, normal_bounds) = window_size::create(event_loop, &egui, PRODUCT_NAME)
             .map_err(|error| {
                 ferritecad_types::CadError::rendering_because("creating the window", error)

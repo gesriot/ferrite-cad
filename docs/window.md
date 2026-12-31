@@ -31,6 +31,11 @@ The window and 3D view follow the system appearance. In **View → Theme**,
 choose **Light** or **Dark** for this session, or **System** to follow the
 system again. The setting applies to all document tabs.
 
+The interface language can be changed in **View → Language / Язык** or from the
+start page (**System**, **English** or **Русский**). The choice applies
+immediately across all tabs and is saved between launches. See
+[Russian interface](russian-interface.md) for the English–Russian glossary.
+
 The bottom strip uses one line at rest. It expands for progress, questions
 and messages. Long messages scroll. The remaining rectangle is the 3D viewport.
 A modal decision disables competing actions.

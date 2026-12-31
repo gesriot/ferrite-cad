@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: MIT
 //! The empty workspace and the File menu share the same recent-file choices.
-use crate::{commands::Chosen, last_tabs::recent::Entry};
+use crate::{
+    commands::Chosen,
+    language::{Language, Text, text, tr},
+    last_tabs::recent::Entry,
+};
 use egui::{Button, Color32, RichText, Ui, vec2};
 use ferritecad_jobs::{AnnularExtrusion, NewDocument, PlateSize, PolygonExtrusion};
 
@@ -11,10 +15,18 @@ pub(crate) enum Example {
     Angle,
 }
 
-const EXAMPLES: [(Example, &str, &str); 3] = [
-    (Example::Plate, "Plate", "60 × 40 × 10 mm"),
-    (Example::Washer, "Washer", "Ø 40 mm, bore Ø 16 mm"),
-    (Example::Angle, "Angle bracket", "50 × 36 mm, wall 8 mm"),
+const EXAMPLES: [(Example, Text, Text); 3] = [
+    (Example::Plate, text!("Plate"), text!("60 × 40 × 10 mm")),
+    (
+        Example::Washer,
+        text!("Washer"),
+        text!("Ø 40 mm, bore Ø 16 mm"),
+    ),
+    (
+        Example::Angle,
+        text!("Angle bracket"),
+        text!("50 × 36 mm, wall 8 mm"),
+    ),
 ];
 
 impl Example {
@@ -65,26 +77,31 @@ impl Example {
 }
 
 pub(crate) fn welcome(ui: &mut Ui, activity: ferritecad_ui::Activity<'_>, chosen: &mut Chosen) {
+    let lang = Language::from_ui(ui);
     ui.add_space(12.);
     ui.heading(RichText::new("FerriteCAD").strong());
-    ui.label("No document is open.");
+    ui.label(tr!(lang, "No document is open."));
     ui.add_space(14.);
     let size = vec2(ui.available_width(), 32.);
     chosen.new_document |= ui
         .add_enabled(
             activity.can_create_document,
-            Button::new("New").min_size(size),
+            Button::new(tr!(lang, "New")).min_size(size),
         )
         .clicked();
     chosen.open |= ui
-        .add_enabled(activity.can_open, Button::new("Open").min_size(size))
+        .add_enabled(
+            activity.can_open,
+            Button::new(tr!(lang, "Open")).min_size(size),
+        )
         .clicked();
 }
 
 pub(crate) fn examples(ui: &mut Ui, enabled: bool, chosen: &mut Chosen) {
+    let lang = Language::from_ui(ui);
     ui.add_space(12.);
-    ui.heading(RichText::new("Examples").strong());
-    ui.label("Each opens as a new, unsaved copy.");
+    ui.heading(RichText::new(tr!(lang, "Examples")).strong());
+    ui.label(tr!(lang, "Each opens as a new, unsaved copy."));
     ui.add_space(10.);
     ui.add_enabled_ui(enabled, |ui| {
         for (example, name, size) in EXAMPLES {
@@ -100,14 +117,14 @@ pub(crate) fn examples(ui: &mut Ui, enabled: bool, chosen: &mut Chosen) {
             ui.painter().text(
                 at,
                 egui::Align2::LEFT_BOTTOM,
-                name,
+                name.get(lang),
                 egui::FontId::proportional(15.),
                 color,
             );
             ui.painter().text(
                 at,
                 egui::Align2::LEFT_TOP,
-                size,
+                size.get(lang),
                 egui::FontId::proportional(12.),
                 ui.visuals().text_color(),
             );
@@ -124,8 +141,9 @@ fn line(path: &std::path::Path) -> String {
 }
 
 fn rows(ui: &mut Ui, entries: &[Entry], enabled: bool, chosen: &mut Chosen, menu: bool) {
+    let lang = Language::from_ui(ui);
     if entries.is_empty() {
-        ui.weak("Opened and saved files will appear here.");
+        ui.weak(tr!(lang, "Opened and saved files will appear here."));
         return;
     }
     let now = crate::dates::now();
@@ -136,7 +154,7 @@ fn rows(ui: &mut Ui, entries: &[Entry], enabled: bool, chosen: &mut Chosen, menu
             let full = line(&entry.path);
             let response = ui.add_sized([ui.available_width(), 42.], Button::new("").frame(false));
             let bounds = response.rect.shrink2(vec2(6., 2.));
-            let date = crate::dates::Date::new(entry.used_ms, now);
+            let date = crate::dates::Date::new_in(entry.used_ms, now, lang);
             let split = bounds.right() - 122.;
             let mut label = |rect, text| {
                 ui.new_child(
@@ -175,15 +193,17 @@ fn rows(ui: &mut Ui, entries: &[Entry], enabled: bool, chosen: &mut Chosen, menu
 }
 
 pub(crate) fn file_menu(ui: &mut Ui, entries: &[Entry], enabled: bool, chosen: &mut Chosen) {
-    ui.strong("Recent files");
+    let lang = Language::from_ui(ui);
+    ui.strong(tr!(lang, "Recent files"));
     ui.separator();
     rows(ui, entries, enabled, chosen, true);
 }
 
 pub(crate) fn recent_files(ui: &mut Ui, entries: &[Entry], enabled: bool, chosen: &mut Chosen) {
+    let lang = Language::from_ui(ui);
     ui.add_space(4.);
-    ui.heading(RichText::new("Recent files").strong());
-    ui.label("Last used");
+    ui.heading(RichText::new(tr!(lang, "Recent files")).strong());
+    ui.label(tr!(lang, "Last used"));
     ui.add_space(8.);
     egui::ScrollArea::vertical().show(ui, |ui| rows(ui, entries, enabled, chosen, false));
 }

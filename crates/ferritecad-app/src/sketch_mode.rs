@@ -27,7 +27,7 @@ mod rules;
 mod strip;
 pub(crate) use geometry::{curve_distance, point_on_plane, projected, screen, trace};
 pub(crate) use rules::handles;
-pub(crate) use strip::{has_key, shortcuts};
+pub(crate) use strip::{has_key, shortcuts_in};
 mod profiles;
 mod shapes;
 mod snapping;
@@ -150,6 +150,12 @@ impl Editor {
         self.draft.is_some()
     }
 
+    #[cfg(test)]
+    pub(crate) fn draft_names(&self) -> Option<(&str, &str)> {
+        let draft = self.draft.as_ref()?;
+        Some((&draft.name, draft.offset_name()))
+    }
+
     pub(crate) fn set_apply(&mut self, available: bool) {
         self.can_apply = available;
     }
@@ -248,21 +254,43 @@ impl Editor {
             draft.units = source.sketch_units;
             draft.diagnose_later(stored.clone());
         }
-        self.open(path, source, draft);
+        self.open(path, source, draft, ferritecad_ui::Language::English);
         true
     }
 
+    #[cfg(test)]
     pub(crate) fn begin_base(&mut self, path: &Path, source: &Source, base: BasePlane) -> bool {
-        self.begin_on(path, source, None, Some(base))
+        self.begin_base_in(path, source, base, ferritecad_ui::Language::English)
     }
 
+    pub(crate) fn begin_base_in(
+        &mut self,
+        path: &Path,
+        source: &Source,
+        base: BasePlane,
+        lang: ferritecad_ui::Language,
+    ) -> bool {
+        self.begin_on(path, source, None, Some(base), lang)
+    }
+
+    #[cfg(test)]
     pub(crate) fn begin_new(
         &mut self,
         path: &Path,
         source: &Source,
         plane: Option<ObjectId>,
     ) -> bool {
-        self.begin_on(path, source, plane, None)
+        self.begin_new_in(path, source, plane, ferritecad_ui::Language::English)
+    }
+
+    pub(crate) fn begin_new_in(
+        &mut self,
+        path: &Path,
+        source: &Source,
+        plane: Option<ObjectId>,
+        lang: ferritecad_ui::Language,
+    ) -> bool {
+        self.begin_on(path, source, plane, None, lang)
     }
 
     fn begin_on(
@@ -271,6 +299,7 @@ impl Editor {
         source: &Source,
         mut plane: Option<ObjectId>,
         base: Option<BasePlane>,
+        lang: ferritecad_ui::Language,
     ) -> bool {
         if self.active() || source.refusal.is_some() {
             return false;
@@ -289,17 +318,24 @@ impl Editor {
             path,
             source,
             Draft::new(
-                crate::object_names::next(&source.objects, "Sketch"),
+                crate::object_names::next_in(&source.objects, "Sketch", lang),
                 planes,
                 plane,
             ),
+            lang,
         );
         true
     }
 
-    fn open(&mut self, path: &Path, source: &Source, mut draft: Draft) {
+    fn open(
+        &mut self,
+        path: &Path,
+        source: &Source,
+        mut draft: Draft,
+        lang: ferritecad_ui::Language,
+    ) {
         if draft.original.is_none() {
-            draft.prepare_offsets(source);
+            draft.prepare_offsets_in(source, lang);
         }
         draft
             .parameter_names
@@ -619,18 +655,28 @@ impl Editor {
             drag::cancel(&mut self.gesture, draft);
             self.snapping.held = None;
         }
+        let lang = ferritecad_ui::Language::from_ui(ui);
         let waiting = self.links.busy();
         let blocked = if running {
-            Some("Wait for the current operation to finish.")
+            Some(crate::language::tr!(
+                lang,
+                "Wait for the current operation to finish."
+            ))
         } else if self.gesture.is_some() {
-            Some("Release the sketch handle first.")
+            Some(crate::language::tr!(
+                lang,
+                "Release the sketch handle first."
+            ))
         } else {
             None
         };
         let paused = blocked.or(if waiting {
-            Some("Wait for model geometry.")
+            Some(crate::language::tr!(lang, "Wait for model geometry."))
         } else if solving || completed.is_some() {
-            Some("Wait for the sketch solve to finish.")
+            Some(crate::language::tr!(
+                lang,
+                "Wait for the sketch solve to finish."
+            ))
         } else {
             None
         });
@@ -950,11 +996,17 @@ impl Editor {
             ready = !lost && !placing && !self.links.replacing();
         });
         let incomplete = if !self.can_apply {
-            Some("Finish the current operation before applying this sketch.")
+            Some(crate::language::tr!(
+                lang,
+                "Finish the current operation before applying this sketch."
+            ))
         } else if waiting || !ready || matches!(draft.pending, Some(Pending::Arc { .. })) {
-            Some("Finish placing geometry and resolve any lost projections.")
+            Some(crate::language::tr!(
+                lang,
+                "Finish placing geometry and resolve any lost projections."
+            ))
         } else if draft.original.is_none() && draft.distance().is_err() {
-            Some("Enter a valid plane offset.")
+            Some(crate::language::tr!(lang, "Enter a valid plane offset."))
         } else {
             None
         };

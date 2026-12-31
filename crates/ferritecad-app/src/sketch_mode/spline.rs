@@ -160,16 +160,20 @@ impl Draft {
         Some((i, points.iter().position(|p| p.id == id)?, *reference))
     }
 
-    pub(super) fn spline_insert_label(&self) -> Option<&'static str> {
+    pub(super) fn spline_insert_text(&self) -> Option<ferritecad_ui::Text> {
         let (i, j, _) = self.selected_spline_point()?;
         let G::Spline { points, closed } = &self.state.curves[i].geometry else {
             return None;
         };
         Some(if !closed && j + 1 == points.len() {
-            "Insert before"
+            crate::language::text!("Insert before")
         } else {
-            "Insert after"
+            crate::language::text!("Insert after")
         })
+    }
+
+    pub(super) fn spline_insert_label(&self) -> Option<&'static str> {
+        self.spline_insert_text().map(|t| t.en)
     }
 
     pub(super) fn edit_spline_point(&mut self, insert: bool) {

@@ -32,6 +32,7 @@ use ferritecad_ui::{
 };
 use ferritecad_viewport::PixelRect;
 
+use crate::language::{Language, phrases, tr};
 use crate::{Sections, commands, in_tab_scope};
 
 /// Cap long explanations so a refusal still leaves room for the model.
@@ -226,6 +227,7 @@ pub(crate) fn compose_view(
     display: Option<crate::section::Display<'_>>,
     drawing: Option<&mut crate::exports::drawing::Form>,
 ) -> Answers {
+    let lang = Language::from_ui(ui);
     let mut answers = Answers::default();
     let modal = drawing.is_some()
         || view.sections.closing_form
@@ -286,23 +288,20 @@ pub(crate) fn compose_view(
                         if let Some(entry) = view.sections.path_entry.as_deref_mut() {
                             entry.status(ui);
                         }
-                        if let Some(source) = view.scene.edit_source {
-                            match source.model_tree.unbuilt_features {
-                                0 => {}
-                                1 => {
-                                    ui.label("1 feature does not build");
-                                }
-                                n => {
-                                    ui.label(format!("{n} features do not build"));
-                                }
-                            }
+                        if let Some(source) = view.scene.edit_source
+                            && source.model_tree.unbuilt_features > 0
+                        {
+                            ui.label(phrases::unbuilt_features(
+                                lang,
+                                source.model_tree.unbuilt_features,
+                            ));
                         }
                         if view.sections.closing_form
                             || view.sections.model_confirmation.is_some()
                             || view.sections.open_over_new.is_some()
                             || view.sections.replacing.is_some()
                         {
-                            ui.label("Answer the question in the right panel.");
+                            ui.label(tr!(lang, "Answer the question in the right panel."));
                         }
                         let lines = ferritecad_ui::activity_lines(ui, activity);
                         answers.chosen.cancel = lines.cancel;
@@ -346,6 +345,8 @@ pub(crate) fn compose_view(
                                 .step
                                 .model(ui, None, activity.can_create_document);
                         });
+                        ui.add_space(10.);
+                        crate::language::menu(ui);
                         if let Some(message) = view.sections.dialog_failure {
                             ui.colored_label(ui.visuals().error_fg_color, message);
                         }
@@ -379,7 +380,7 @@ pub(crate) fn compose_view(
                 });
                 if measuring && let Some((_, nav)) = &mut view.sections.model {
                     scrolled(ui, "measurement", |ui| {
-                        ui.heading("Details");
+                        ui.heading(tr!(lang, "Details"));
                         crate::dimension::details(ui, nav);
                     });
                 }
@@ -420,8 +421,9 @@ pub(crate) fn compose_view(
             }
             if let Some((tab, nav)) = &view.sections.model
                 && menu.current(*tab, nav)
-                && let Some(command) =
-                    commands::bar::Context::new(&view.scene, Some(nav), idle).menu(ui)
+                && let Some(command) = commands::bar::Context::new(&view.scene, Some(nav), idle)
+                    .with_language(lang)
+                    .menu(ui)
             {
                 pressed = Some(command);
             }
@@ -477,6 +479,7 @@ pub(crate) fn compose_view(
 
 /// The Model panel's contents.
 fn model(ui: &mut egui::Ui, view: &mut View<'_>, answers: &mut Answers) {
+    let lang = Language::from_ui(ui);
     let available = view.sections.model_available;
     let can_import = !view.sections.sketch.active()
         && !view.sections.creating
@@ -490,13 +493,13 @@ fn model(ui: &mut egui::Ui, view: &mut View<'_>, answers: &mut Answers) {
         .step
         .model(ui, view.scene.edit_source, can_import);
     let Some((tab, navigation)) = &mut view.sections.model else {
-        ui.heading("Model");
-        ui.label("No document is open.");
+        ui.heading(tr!(lang, "Model"));
+        ui.label(tr!(lang, "No document is open."));
         return;
     };
     let source = view.scene.edit_source;
     ui.horizontal(|ui| {
-        ui.heading("Model");
+        ui.heading(tr!(lang, "Model"));
         if let Some((id, None, None)) = navigation.selected
             && let Some(s) = source.filter(|s| {
                 s.axes.contains_key(&id)
@@ -508,12 +511,12 @@ fn model(ui: &mut egui::Ui, view: &mut View<'_>, answers: &mut Answers) {
             if ui
                 .button(
                     match (s.axes.contains_key(&id), s.points.contains_key(&id), shown) {
-                        (true, _, true) => "Hide axis",
-                        (true, _, false) => "Show axis",
-                        (_, true, true) => "Hide point",
-                        (_, true, false) => "Show point",
-                        (_, _, true) => "Hide plane",
-                        _ => "Show plane",
+                        (true, _, true) => tr!(lang, "Hide axis"),
+                        (true, _, false) => tr!(lang, "Show axis"),
+                        (_, true, true) => tr!(lang, "Hide point"),
+                        (_, true, false) => tr!(lang, "Show point"),
+                        (_, _, true) => tr!(lang, "Hide plane"),
+                        _ => tr!(lang, "Show plane"),
                     },
                 )
                 .clicked()
@@ -531,7 +534,7 @@ fn model(ui: &mut egui::Ui, view: &mut View<'_>, answers: &mut Answers) {
     {
         for &(owner, feature) in source.consumers.links(id) {
             if ui
-                .link(format!("Consumed by {}", source.object_name(feature)))
+                .link(phrases::consumed_by(lang, source.object_name(feature)))
                 .clicked()
             {
                 commands::select_row(source, navigation, (feature, Some(owner), None));
@@ -544,7 +547,37 @@ fn model(ui: &mut egui::Ui, view: &mut View<'_>, answers: &mut Answers) {
             }
         }
     }
-    let rows = model_rows(source);
+    let display_rows: Vec<_> = source
+        .map(|source| {
+            source
+                .model_tree
+                .rows
+                .iter()
+                .filter(|row| row.parent.is_some() || !source.profiles.contains_key(&row.id.0))
+                .map(|row| {
+                    let name = phrases::model_tree_name(lang, &row.name);
+                    let note = row
+                        .input_hint
+                        .as_deref()
+                        .map(std::borrow::Cow::Borrowed)
+                        .unwrap_or_else(|| phrases::model_tree_note(lang, &row.note));
+                    (row, name, note)
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let rows: Vec<ModelRow<'_>> = display_rows
+        .iter()
+        .map(|(row, name, note)| ModelRow {
+            key: row.id,
+            parent: row.parent,
+            depth: row.depth,
+            name: name.as_ref(),
+            kind: &row.kind,
+            note: note.as_ref(),
+            solid_count: row.solid_count,
+        })
+        .collect();
     answers.chosen.model = ferritecad_ui::model_panel(
         ui,
         *tab,
@@ -566,7 +599,7 @@ fn model(ui: &mut egui::Ui, view: &mut View<'_>, answers: &mut Answers) {
         },
         |key| {
             source
-                .map(|source| commands::offers(source, key, available))
+                .map(|source| commands::offers_in(source, key, available, lang))
                 .unwrap_or_default()
         },
     );
@@ -583,6 +616,7 @@ fn model(ui: &mut egui::Ui, view: &mut View<'_>, answers: &mut Answers) {
         .hover_sketch(navigation.hovered.map(|row| row.0));
 }
 
+#[cfg(test)]
 pub(crate) fn model_rows(source: Option<&ExtrudeEditSource>) -> Vec<ModelRow<'_>> {
     source
         .map(|source| {
@@ -685,6 +719,7 @@ fn actions(
     answers: &mut Answers,
     strip: Option<&mut egui::Ui>,
 ) {
+    let lang = Language::from_ui(ui);
     let activity = view.activity;
     let sections = &mut view.sections;
 
@@ -695,14 +730,14 @@ fn actions(
     if sections.closing_form {
         // Only the question. The rest of the window is drawn disabled, and its
         // forms are not drawn at all: they are not what is being asked.
-        ui.heading("Question");
+        ui.heading(tr!(lang, "Question"));
         answers.chosen.close_form = if let Some(losing) = sections.quit_new {
             ferritecad_ui::quit_new_panel(ui, losing)
         } else {
             ferritecad_ui::close_form_panel(ui, sections.close_form)
         };
         sections.document_outcome.draw(ui, "");
-        if activity.can_cancel_document && ui.button("Cancel operation").clicked() {
+        if activity.can_cancel_document && ui.button(tr!(lang, "Cancel operation")).clicked() {
             answers.chosen.cancel_document = true;
         }
         return;
@@ -739,12 +774,15 @@ fn actions(
     }
     sections.sketch.viewport.draw_details(ui);
     if sections.sketch.viewport.projection_panel() {
-        ui.collapsing("Model details", |ui| model_details(ui, view, answers));
+        egui::CollapsingHeader::new(tr!(lang, "Model details"))
+            .id_salt("Model details")
+            .show(ui, |ui| model_details(ui, view, answers));
     } else {
         model_details(ui, view, answers);
     }
 }
 
+#[cfg(test)]
 fn row_note(note: &str) -> &str {
     match note {
         "Profile reference; also listed in Objects" => "Profile reference",
@@ -754,7 +792,8 @@ fn row_note(note: &str) -> &str {
 }
 
 fn part(ui: &mut egui::Ui, source: &ExtrudeEditSource) {
-    ui.heading("Part");
+    let lang = Language::from_ui(ui);
+    ui.heading(tr!(lang, "Part"));
     let unit = source.sketch_units.length_unit();
     if let Some((low, high)) = source.bounds {
         let spans = [0, 1, 2].map(|i| {
@@ -769,26 +808,29 @@ fn part(ui: &mut egui::Ui, source: &ExtrudeEditSource) {
             }
         });
         ui.label(format!("{} {unit}", spans.join(" × ")))
-            .on_hover_text("Displayed mesh extents along X, Y and Z, including hidden bodies.");
+            .on_hover_text(tr!(
+                lang,
+                "Displayed mesh extents along X, Y and Z, including hidden bodies."
+            ));
     }
     let count = source.mass.bodies.len();
-    ui.label(if count == 1 {
-        "1 body".to_owned()
-    } else {
-        format!("{count} bodies")
-    });
+    ui.label(phrases::bodies_count(lang, count));
     if let Some(total) = source.mass.total {
         ui.label(total.description(unit).lines().next().unwrap_or_default());
     } else if count > 0 {
         ui.label(if source.mass.bodies.iter().any(|b| b.material.is_none()) {
-            "Select a body and set its material to calculate mass."
+            tr!(
+                lang,
+                "Select a body and set its material to calculate mass."
+            )
         } else {
-            "Mass unavailable for this result."
+            tr!(lang, "Mass unavailable for this result.")
         });
     }
 }
 
 fn model_details(ui: &mut egui::Ui, view: &mut View<'_>, answers: &mut Answers) {
+    let lang = Language::from_ui(ui);
     let sections = &mut view.sections;
     let scene = &view.scene;
     let nav = sections.model.as_ref().map(|(_, n)| &**n);
@@ -824,12 +866,14 @@ fn model_details(ui: &mut egui::Ui, view: &mut View<'_>, answers: &mut Answers) 
             && let Some(row) = source.model_tree.rows.iter().find(|row| row.id == key)
         {
             if selected.is_none() {
-                ui.heading(&row.name);
+                ui.heading(phrases::model_tree_name(lang, &row.name).as_ref());
             }
             if !matches!(
                 row.note.as_str(),
                 "History reference" | "Stored object; references do not imply ownership"
-            ) && ui.label(row_note(&row.note)).hovered()
+            ) && ui
+                .label(phrases::model_tree_note(lang, &row.note).as_ref())
+                .hovered()
             {
                 crate::references::tree(ui, key.0);
             }
@@ -840,20 +884,22 @@ fn model_details(ui: &mut egui::Ui, view: &mut View<'_>, answers: &mut Answers) 
             crate::cuts::edit_note(ui, source, key.0);
             if selected.is_none() {
                 ui.push_id(("row identifiers", key), |ui| {
-                    ui.collapsing("Identifiers", |ui| {
-                        let id = key.0.to_string();
-                        if ui.button("Copy UUID").clicked() {
-                            ui.ctx().copy_text(id.clone());
-                        }
-                        ui.monospace(id);
-                    });
+                    egui::CollapsingHeader::new(tr!(lang, "Identifiers"))
+                        .id_salt("Identifiers")
+                        .show(ui, |ui| {
+                            let id = key.0.to_string();
+                            if ui.button(tr!(lang, "Copy UUID")).clicked() {
+                                ui.ctx().copy_text(id.clone());
+                            }
+                            ui.monospace(id);
+                        });
                 });
             }
             if !sketching && let Some((tab, nav)) = &sections.model {
-                ui.menu_button("Actions", |ui| {
+                ui.menu_button(tr!(lang, "Actions"), |ui| {
                     if let Some(edit) = ferritecad_ui::model_commands(
                         ui,
-                        &commands::offers(source, key, sections.model_available),
+                        &commands::offers_in(source, key, sections.model_available, lang),
                     ) {
                         answers.chosen.model = Some(ferritecad_ui::ModelAction {
                             tab: *tab,
@@ -888,19 +934,21 @@ fn model_details(ui: &mut egui::Ui, view: &mut View<'_>, answers: &mut Answers) 
     if !scene.definitions.is_empty() {
         #[cfg(test)]
         crate::interface_frame::tests::reveal(ui, "definitions");
-        ui.collapsing("Visibility", |ui| {
-            #[cfg(test)]
-            crate::interface_frame::tests::count_rows(scene.definitions.len());
-            let rows = ferritecad_ui::definitions_panel(
-                ui,
-                scene.definitions,
-                scene.chosen_row,
-                scene.offers,
-            );
-            answers.chosen.definition = rows.pressed;
-            answers.chosen.row_visibility = rows.visibility;
-            answers.pointed_row = rows.hovered;
-        });
+        egui::CollapsingHeader::new(tr!(lang, "Visibility"))
+            .id_salt("Visibility")
+            .show(ui, |ui| {
+                #[cfg(test)]
+                crate::interface_frame::tests::count_rows(scene.definitions.len());
+                let rows = ferritecad_ui::definitions_panel(
+                    ui,
+                    scene.definitions,
+                    scene.chosen_row,
+                    scene.offers,
+                );
+                answers.chosen.definition = rows.pressed;
+                answers.chosen.row_visibility = rows.visibility;
+                answers.pointed_row = rows.hovered;
+            });
     }
     let selected_id = key.map(|k| k.0.to_string());
     let useful: Vec<_> = scene

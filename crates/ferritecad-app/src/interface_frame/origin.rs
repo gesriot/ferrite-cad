@@ -47,12 +47,13 @@ pub(super) fn show(
     let dir = camera.direction();
     let [x, y, z] = std::array::from_fn(|i| vec2(right[i], -up[i]) * (dir[i].signum() * size));
     let flat = size < 65. || dir.iter().any(|d| d.abs() < 0.32);
+    let lang = ferritecad_ui::Language::from_ui(ui);
     let painter = ui.painter().with_clip_rect(rect);
     if empty {
         painter.text(
             centre - vec2(0., if flat { 36. } else { size + 30. }),
             egui::Align2::CENTER_CENTER,
-            "Choose a plane to sketch",
+            crate::language::tr!(lang, "Choose a plane to sketch"),
             egui::FontId::proportional(15.),
             ui.visuals().text_color(),
         );
@@ -86,7 +87,7 @@ pub(super) fn show(
             centre + (a + b) * 0.58
         };
         let label = Rect::from_center_size(at, vec2(38., 24.));
-        let button = control(ui, label, plane.action());
+        let button = control(ui, label, plane.action(), plane.action_in(lang));
         let points = [centre, centre + a, centre + a + b, centre + b];
         let inside = |p| {
             !flat
@@ -146,7 +147,7 @@ pub(super) fn show(
         }
     }
     if let Some(plane) = choice
-        && editor.viewport.begin_base(path, source, plane)
+        && editor.viewport.begin_base_in(path, source, plane, lang)
     {
         editor.target = None;
         ui.ctx().request_repaint();

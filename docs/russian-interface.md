@@ -1,0 +1,184 @@
+# Russian interface
+
+FerriteCAD can display its window in English or Russian. Open **Language / Язык**
+on the start page or in the **View** tab (**Вид**) and choose:
+
+- **System** (**Системный**) – follow the operating system language (Russian when
+  the system locale starts with `ru`, otherwise English).
+- **English** – always show English.
+- **Русский** – always show Russian.
+
+The switch takes effect immediately without restarting and applies to all open
+tabs. The choice is saved in `interface-language` inside the same user folder as
+the window layout and last tabs, using the same atomic writes, link checks and
+forward-version guard.
+
+## What changes and what stays unchanged
+
+- **Translated**: window controls, menus, ribbons, tooltips, refusals, tabs,
+  start page, model tree labels and notes, status bar, dates and newly created
+  default object names (for example `Эскиз 1` and `Плоскость 1` when created in
+  Russian).
+- **Unchanged**: existing object names stored in a document, file paths, native
+  `.fcad` files, CLI arguments and output, JSON output, launch journals,
+  keyboard shortcuts and expression units (`mm`, `in`, `ft`, `deg`, `rad`).
+- **Command search**: typing into command search (`S`) matches both Russian and
+  English command names when Russian is active.
+
+## Plural forms
+
+Russian counts use whole-phrase formatting with three grammatical forms
+(`n % 10 == 1 && n % 100 != 11`, `2..=4` excluding `12..=14`, and everything
+else):
+
+- Bodies: `1 тело`, `2 тела`, `5 тел`, `21 тело`
+- Solids: `1 твёрдое тело`, `2 твёрдых тела`, `5 твёрдых тел`
+- Sketches: `1 эскиз`, `2 эскиза`, `5 эскизов`
+- Unbuilt features: `1 операция не строится`, `2 операции не строятся`,
+  `5 операций не строятся`
+- Objects: `Удалить 1 объект?`, `Удалить 2 объекта?`, `Удалить 5 объектов?`
+
+## English–Russian glossary
+
+### Window, menus and start page
+
+| English | Russian | Notes |
+| --- | --- | --- |
+| Language / Язык | Language / Язык | Kept bilingual so the menu is always findable |
+| System (Language) | Системный | Masculine agreement with «язык» |
+| System (Theme) | Системная | Feminine agreement with «тема» |
+| Light / Dark | Светлая / Тёмная | Theme options |
+| File | Файл | Top-bar menu |
+| Model / Sketch / Inspect / View | Модель / Эскиз / Проверка / Вид | Ribbon tabs |
+| New / New… | Новый / Новый… | Start page / File menu |
+| Open | Открыть | |
+| Save / Save As… | Сохранить / Сохранить как… | |
+| Undo / Redo | Отменить / Вернуть | |
+| Export STEP… / STL… / FBX… / DXF… / 3MF… | Экспорт STEP… / STL… / FBX… / DXF… / 3MF… | |
+| Drawing… | Чертёж… | |
+| Import STEP… | Импорт STEP… | |
+| Recent files | Недавние файлы | |
+| Examples | Примеры | |
+| Plate / Washer / Angle bracket | Пластина / Шайба / Уголок | Built-in examples |
+| Untitled | Без имени | Display name for unsaved tabs |
+| 3D model / Sheet 1 | 3D-модель / Лист 1 | Document sheet switcher |
+| Ready / No document | Готово / Нет документа | Status bar |
+| Reopen / Recovery / Checkpoints | Открыть снова / Восстановление / Контрольные точки | Start page and right panel |
+
+### Model ribbon groups and commands
+
+| English | Russian | Ribbon caption (Russian) |
+| --- | --- | --- |
+| Sketches | Эскизы | Group |
+| New sketch… | Новый эскиз… | Эскиз |
+| Edit sketch… | Правка эскиза… | Правка / эскиза (2 lines) |
+| Plane… | Плоскость… | Плоскость |
+| Create | Создать | Group |
+| Extrude… | Вытянуть… | Вытянуть |
+| Revolve… | Вращение… | Вращение |
+| Rib… | Ребро… | Ребро |
+| Boss… | Стойка… | Стойка |
+| Text… | Текст… | Текст |
+| Hole… | Отверстие… | Отверстие |
+| Sweep… | По пути… | По / пути (2 lines) |
+| Pipe… | Труба… | Труба |
+| Loft… | По сечениям… | По / сечениям (2 lines) |
+| Helix… | Спираль… | Спираль |
+| Modify | Изменить | Group |
+| Fillet… | Скругление… | Скругление |
+| Chamfer… | Фаска… | Фаска |
+| Shell… | Оболочка… | Оболочка |
+| Draft… | Уклон… | Уклон |
+| Cut… | Вырез… | Вырез |
+| Repeat | Повторить | Group |
+| Pattern… | Массив… | Массив |
+| Mirror… | Зеркало… | Зеркало |
+| Bodies | Тела | Group |
+| Combine… | Булева… | Булева |
+| Move… | Сдвиг… | Сдвиг |
+| Scale… | Масштаб… | Масштаб |
+| Copy… | Копия… | Копия |
+| Split… | Разрезать… | Разрезать |
+| Keep solid pieces | Оставить части | Оставить |
+| Faces | Грани | Group |
+| Thread… | Резьба… | Резьба |
+| Lip… | Бортик… | Бортик |
+| Snap… | Защёлка… | Защёлка |
+| Joint… | Шипы… | Шипы |
+| Grid… | Решётка… | Решётка |
+| Move faces… | Сдвиг граней… | Сдвиг / граней (2 lines) |
+| Delete faces… | Удалить грани… | Удалить / грани (2 lines) |
+| Reference (Model group) | Опоры | Group |
+| Axis… | Ось… | Ось |
+| Point… | Точка… | Точка |
+| Data | Данные | Group |
+| Parameters… | Параметры… | Параметры |
+| Shapes | Фигуры | Group |
+| Box… | Блок… | Блок |
+| Cylinder… | Цилиндр… | Цилиндр |
+| Sphere… | Сфера… | Сфера |
+| Cone… | Конус… | Конус |
+| Torus… | Тор… | Тор |
+
+### Inspect and View ribbons
+
+| English | Russian | Notes |
+| --- | --- | --- |
+| Measure | Измерить | Inspect |
+| Size | Габариты | Inspect |
+| Mass | Масса | Inspect |
+| Section | Разрез | Inspect |
+| Orientation | Виды | View group |
+| Front / Back / Left / Right / Top / Bottom / Iso | Спереди / Сзади / Слева / Справа / Сверху / Снизу / Изо | Standard views |
+| Frame (View group) / Frame (command) / Fit all | Кадр / В кадр / Всё в кадр | Group vs action |
+| Camera / Projection | Камера / Проекция | View group and projection command |
+| Perspective / Orthographic | Перспектива / Ортогональная | |
+| Visibility | Видимость | View group and inspector header |
+| Hide / Isolate / Restore / Show all | Скрыть / Изолировать / Вернуть / Показать все | Visibility commands |
+| Theme | Тема | View menu |
+
+### Sketch ribbon
+
+| English | Russian | Notes |
+| --- | --- | --- |
+| Draw / Edit / Rules / Dimensions | Рисовать / Правка / Ограничения / Размеры | Sketch groups |
+| Select / Project | Выбор / Проекция | |
+| Point / Line / Midpoint line / Centerline | Точка / Отрезок / От середины / Осевая | |
+| Rectangle / Center rectangle / 3-point rectangle | Прямоугольник / От центра / По 3 точкам | |
+| Circle / 2-point circle / 3-point circle | Окружность / По диаметру / По 3 точкам | |
+| 2 tangents / 3 tangents / Ellipse | По 2 касательным / По 3 касательным / Эллипс | |
+| 3-point arc / Center arc / Tangent arc | Дуга / Дуга от центра / Касательная дуга | |
+| Spline / Text / Slot / Polygon | Сплайн / Текст / Паз / Многоугольник | |
+| Trim / Extend / Offset / Fillet / Chamfer / Mirror | Обрезать / Удлинить / Смещение / Скругление / Фаска / Зеркало | |
+| Patterns / Delete / Construction / Icons / Look at sketch | Массивы / Удалить / Вспомогательная / Значки / На эскиз | |
+| Coincident / Horizontal / Vertical | Совпадение / Горизонтально / Вертикально | Constraints |
+| Parallel / Perpendicular / Equal / Collinear / Fix | Параллельно / Перпендикулярно / Равенство / Коллинеарно / Фиксация | Constraints |
+| Tangent / Symmetric / Midpoint / Point on curve | Касание / Симметрия / Середина / Точка на кривой | Constraints |
+| Distance / Radius / Diameter / Angle | Расстояние / Радиус / Диаметр / Угол | Dimensions |
+| Reference (Sketch) / Make reference / Make driving | Справочный / Сделать справочным / Сделать управляющим | Reference dimensions |
+| Finish / Stop / Cancel | Готово / Стоп / Отмена | Sketch completion |
+
+### Model tree, inspector and core CAD terms
+
+| English | Russian | Notes |
+| --- | --- | --- |
+| Body | Тело (tree kind: тело) | |
+| solid | твёрдое тело | |
+| Sketch | Эскиз (tree kind: эскиз) | |
+| datum plane / datum axis / datum point | плоскость / ось / точка | Tree kinds |
+| Face / Edge / Vertex | Грань / Ребро / Вершина | Selection inspector |
+| Part | Деталь | Right panel summary |
+| Material / Custom / Apply material / Clear | Материал / Свой / Применить материал / Очистить | Body material block in Details |
+| Details / Model details | Сведения / Сведения о модели | |
+| Identifiers / Copy UUID | Идентификаторы / Копировать UUID | |
+| Actions | Действия | |
+| Other objects | Другие объекты | Tree section |
+| Rename… / Delete / Delete with dependents… | Переименовать… / Удалить / Удалить с зависимыми… | Tree context menu |
+| Suppress / Unsuppress | Подавить / Включить | Feature suppression |
+| Roll back to here / Roll to end | Откатить сюда / Вернуть в конец | History rollback |
+| Groove / Hook / Catch / Fingers / Sockets | Паз / Крючок / Ответная часть / Шипы / Гнёзда | Print-detail tree kinds |
+| Edit `<Operation>`… | Правка: `<Операция>`… | Tree edit actions |
+| Consumed by `<Name>` | Использовано в «`<Name>`» | Consumer link |
+| Grid (viewport step) | Сетка | Separate from Faces «Решётка» |
+| Selection filter / Select other | Фильтр выбора / Выбрать другое | Viewport overlay |
+| Restore (checkpoint) | Восстановить | Separate from Visibility «Вернуть» |

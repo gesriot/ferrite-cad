@@ -193,6 +193,7 @@ fn open_editor(
     accepted: &Accepted,
     creates: &mut Creates,
     path: &std::path::Path,
+    lang: ferritecad_ui::Language,
 ) -> bool {
     let id = asked.row.0;
     let opened = match asked.edit {
@@ -278,7 +279,10 @@ fn open_editor(
         ModelEdit::Pattern | ModelEdit::Mirror | ModelEdit::EditPattern | ModelEdit::EditMirror => {
             creates.sketch.patterns.begin(path, source, id, asked.edit)
         }
-        ModelEdit::NewSketch => creates.sketch.viewport.begin_new(path, source, Some(id)),
+        ModelEdit::NewSketch => creates
+            .sketch
+            .viewport
+            .begin_new_in(path, source, Some(id), lang),
         ModelEdit::Parameters => creates.sketch.parameters.begin(source),
         ModelEdit::Cut => creates.sketch.cuts.begin_edit(path, source, id),
         ModelEdit::Fillet => creates.sketch.fillets.begin_radius(path, source, id),
@@ -352,6 +356,7 @@ impl Menu {
         idle: Availability,
         tools: impl FnOnce(&mut egui::Ui),
     ) -> (Option<Action>, bool) {
+        let lang = ferritecad_ui::Language::of(ctx);
         let mut asked = None;
         let mut close = false;
         let area = egui::Area::new(egui::Id::new("model entity commands"))
@@ -362,7 +367,7 @@ impl Menu {
                     tools(ui);
                     if let Some(row) = self.row
                         && let Some(edit) =
-                            ferritecad_ui::model_commands(ui, &offers(source, row, idle))
+                            ferritecad_ui::model_commands(ui, &offers_in(source, row, idle, lang))
                     {
                         asked = Some(ModelAction {
                             tab: self.tab,
@@ -371,7 +376,9 @@ impl Menu {
                             edit,
                         });
                     }
-                    close = ui.button("Close menu").clicked();
+                    close = ui
+                        .button(crate::language::tr!(lang, "Close menu"))
+                        .clicked();
                 });
             });
         // Dismissed as any menu is: by a click outside it or by Escape.
@@ -494,16 +501,21 @@ impl std::ops::DerefMut for Chosen {
 }
 
 impl Command {
+    #[cfg(test)]
     fn label(self) -> &'static str {
+        self.label_in(ferritecad_ui::Language::English)
+    }
+
+    fn label_in(self, lang: ferritecad_ui::Language) -> &'static str {
         match self {
-            Self::Edit(edit) => edit.label(),
-            Self::Rename => "Rename…",
-            Self::Delete => "Delete",
-            Self::DeleteWithDependents => "Delete with dependents…",
-            Self::Suppress => "Suppress",
-            Self::Unsuppress => "Unsuppress",
-            Self::Rollback => "Roll back to here",
-            Self::RollToEnd => "Roll to end",
+            Self::Edit(edit) => edit.label_in(lang),
+            Self::Rename => crate::language::tr!(lang, "Rename…"),
+            Self::Delete => crate::language::tr!(lang, "Delete"),
+            Self::DeleteWithDependents => crate::language::tr!(lang, "Delete with dependents…"),
+            Self::Suppress => crate::language::tr!(lang, "Suppress"),
+            Self::Unsuppress => crate::language::tr!(lang, "Unsuppress"),
+            Self::Rollback => crate::language::tr!(lang, "Roll back to here"),
+            Self::RollToEnd => crate::language::tr!(lang, "Roll to end"),
         }
     }
     fn shortcuts(self) -> &'static [egui::KeyboardShortcut] {
@@ -657,10 +669,20 @@ fn history_body(
         })
 }
 
+#[cfg(test)]
 pub(crate) fn offers(
     source: &ExtrudeEditSource,
     row: ModelKey,
     idle: Availability,
+) -> Vec<ModelCommand<Command>> {
+    offers_in(source, row, idle, ferritecad_ui::Language::English)
+}
+
+pub(crate) fn offers_in(
+    source: &ExtrudeEditSource,
+    row: ModelKey,
+    idle: Availability,
+    lang: ferritecad_ui::Language,
 ) -> Vec<ModelCommand<Command>> {
     actions(source, row)
         .into_iter()
@@ -719,9 +741,11 @@ pub(crate) fn offers(
         ])
         .map(|command| ModelCommand {
             command,
-            label: command.label(),
+            label: command.label_in(lang),
             shortcuts: command.shortcuts(),
-            available: command.available(source, row, idle),
+            available: command
+                .available(source, row, idle)
+                .map_err(|e| crate::language::phrases::translate_refusal(lang, &e).into_owned()),
         })
         .collect()
 }
@@ -776,36 +800,50 @@ impl Confirmation {
         })
     }
     pub(crate) fn draw(&self, ui: &mut egui::Ui) -> Option<bool> {
+        let lang = ferritecad_ui::Language::from_ui(ui);
         if self.action.edit == Command::Delete {
             let target = self.action.row.0;
             let name = self
                 .objects
                 .iter()
                 .find(|row| row.0 == target)
-                .map_or("this object", |row| row.1.as_str());
-            ui.heading(format!("Cannot delete {name}"));
-            ui.label("The following operations need it:");
+                .map_or(crate::language::tr!(lang, "this object"), |row| {
+                    row.1.as_str()
+                });
+            ui.heading(crate::language::phrases::cannot_delete(lang, name));
+            ui.label(crate::language::tr!(
+                lang,
+                "The following operations need it:"
+            ));
             for (_, label, _) in self.objects.iter().filter(|row| row.0 != target) {
                 ui.label(label);
             }
-            if ui.button(Command::DeleteWithDependents.label()).clicked() {
+            if ui
+                .button(Command::DeleteWithDependents.label_in(lang))
+                .clicked()
+            {
                 return Some(true);
             }
-            return ui.button("Cancel").clicked().then_some(false);
+            return ui
+                .button(crate::language::tr!(lang, "Cancel"))
+                .clicked()
+                .then_some(false);
         }
-        ui.heading("Delete with dependents");
+        ui.heading(crate::language::tr!(lang, "Delete with dependents"));
         let count = self.objects.len();
-        let noun = if count == 1 { "object" } else { "objects" };
-        ui.label(format!("Delete {count} {noun}?"));
+        ui.label(crate::language::phrases::delete_objects_question(
+            lang, count,
+        ));
         for (_, name, kind) in &self.objects {
-            ui.label(format!("{name} · {kind}"));
+            let shown_kind = ferritecad_ui::i18n::model_kind(kind, lang);
+            ui.label(format!("{name} · {shown_kind}"));
         }
         let mut answer = None;
         ui.horizontal(|ui| {
-            if ui.button("Delete").clicked() {
+            if ui.button(crate::language::tr!(lang, "Delete")).clicked() {
                 answer = Some(true);
             }
-            if ui.button("Cancel").clicked() {
+            if ui.button(crate::language::tr!(lang, "Cancel")).clicked() {
                 answer = Some(false);
             }
         });
@@ -861,6 +899,7 @@ pub(crate) enum Launch {
     Apply(DocumentVersion, Vec<EditChange>),
 }
 
+#[cfg(test)]
 #[allow(
     clippy::too_many_arguments,
     reason = "route through the existing window owners"
@@ -877,6 +916,38 @@ pub(crate) fn launch(
     input: &ferritecad_ui::ViewportInput,
     confirming: bool,
 ) -> std::result::Result<Launch, String> {
+    launch_in(
+        asked,
+        source,
+        accepted,
+        creates,
+        sessions,
+        tabs,
+        loads,
+        exports,
+        input,
+        confirming,
+        ferritecad_ui::Language::English,
+    )
+}
+
+#[allow(
+    clippy::too_many_arguments,
+    reason = "route through the existing window owners"
+)]
+pub(crate) fn launch_in(
+    asked: Action,
+    source: &ExtrudeEditSource,
+    accepted: &Accepted,
+    creates: &mut Creates,
+    sessions: &Sessions,
+    tabs: &Tabs,
+    loads: &Loads,
+    exports: &Exports,
+    input: &ferritecad_ui::ViewportInput,
+    confirming: bool,
+    lang: ferritecad_ui::Language,
+) -> std::result::Result<Launch, String> {
     let idle = availability(creates, sessions, tabs, loads, exports, input, confirming);
     asked.edit.available(source, asked.row, idle)?;
     current_action(asked, source.version, sessions, tabs)?;
@@ -892,6 +963,7 @@ pub(crate) fn launch(
             accepted,
             creates,
             sessions.export_source().expect("checked document").path(),
+            lang,
         ))),
         Command::Rename => {
             let path = sessions.export_source().expect("checked document");
@@ -1392,7 +1464,7 @@ impl crate::App {
         let Some(source) = &live.scene.edit_source else {
             return;
         };
-        match launch(
+        match launch_in(
             asked,
             source,
             &live.scene.sketches,
@@ -1403,6 +1475,7 @@ impl crate::App {
             &self.exports,
             &self.input,
             self.model_confirmation.is_some(),
+            ferritecad_ui::Language::of(&live.egui),
         )
         .and_then(|launch| Confirmation::check_delete(asked, launch, &self.sessions))
         {

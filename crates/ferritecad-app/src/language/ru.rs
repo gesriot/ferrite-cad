@@ -1,0 +1,1190 @@
+// SPDX-License-Identifier: MIT
+//! Compile-time checked Russian catalog for `ferritecad-app`.
+//!
+//! Entries must stay strictly sorted by English key; `verify_sorted` enforces
+//! ordering, uniqueness and non-empty values at compile time.
+
+pub(crate) const CATALOG: &[(&str, &str)] = &[
+    ("2 tangents", "По 2 касательным"),
+    ("2-point circle", "По диаметру"),
+    ("3 tangents", "По 3 касательным"),
+    ("3-point arc", "Дуга"),
+    ("3-point circle", "По 3 точкам"),
+    ("3-point rectangle", "По 3 точкам"),
+    ("3D model", "3D-модель"),
+    ("50 × 36 mm, wall 8 mm", "50 × 36 mm, стенка 8 mm"),
+    ("60 × 40 × 10 mm", "60 × 40 × 10 mm"),
+    (
+        "A Boss can use at most 1000 non-construction points.",
+        "Стойка поддерживает не более 1000 основных точек.",
+    ),
+    (
+        "A Hole can use at most 1000 non-construction points.",
+        "Отверстие поддерживает не более 1000 основных точек.",
+    ),
+    (
+        "Accept this sketch. For a new sketch, E finishes and opens Extrude, H finishes and opens Hole.",
+        "Принять эскиз. Для нового эскиза E завершает и открывает «Вытянуть», H завершает и открывает «Отверстие».",
+    ),
+    ("Actions", "Действия"),
+    (
+        "Add a hook and a matching window or ledge on another body.",
+        "Добавить крючок и ответное окно или выступ на другом теле.",
+    ),
+    (
+        "Add a lip to a wall and cut a matching groove in the lid.",
+        "Добавить бортик на стенку и ответный паз в крышке.",
+    ),
+    (
+        "Add fingers and matching sockets to two plate ends.",
+        "Добавить шипы и ответные гнёзда на торцах двух пластин.",
+    ),
+    (
+        "Align two segments on one line.",
+        "Выровнять два отрезка на одной прямой.",
+    ),
+    ("All", "Все"),
+    ("All geometry", "Вся геометрия"),
+    ("Aluminium", "Алюминий"),
+    (
+        "An idle document with unsaved changes is required.",
+        "Нужен открытый документ с несохранёнными изменениями.",
+    ),
+    ("Angle", "Угол"),
+    ("Angle bracket", "Уголок"),
+    (
+        "Answer the open question first.",
+        "Сначала ответьте на открытый вопрос.",
+    ),
+    (
+        "Answer the question in the right panel.",
+        "Ответьте на вопрос на правой панели.",
+    ),
+    ("Apply material", "Применить материал"),
+    ("Apply operation", "Применить операцию"),
+    (
+        "Apply or Cancel the open form before opening another editor.",
+        "Примените или отмените открытую форму перед новым действием.",
+    ),
+    ("Arc method", "Способ построения дуги"),
+    ("Axis…", "Ось…"),
+    ("Back", "Сзади"),
+    (
+        "Bend a tube, rod or sketch section through points or along edges.",
+        "Построить трубу, пруток или сечение по точкам либо вдоль рёбер.",
+    ),
+    (
+        "Bevel a corner between two lines.",
+        "Снять фаску между двумя отрезками.",
+    ),
+    ("Bevel edges on a body.", "Снять фаску с рёбер тела."),
+    ("Bodies", "Тела"),
+    ("Bodies only", "Только тела"),
+    ("Body", "Тело"),
+    (
+        "Boss needs a body with a built solid.",
+        "Для стойки нужно тело с построенной геометрией.",
+    ),
+    ("Boss…", "Стойка…"),
+    ("Bottom", "Снизу"),
+    ("Box…", "Блок…"),
+    ("Brass", "Латунь"),
+    (
+        "Build solid or hollow posts at sketch points.",
+        "Построить сплошные или полые стойки в точках эскиза.",
+    ),
+    ("Calculating preview…", "Расчёт предпросмотра…"),
+    ("Camera", "Камера"),
+    ("Cancel", "Отмена"),
+    ("Cancel operation", "Отменить операцию"),
+    (
+        "Carry a section along a path.",
+        "Провести сечение по траектории.",
+    ),
+    ("Center arc", "Дуга от центра"),
+    ("Center rectangle", "От центра"),
+    ("Centerline", "Осевая"),
+    ("Chamfer", "Фаска"),
+    ("Chamfer…", "Фаска…"),
+    ("Change visibility first.", "Сначала измените видимость."),
+    (
+        "Choose Select and pick a curve.",
+        "Включите «Выбор» и щёлкните кривую.",
+    ),
+    ("Choose a DXF outline", "Выберите контур DXF"),
+    (
+        "Choose a material in Details to calculate mass.",
+        "Выберите материал в «Сведениях» для расчёта массы.",
+    ),
+    (
+        "Choose a material to calculate mass.",
+        "Выберите материал для расчёта массы.",
+    ),
+    ("Choose a plane to sketch", "Выберите плоскость для эскиза"),
+    (
+        "Choose a theme or follow the system setting.",
+        "Выберите тему оформления или следуйте системной.",
+    ),
+    (
+        "Choose the interface language or follow the system setting.",
+        "Выберите язык интерфейса или следуйте языку системы.",
+    ),
+    ("Circle", "Окружность"),
+    ("Circle method", "Способ построения окружности"),
+    ("Clear", "Очистить"),
+    (
+        "Click a base plane or a planar face.",
+        "Щёлкните базовую плоскость или плоскую грань.",
+    ),
+    ("Click a body.", "Щёлкните тело."),
+    (
+        "Click a cylindrical shaft or hole wall.",
+        "Щёлкните цилиндрический вал или стенку отверстия.",
+    ),
+    (
+        "Click a flat face for the grid.",
+        "Щёлкните плоскую грань для решётки.",
+    ),
+    (
+        "Click a line or a closed region to use the whole sketch.",
+        "Щёлкните отрезок или замкнутый контур для всего эскиза.",
+    ),
+    (
+        "Click a sketch with boss centres.",
+        "Щёлкните эскиз с центрами стоек.",
+    ),
+    (
+        "Click a sketch with hole centres.",
+        "Щёлкните эскиз с центрами отверстий.",
+    ),
+    ("Click a sketch.", "Щёлкните эскиз."),
+    (
+        "Click an open sketch between walls.",
+        "Щёлкните открытый эскиз между стенками.",
+    ),
+    ("Click edges on one body.", "Щёлкните рёбра на одном теле."),
+    ("Click faces on one body.", "Щёлкните грани на одном теле."),
+    (
+        "Click inside a region or click a line for the whole sketch.",
+        "Щёлкните внутри контура или по отрезку для всего эскиза.",
+    ),
+    (
+        "Click the arrow or right-click to choose a method.",
+        "Щёлкните стрелку или нажмите правую кнопку, чтобы выбрать способ.",
+    ),
+    (
+        "Click the baseline anchor and type on the sketch.",
+        "Щёлкните точку привязки и введите текст в эскизе.",
+    ),
+    (
+        "Click the flat end of the first plate.",
+        "Щёлкните плоский торец первой пластины.",
+    ),
+    (
+        "Click the flat end of the housing wall.",
+        "Щёлкните плоский торец стенки корпуса.",
+    ),
+    (
+        "Click the mounting face for the hook.",
+        "Щёлкните опорную грань для крючка.",
+    ),
+    ("Close", "Закрыть"),
+    (
+        "Close Patterns before adding a constraint.",
+        "Закройте «Массивы», чтобы добавить ограничение.",
+    ),
+    ("Close menu", "Закрыть меню"),
+    ("Close tab", "Закрыть вкладку"),
+    (
+        "Close the Parameters form before another command.",
+        "Закройте «Параметры» перед другой командой.",
+    ),
+    (
+        "Close the open form before starting another command.",
+        "Закройте открытую форму перед новой командой.",
+    ),
+    (
+        "Close the open form first: a checkpoint keeps the accepted model, not a draft.",
+        "Сначала закройте открытую форму: контрольная точка сохраняет принятую модель, а не черновик.",
+    ),
+    ("Coincident", "Совпадение"),
+    ("Collinear", "Коллинеарно"),
+    ("Combine…", "Булева…"),
+    ("Commands", "Команды"),
+    ("Cone…", "Конус…"),
+    (
+        "Construct a point for paths and reference geometry.",
+        "Построить опорную точку для траекторий и геометрии.",
+    ),
+    (
+        "Construct an axis for rotations and patterns.",
+        "Построить опорную ось для вращения и массивов.",
+    ),
+    ("Construction", "Вспомогательная"),
+    (
+        "Continue the last line smoothly. Space toggles line and arc.",
+        "Плавно продолжить последний отрезок. Пробел переключает отрезок и дугу.",
+    ),
+    (
+        "Convert every usable part in this file, including parts outside the search.",
+        "Преобразовать все подходящие детали из файла, включая скрытые фильтром.",
+    ),
+    ("Copper", "Медь"),
+    ("Copy UUID", "Копировать UUID"),
+    (
+        "Copy a chain at a given distance.",
+        "Сместить цепочку на заданное расстояние.",
+    ),
+    ("Copy…", "Копия…"),
+    ("Create", "Создать"),
+    ("Create a document.", "Создать документ."),
+    (
+        "Create a reference plane, axis or point.",
+        "Создать опорную плоскость, ось или точку.",
+    ),
+    (
+        "Create a solid body first.",
+        "Сначала создайте твёрдое тело.",
+    ),
+    ("Custom", "Свой"),
+    (
+        "Cut a grid of openings in a flat face.",
+        "Прорезать решётку отверстий на плоской грани.",
+    ),
+    ("Cut…", "Вырез…"),
+    ("Cylinder…", "Цилиндр…"),
+    ("Dark", "Тёмная"),
+    ("Data", "Данные"),
+    ("Delete", "Удалить"),
+    (
+        "Delete or Cancel the pending deletion before another command.",
+        "Подтвердите или отмените удаление перед другой командой.",
+    ),
+    ("Delete point", "Удалить точку"),
+    ("Delete with dependents", "Удалить с зависимыми"),
+    ("Delete with dependents…", "Удалить с зависимыми…"),
+    ("Details", "Сведения"),
+    ("Diameter", "Диаметр"),
+    ("Dimensions", "Размеры"),
+    (
+        "Discard this sketch draft and return to the previous tab.",
+        "Отменить изменения эскиза и вернуться на предыдущую вкладку.",
+    ),
+    (
+        "Displayed mesh extents along X, Y and Z, including hidden bodies.",
+        "Габариты отображаемой сетки по X, Y и Z с учётом скрытых тел.",
+    ),
+    ("Distance", "Расстояние"),
+    ("Divide a body with a plane.", "Разрезать тело плоскостью."),
+    ("Draw", "Рисовать"),
+    (
+        "Draw a circle through three points.",
+        "Построить окружность по трём точкам.",
+    ),
+    ("Draw a line first.", "Сначала нарисуйте отрезок."),
+    (
+        "Draw a regular polygon.",
+        "Построить правильный многоугольник.",
+    ),
+    (
+        "Draw a slot with round ends.",
+        "Построить паз со скруглёнными краями.",
+    ),
+    (
+        "Draw a smooth curve through points.",
+        "Провести плавную кривую через точки.",
+    ),
+    (
+        "Draw an arc through three points.",
+        "Построить дугу по трём точкам.",
+    ),
+    (
+        "Draw connected straight segments.",
+        "Нарисовать ломаную из отрезков.",
+    ),
+    (
+        "Draw from opposite corners. Press G for a center rectangle or use the arrow for more methods.",
+        "Построить по противоположным углам. G – от центра, стрелка – другие способы.",
+    ),
+    (
+        "Draw the construction axis for Revolve and Mirror.",
+        "Нарисовать вспомогательную ось для вращения и зеркала.",
+    ),
+    ("Drawing", "Чертёж"),
+    ("Drawing…", "Чертёж…"),
+    (
+        "Driving dimensions need a sketch solver.",
+        "Для управляющих размеров нужен решатель эскизов.",
+    ),
+    (
+        "Each body needs a material and a valid result.",
+        "Для каждого тела нужны материал и построенная геометрия.",
+    ),
+    (
+        "Each opens as a new, unsaved copy.",
+        "Каждый открывается как новая несохранённая копия.",
+    ),
+    ("Edge", "Ребро"),
+    ("Edges only", "Только рёбра"),
+    ("Edit", "Правка"),
+    (
+        "Edit the geometry and dimensions of a sketch.",
+        "Изменить геометрию и размеры эскиза.",
+    ),
+    ("Ellipse", "Эллипс"),
+    (
+        "Emboss or engrave text on the selected planar face.",
+        "Выдавить или выгравировать текст на выбранной плоской грани.",
+    ),
+    (
+        "Enter a valid plane offset.",
+        "Введите корректное смещение плоскости.",
+    ),
+    ("Equal", "Равенство"),
+    ("Examples", "Примеры"),
+    ("Export 3MF…", "Экспорт 3MF…"),
+    ("Export DXF", "Экспорт DXF"),
+    ("Export DXF…", "Экспорт DXF…"),
+    ("Export FBX…", "Экспорт FBX…"),
+    ("Export STEP…", "Экспорт STEP…"),
+    ("Export STL…", "Экспорт STL…"),
+    ("Extend", "Удлинить"),
+    (
+        "Extend a profile in a straight line.",
+        "Вытянуть профиль по прямой.",
+    ),
+    (
+        "Extrude a circle to a given height.",
+        "Вытянуть окружность на заданную высоту.",
+    ),
+    ("Face", "Грань"),
+    (
+        "Face the sketch plane.",
+        "Повернуть камеру на плоскость эскиза.",
+    ),
+    ("Faces", "Грани"),
+    ("Faces only", "Только грани"),
+    ("File", "Файл"),
+    ("Fillet", "Скругление"),
+    ("Fillet…", "Скругление…"),
+    ("Find a command", "Найти команду"),
+    ("Find part…", "Найти деталь…"),
+    ("Finish", "Готово"),
+    ("Finish and open Extrude", "Завершить и открыть «Вытянуть»"),
+    ("Finish and open Hole", "Завершить и открыть «Отверстие»"),
+    (
+        "Finish editing and make a change to undo.",
+        "Завершите правку и внесите изменение для отмены.",
+    ),
+    (
+        "Finish editing and undo a change first.",
+        "Завершите правку и сначала отмените изменение.",
+    ),
+    (
+        "Finish placing geometry and choose Select first.",
+        "Завершите построение и включите «Выбор».",
+    ),
+    (
+        "Finish placing geometry and resolve any lost projections.",
+        "Завершите построение и исправьте потерянные проекции.",
+    ),
+    (
+        "Finish the current gesture first.",
+        "Сначала завершите текущий жест.",
+    ),
+    (
+        "Finish the current operation before applying this sketch.",
+        "Завершите текущую операцию перед применением эскиза.",
+    ),
+    (
+        "Finish the current operation or dialog first.",
+        "Сначала завершите текущую операцию или диалог.",
+    ),
+    (
+        "Finish the current operation, New, dialog or gesture before editing.",
+        "Сначала завершите текущую операцию, создание, диалог или жест.",
+    ),
+    (
+        "Finish the spline and undo a sketch edit first.",
+        "Завершите сплайн и сначала отмените правку эскиза.",
+    ),
+    ("Fit all", "Всё в кадр"),
+    (
+        "Fit all visible geometry in the viewport.",
+        "Вписать всю видимую геометрию в окно.",
+    ),
+    (
+        "Fit the selected item in the viewport.",
+        "Вписать выбранный элемент в окно.",
+    ),
+    ("Fix", "Фиксация"),
+    ("Frame", "Кадр"),
+    ("Front", "Спереди"),
+    (
+        "Give two segments equal lengths.",
+        "Сделать два отрезка равной длины.",
+    ),
+    ("Hide", "Скрыть"),
+    ("Hide an item first.", "Сначала скройте элемент."),
+    ("Hide axis", "Скрыть ось"),
+    (
+        "Hide everything except the selected item.",
+        "Скрыть всё, кроме выбранного элемента.",
+    ),
+    ("Hide plane", "Скрыть плоскость"),
+    ("Hide point", "Скрыть точку"),
+    ("Hide the selected item.", "Скрыть выбранный элемент."),
+    (
+        "Hold two lines at a right angle.",
+        "Расположить два отрезка под прямым углом.",
+    ),
+    (
+        "Hole needs a body with a built solid.",
+        "Для отверстия нужно тело с построенной геометрией.",
+    ),
+    ("Hole…", "Отверстие…"),
+    (
+        "Hollow a body and set its wall thickness.",
+        "Создать оболочку с заданной толщиной стенок.",
+    ),
+    ("Horizontal", "Горизонтально"),
+    ("Icons", "Значки"),
+    ("Identifiers", "Идентификаторы"),
+    ("Import STEP…", "Импорт STEP…"),
+    (
+        "Insert a point halfway through the span.",
+        "Вставить точку посередине пролёта.",
+    ),
+    ("Insert after", "Вставить после"),
+    ("Insert before", "Вставить до"),
+    ("Inspect", "Проверка"),
+    ("Interrupt the current solve.", "Прервать текущий расчёт."),
+    ("Iso", "Изо"),
+    ("Isolate", "Изолировать"),
+    ("Isometric view", "Изометрический вид"),
+    (
+        "Join a series of profiles into a solid.",
+        "Соединить несколько профилей в тело.",
+    ),
+    ("Join two points.", "Соединить две точки."),
+    (
+        "Join, subtract or intersect bodies.",
+        "Объединить, вычесть или пересечь тела.",
+    ),
+    ("Keep a line horizontal.", "Держать отрезок горизонтально."),
+    ("Keep a line vertical.", "Держать отрезок вертикально."),
+    ("Keep a point on a curve.", "Удерживать точку на кривой."),
+    (
+        "Keep all solids or the piece containing a selected face.",
+        "Оставить все части тела или часть с выбранной гранью.",
+    ),
+    ("Keep solid pieces", "Оставить части"),
+    (
+        "Keep two lines parallel.",
+        "Держать два отрезка параллельно.",
+    ),
+    (
+        "Keep two points symmetric about a line.",
+        "Сделать две точки симметричными относительно прямой.",
+    ),
+    ("Keyboard shortcuts", "Горячие клавиши"),
+    ("Keyboard shortcuts    ?", "Горячие клавиши    ?"),
+    ("Last used", "Последние открытые"),
+    ("Left", "Слева"),
+    (
+        "Lengthen a curve to an intersection.",
+        "Удлинить кривую до пересечения.",
+    ),
+    ("Light", "Светлая"),
+    ("Line", "Отрезок"),
+    ("Line method", "Способ построения отрезка"),
+    (
+        "Lock a point at its current position.",
+        "Зафиксировать точку на месте.",
+    ),
+    (
+        "Look along the isometric direction.",
+        "Посмотреть в изометрии.",
+    ),
+    ("Look at sketch", "На эскиз"),
+    (
+        "Look at the back of the model.",
+        "Посмотреть на модель сзади.",
+    ),
+    (
+        "Look at the front of the model.",
+        "Посмотреть на модель спереди.",
+    ),
+    (
+        "Look at the model from the left.",
+        "Посмотреть на модель слева.",
+    ),
+    (
+        "Look at the model from the right.",
+        "Посмотреть на модель справа.",
+    ),
+    ("Look down on the model.", "Посмотреть на модель сверху."),
+    ("Look up at the model.", "Посмотреть на модель снизу."),
+    (
+        "Make a body first, then continue on this STEP part.",
+        "Сначала создайте тело из детали STEP, затем продолжите операцию.",
+    ),
+    (
+        "Make a reinforcing web from an open sketch between walls.",
+        "Построить ребро жёсткости по открытому эскизу между стенками.",
+    ),
+    (
+        "Make a sketch edit first.",
+        "Сначала внесите изменение в эскиз.",
+    ),
+    ("Make all bodies", "Создать все тела"),
+    ("Make body", "Создать тело"),
+    ("Make driving", "Сделать управляющим"),
+    (
+        "Make holes at sketch points.",
+        "Просверлить отверстия в точках эскиза.",
+    ),
+    ("Make reference", "Сделать справочным"),
+    (
+        "Make two curves meet tangentially.",
+        "Сделать две кривые касательными.",
+    ),
+    ("Mass", "Масса"),
+    (
+        "Mass unavailable for this result.",
+        "Масса для этого результата недоступна.",
+    ),
+    ("Material", "Материал"),
+    ("Measure", "Измерить"),
+    (
+        "Measure without constraining the sketch.",
+        "Измерять без ограничения эскиза.",
+    ),
+    ("Midpoint", "Середина"),
+    ("Midpoint line", "От середины"),
+    ("Minimum", "Минимум"),
+    ("Mirror", "Зеркало"),
+    ("Model", "Модель"),
+    ("Model details", "Сведения о модели"),
+    ("Modify", "Изменить"),
+    ("Move…", "Сдвиг…"),
+    ("Name", "Название"),
+    ("New", "Новый"),
+    ("New…", "Новый…"),
+    ("No document", "Нет документа"),
+    ("No document is open.", "Документ не открыт."),
+    ("No matching commands.", "Подходящих команд нет."),
+    ("No matching geometry.", "Подходящей геометрии нет."),
+    ("Offset", "Смещение"),
+    (
+        "Offset needs a sketch solver.",
+        "Для смещения нужен решатель эскизов.",
+    ),
+    (
+        "Only a Body or a feature in its history can roll to the end.",
+        "Вернуть в конец можно только тело или операцию его истории.",
+    ),
+    (
+        "Only a feature in a Body history can be rolled back to.",
+        "Откатиться можно только к операции в истории тела.",
+    ),
+    (
+        "Only a feature in a Body history can be suppressed.",
+        "Подавить можно только операцию в истории тела.",
+    ),
+    ("Open", "Открыть"),
+    (
+        "Open a document and finish the current operation before exporting.",
+        "Откройте документ и завершите текущую операцию перед экспортом.",
+    ),
+    (
+        "Open a document and finish the current operation.",
+        "Откройте документ и завершите текущую операцию.",
+    ),
+    ("Open a document first.", "Сначала откройте документ."),
+    ("Open a document in a tab.", "Открыть документ во вкладке."),
+    (
+        "Open a document with a solid and finish the current operation.",
+        "Откройте документ с твёрдым телом и завершите текущую операцию.",
+    ),
+    (
+        "Open or create a document first.",
+        "Сначала откройте или создайте документ.",
+    ),
+    (
+        "Opened and saved files will appear here.",
+        "Здесь появятся открытые и сохранённые файлы.",
+    ),
+    ("Open…", "Открыть…"),
+    ("Operations", "Операции"),
+    ("Orientation", "Виды"),
+    ("Orthographic", "Ортогональная"),
+    ("Parallel", "Параллельно"),
+    ("Parameters…", "Параметры…"),
+    ("Part", "Деталь"),
+    ("Patterns", "Массивы"),
+    ("Perpendicular", "Перпендикулярно"),
+    ("Perspective", "Перспектива"),
+    (
+        "Pick a side and the perpendicular height.",
+        "Укажите сторону и перпендикулярную высоту.",
+    ),
+    (
+        "Pick opposite ends of a diameter.",
+        "Укажите противоположные концы диаметра.",
+    ),
+    (
+        "Pick points, curves or constraints to edit.",
+        "Выберите точки, кривые или ограничения для правки.",
+    ),
+    (
+        "Pick the center, then a corner.",
+        "Укажите центр, затем угол.",
+    ),
+    (
+        "Pick the midpoint and an end.",
+        "Укажите середину и край отрезка.",
+    ),
+    (
+        "Pick three lines or circles near the contacts.",
+        "Укажите три отрезка или окружности рядом с точками касания.",
+    ),
+    (
+        "Pick two supports and a point on the new circle.",
+        "Укажите две опоры и точку на новой окружности.",
+    ),
+    ("Pipe…", "Труба…"),
+    (
+        "Place a copy of a body or feature.",
+        "Создать копию тела или операции.",
+    ),
+    (
+        "Place a point halfway along a line.",
+        "Поместить точку посередине отрезка.",
+    ),
+    ("Place a sketch point.", "Поставить точку эскиза."),
+    ("Plane…", "Плоскость…"),
+    ("Plate", "Пластина"),
+    ("Point", "Точка"),
+    ("Point on curve", "Точка на кривой"),
+    (
+        "Point on curve needs a line, circle or arc as its target.",
+        "Для точки на кривой выберите отрезок, окружность или дугу.",
+    ),
+    ("Point…", "Точка…"),
+    ("Polygon", "Многоугольник"),
+    (
+        "Prepare a solid for STL export.",
+        "Подготовить твёрдое тело к экспорту в STL.",
+    ),
+    (
+        "Prepare selected solids and STEP components for printing.",
+        "Подготовить выбранные тела и детали STEP к печати.",
+    ),
+    (
+        "Preview drawing views and save the sheet as SVG.",
+        "Посмотреть виды чертежа и сохранить лист в SVG.",
+    ),
+    ("Preview shown.", "Предпросмотр показан."),
+    ("Project", "Проекция"),
+    ("Projection", "Проекция"),
+    (
+        "Push or pull faces of a body along their normals.",
+        "Сдвинуть грани тела вдоль нормалей.",
+    ),
+    ("Question", "Вопрос"),
+    ("Radius", "Радиус"),
+    (
+        "Read the current selection or measure between two items.",
+        "Показать сведения о выборе или измерить между двумя элементами.",
+    ),
+    ("Recent files", "Недавние файлы"),
+    ("Rectangle", "Прямоугольник"),
+    ("Rectangle method", "Способ построения прямоугольника"),
+    ("Redo", "Вернуть"),
+    ("Reference", "Опоры"),
+    ("Reference dimension", "Справочный размер"),
+    (
+        "Reflect a feature or body across a plane.",
+        "Отразить операцию или тело относительно плоскости.",
+    ),
+    (
+        "Reflect selected curves across a line.",
+        "Отразить выбранные кривые относительно отрезка.",
+    ),
+    (
+        "Release the sketch handle first.",
+        "Сначала отпустите маркер эскиза.",
+    ),
+    (
+        "Remove a hole, a pocket or a round and close the gap.",
+        "Удалить отверстие, карман или скругление и закрыть разрыв.",
+    ),
+    (
+        "Remove material with a circular cut.",
+        "Удалить материал цилиндрическим вырезом.",
+    ),
+    (
+        "Remove part of a curve up to its intersections.",
+        "Обрезать часть кривой до пересечений.",
+    ),
+    (
+        "Remove the selected sketch elements.",
+        "Удалить выбранные элементы эскиза.",
+    ),
+    ("Rename…", "Переименовать…"),
+    ("Repeat", "Повторить"),
+    (
+        "Repeat a feature or body in a pattern.",
+        "Повторить операцию или тело массивом.",
+    ),
+    (
+        "Repeat model command on current selection",
+        "Повторить последнюю команду модели",
+    ),
+    (
+        "Repeat points and curves or create a bolt circle.",
+        "Повторить точки и кривые или создать массив по окружности.",
+    ),
+    ("Replace source…", "Заменить источник…"),
+    ("Reset", "Сброс"),
+    (
+        "Resize a body or compensate for shrinkage.",
+        "Изменить масштаб тела или учесть усадку.",
+    ),
+    ("Restore", "Вернуть"),
+    (
+        "Restore the last change you undid.",
+        "Вернуть последнее отменённое изменение.",
+    ),
+    (
+        "Restore the last sketch edit you undid.",
+        "Вернуть последнюю отменённую правку эскиза.",
+    ),
+    (
+        "Reveal every hidden item.",
+        "Показать все скрытые элементы.",
+    ),
+    (
+        "Rib needs a body with supporting walls.",
+        "Для ребра нужно тело с опорными стенками.",
+    ),
+    ("Rib…", "Ребро…"),
+    ("Right", "Справа"),
+    ("Roll back to here", "Откатить сюда"),
+    ("Roll to end", "Вернуть в конец"),
+    (
+        "Round a corner between two lines.",
+        "Скруглить угол между двумя отрезками.",
+    ),
+    ("Round edges on a body.", "Скруглить рёбра тела."),
+    ("Rules", "Ограничения"),
+    ("Save", "Сохранить"),
+    ("Save As…", "Сохранить как…"),
+    (
+        "Save a sketch or a planar face as DXF.",
+        "Сохранить эскиз или плоскую грань в DXF.",
+    ),
+    (
+        "Save the accepted model as FBX.",
+        "Сохранить принятую модель в FBX.",
+    ),
+    (
+        "Save the accepted model as STEP.",
+        "Сохранить принятую модель в STEP.",
+    ),
+    ("Scale…", "Масштаб…"),
+    ("Section", "Разрез"),
+    ("Select", "Выбор"),
+    (
+        "Select a Body with a solid.",
+        "Выберите тело с твёрдой геометрией.",
+    ),
+    (
+        "Select a body and set its material to calculate mass.",
+        "Выберите тело и задайте материал для расчёта массы.",
+    ),
+    (
+        "Select a body in the model tree or its geometry.",
+        "Выберите тело в дереве или щёлкните его геометрию.",
+    ),
+    (
+        "Select a body in the model tree.",
+        "Выберите тело в дереве модели.",
+    ),
+    (
+        "Select a body that supports a circular cut.",
+        "Выберите тело, допускающее круглый вырез.",
+    ),
+    (
+        "Select a body to see its dimensions.",
+        "Выберите тело, чтобы увидеть габариты.",
+    ),
+    (
+        "Select a body with a built solid.",
+        "Выберите тело с построенной геометрией.",
+    ),
+    (
+        "Select a body, a feature or geometry on the body.",
+        "Выберите тело, операцию или геометрию на теле.",
+    ),
+    ("Select a built plane.", "Выберите построенную плоскость."),
+    (
+        "Select a built sketch with a drawing.",
+        "Выберите построенный эскиз.",
+    ),
+    (
+        "Select a curve, point or rule.",
+        "Выберите кривую, точку или ограничение.",
+    ),
+    ("Select a dimension.", "Выберите размер."),
+    (
+        "Select a line and a circle or arc, two circular curves, or two ends on different curves.",
+        "Выберите отрезок и окружность или дугу, две круглые кривые либо два конца разных кривых.",
+    ),
+    (
+        "Select a planar face for a sketch.",
+        "Выберите плоскую грань для эскиза.",
+    ),
+    (
+        "Select a planar face for text.",
+        "Выберите плоскую грань для текста.",
+    ),
+    (
+        "Select a planar face or draw a sketch first.",
+        "Выберите плоскую грань или сначала нарисуйте эскиз.",
+    ),
+    (
+        "Select a point and a separate line, circle or arc.",
+        "Выберите точку и отдельный отрезок, окружность или дугу.",
+    ),
+    (
+        "Select a sketch in the model tree.",
+        "Выберите эскиз в дереве модели.",
+    ),
+    (
+        "Select a sketch with a non-construction point.",
+        "Выберите эскиз с основной точкой.",
+    ),
+    (
+        "Select a sketch with one line or an open polyline.",
+        "Выберите эскиз с отрезком или разомкнутой ломаной.",
+    ),
+    ("Select a visible item.", "Выберите видимый элемент."),
+    (
+        "Select an item, then Shift+click a second item to measure between them.",
+        "Выберите первый элемент, затем Shift+щелчок по второму для измерения.",
+    ),
+    (
+        "Select an open spline end and the end of a line or arc.",
+        "Выберите конец открытого сплайна и конец отрезка или дуги.",
+    ),
+    (
+        "Select geometry with a visible extent.",
+        "Выберите геометрию с видимыми размерами.",
+    ),
+    (
+        "Select one circle or arc.",
+        "Выберите одну окружность или дугу.",
+    ),
+    (
+        "Select one of two or more visible items.",
+        "Выберите один из нескольких видимых элементов.",
+    ),
+    (
+        "Select one point and one line.",
+        "Выберите одну точку и один отрезок.",
+    ),
+    ("Select one point.", "Выберите одну точку."),
+    ("Select other", "Выбрать другое"),
+    ("Select other…", "Выбрать другое…"),
+    ("Select two lines.", "Выберите два отрезка."),
+    (
+        "Select two points and one axis line.",
+        "Выберите две точки и одну ось.",
+    ),
+    (
+        "Select two points or one line.",
+        "Выберите две точки или один отрезок.",
+    ),
+    ("Select two points.", "Выберите две точки."),
+    ("Selected face", "Выбранная грань"),
+    ("Selection filter", "Фильтр выбора"),
+    (
+        "Set a centre and a point on the circle.",
+        "Укажите центр и точку на окружности.",
+    ),
+    ("Set a length or distance.", "Задать длину или расстояние."),
+    (
+        "Set the angle between two lines.",
+        "Задать угол между двумя отрезками.",
+    ),
+    (
+        "Set the base radius and height of a cone.",
+        "Задать радиус основания и высоту конуса.",
+    ),
+    (
+        "Set the center, first axis and perpendicular radius.",
+        "Укажите центр, первую полуось и перпендикулярный радиус.",
+    ),
+    (
+        "Set the centre and ends of an arc.",
+        "Укажите центр и концы дуги.",
+    ),
+    (
+        "Set the diameter of a circle or arc.",
+        "Задать диаметр окружности или дуги.",
+    ),
+    (
+        "Set the length, width and height of a box.",
+        "Задать длину, ширину и высоту блока.",
+    ),
+    (
+        "Set the major radius and tube radius of a ring.",
+        "Задать большой радиус и радиус сечения тора.",
+    ),
+    (
+        "Set the radius of a circle or arc.",
+        "Задать радиус окружности или дуги.",
+    ),
+    ("Shapes", "Фигуры"),
+    ("Sheet 1", "Лист 1"),
+    (
+        "Show a measurement without constraining the sketch.",
+        "Показать справочный размер без ограничения эскиза.",
+    ),
+    ("Show all", "Показать все"),
+    ("Show all document tabs", "Показать все вкладки"),
+    ("Show axis", "Показать ось"),
+    (
+        "Show body dimensions, volume and area.",
+        "Показать габариты, объём и площадь тела.",
+    ),
+    (
+        "Show geometry to frame.",
+        "Покажите геометрию, чтобы вписать её в кадр.",
+    ),
+    (
+        "Show material and mass properties for the selected body.",
+        "Показать материал и массовые характеристики тела.",
+    ),
+    ("Show plane", "Показать плоскость"),
+    ("Show point", "Показать точку"),
+    (
+        "Show rule icons. Conflicts and redundant rules stay visible.",
+        "Показать значки ограничений. Конфликты и лишние видны всегда.",
+    ),
+    (
+        "Show this body or choose a visible body.",
+        "Покажите это тело или выберите видимое.",
+    ),
+    (
+        "Show this body or click a visible face.",
+        "Покажите это тело или щёлкните видимую грань.",
+    ),
+    ("Size", "Габариты"),
+    ("Sketch", "Эскиз"),
+    ("Sketch on XY", "Эскиз на XY"),
+    ("Sketch on XZ", "Эскиз на XZ"),
+    ("Sketch on YZ", "Эскиз на YZ"),
+    ("Sketches", "Эскизы"),
+    ("Slot", "Паз"),
+    ("Sphere…", "Сфера…"),
+    ("Spline", "Сплайн"),
+    ("Split…", "Разрезать…"),
+    (
+        "Start a sketch on a plane or a selected planar face.",
+        "Начать эскиз на плоскости или выбранной плоской грани.",
+    ),
+    ("Steel", "Сталь"),
+    ("Stop", "Стоп"),
+    ("Stop calculation", "Остановить расчёт"),
+    ("Stopping…", "Остановка…"),
+    ("Suppress", "Подавить"),
+    (
+        "Sweep a section along a helix.",
+        "Провести сечение по спирали.",
+    ),
+    (
+        "Switch between perspective and orthographic projection.",
+        "Переключить перспективную и ортогональную проекцию.",
+    ),
+    (
+        "Switch selected curves between regular and construction geometry.",
+        "Переключить выбранные кривые между основными и вспомогательными.",
+    ),
+    ("Symmetric", "Симметрия"),
+    (
+        "Take back the last accepted change.",
+        "Отменить последнее принятое изменение.",
+    ),
+    (
+        "Take back the last sketch edit.",
+        "Отменить последнюю правку эскиза.",
+    ),
+    ("Tangent", "Касание"),
+    ("Tangent arc", "Касательная дуга"),
+    ("Text", "Текст"),
+    ("Text…", "Текст…"),
+    (
+        "That point is no longer in the sketch.",
+        "Этой точки больше нет в эскизе.",
+    ),
+    (
+        "The Body already shows this feature.",
+        "Тело уже показывает эту операцию.",
+    ),
+    (
+        "The following operations need it:",
+        "Она нужна следующим операциям:",
+    ),
+    (
+        "The profile is no longer in the document.",
+        "Профиля больше нет в документе.",
+    ),
+    ("Theme", "Тема"),
+    (
+        "This Body is not rolled back.",
+        "Для этого тела откат не включён.",
+    ),
+    (
+        "This build has no sketch solver, so constraints cannot be added.",
+        "Эта сборка без решателя эскизов, поэтому ограничения недоступны.",
+    ),
+    (
+        "This editor is unavailable for the selected object.",
+        "Этот редактор недоступен для выбранного объекта.",
+    ),
+    (
+        "This feature ends the history; use Roll to end.",
+        "Это последняя операция; используйте «Вернуть в конец».",
+    ),
+    (
+        "This feature is already suppressed.",
+        "Эта операция уже подавлена.",
+    ),
+    (
+        "This feature is not suppressed.",
+        "Эта операция не подавлена.",
+    ),
+    (
+        "This method needs a sketch solver to keep the rule.",
+        "Для этого способа нужен решатель эскизов.",
+    ),
+    (
+        "This object is no longer in the displayed model.",
+        "Этого объекта больше нет в отображаемой модели.",
+    ),
+    (
+        "This object is no longer in the document.",
+        "Этого объекта больше нет в документе.",
+    ),
+    (
+        "Thread a shaft or a hole on a cylindrical face.",
+        "Нарезать резьбу на цилиндрическом валу или отверстии.",
+    ),
+    (
+        "Tilt faces by a draft angle.",
+        "Наклонить грани на угол уклона.",
+    ),
+    ("Time unavailable", "Время недоступно"),
+    (
+        "Toggle a section through the model.",
+        "Включить или выключить разрез модели.",
+    ),
+    ("Toggle section", "Переключить разрез"),
+    ("Top", "Сверху"),
+    ("Torus…", "Тор…"),
+    ("Total", "Итого"),
+    (
+        "Translate or rotate a body.",
+        "Переместить или повернуть тело.",
+    ),
+    ("Trim", "Обрезать"),
+    (
+        "Turn a profile around an axis.",
+        "Повернуть профиль вокруг оси.",
+    ),
+    (
+        "Turn a semicircle about its diameter.",
+        "Повернуть полукруг вокруг диаметра.",
+    ),
+    ("Type a command name", "Введите название команды"),
+    ("Undo", "Отменить"),
+    (
+        "Undo the last visibility change.",
+        "Отменить последнее изменение видимости.",
+    ),
+    ("Unknown date", "Дата неизвестна"),
+    ("Unsuppress", "Включить"),
+    (
+        "Use an edge or vertex of the model in this sketch.",
+        "Спроецировать ребро или вершину модели в эскиз.",
+    ),
+    (
+        "Use this value to constrain the sketch.",
+        "Использовать этот размер для ограничения эскиза.",
+    ),
+    ("Vertex", "Вершина"),
+    ("Vertical", "Вертикально"),
+    ("Vertices only", "Только вершины"),
+    ("View", "Вид"),
+    ("View along X", "Вид вдоль X"),
+    ("View along Y", "Вид вдоль Y"),
+    ("View along Z", "Вид вдоль Z"),
+    (
+        "View and edit named parameters.",
+        "Открыть и изменить именованные параметры.",
+    ),
+    ("Visibility", "Видимость"),
+    ("Wait for model geometry.", "Дождитесь геометрии модели."),
+    (
+        "Wait for the current document to open.",
+        "Дождитесь открытия документа.",
+    ),
+    (
+        "Wait for the current document view.",
+        "Дождитесь обновления вида документа.",
+    ),
+    (
+        "Wait for the current drawing.",
+        "Дождитесь обновления эскиза.",
+    ),
+    (
+        "Wait for the current operation to finish.",
+        "Дождитесь завершения текущей операции.",
+    ),
+    (
+        "Wait for the sketch solve to finish.",
+        "Дождитесь завершения расчёта эскиза.",
+    ),
+    ("Washer", "Шайба"),
+    (
+        "Write the accepted changes to disk.",
+        "Записать принятые изменения на диск.",
+    ),
+    (
+        "Write the accepted model to a new file.",
+        "Сохранить принятую модель в новый файл.",
+    ),
+    (
+        "You can also choose a row in Model.",
+        "Также можно выбрать строку в «Модели».",
+    ),
+    (
+        "the selected edge has no single stored meaning",
+        "У выбранного ребра нет однозначного идентификатора.",
+    ),
+    (
+        "the selected face has no single stored meaning",
+        "У выбранной грани нет однозначного идентификатора.",
+    ),
+    (
+        "the selected vertex has no single stored meaning",
+        "У выбранной вершины нет однозначного идентификатора.",
+    ),
+    ("this object", "этот объект"),
+    ("Ø 40 mm, bore Ø 16 mm", "Ø 40 mm, отв. Ø 16 mm"),
+];
+
+const _: () = ferritecad_ui::i18n::verify_sorted(CATALOG);

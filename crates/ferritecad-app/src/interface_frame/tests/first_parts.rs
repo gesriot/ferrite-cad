@@ -14,6 +14,7 @@ mod pipe;
 mod printed;
 mod random_hands;
 mod repeat;
+mod russian;
 mod sizes;
 mod snap;
 

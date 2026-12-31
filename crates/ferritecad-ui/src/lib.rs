@@ -19,6 +19,9 @@
 /// The 64 × 64 window icon in unpremultiplied RGBA, from FerriteCAD.svg.
 pub static WINDOW_ICON: &[u8; 64 * 64 * 4] = include_bytes!("../assets/FerriteCAD.rgba");
 
+pub mod i18n;
+pub use i18n::{Language, LanguagePreference, PluralRu, Text, plural_ru};
+
 mod input;
 mod number;
 pub use number::{number, number_group};
