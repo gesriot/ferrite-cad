@@ -702,6 +702,11 @@ if [ "$platform" = macos ]; then
     esac
 fi
 
+if [ "$platform" = windows ]; then
+    python3 tools/native/windows_pe.py "$said_version" "$viewer" "$cli"
+    fact "package windows icons-and-versions=verified-after-extraction"
+fi
+
 set +e
 runtime_probe_run_with_deadline 60 "$work/solver-info.txt" "$viewer" --solver-info
 viewer_status=$?

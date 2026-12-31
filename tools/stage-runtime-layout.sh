@@ -389,8 +389,8 @@ PLIST
 
 stage_windows() {
     # Install into the copy that ships. Leave the build products untouched.
-    python3 "$(dirname "${BASH_SOURCE[0]}")/native/windows-icon.py" \
-        "$bin_dir/$gui_executable.exe" "$assets/FerriteCAD.ico"
+    python3 "$(dirname "${BASH_SOURCE[0]}")/native/windows-resources.py" \
+        "$product_version" "$assets/FerriteCAD.ico" "$bin_dir"/*.exe
 }
 
 case "$platform" in

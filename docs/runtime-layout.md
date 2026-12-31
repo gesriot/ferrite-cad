@@ -317,6 +317,13 @@ path on this platform. `planegcs.lib` is linker metadata and is not part of the
 runtime layout: it holds no planegcs implementation and must not be shipped as
 if it were one.
 
+The Windows SDK resource compiler embeds the same application artwork at
+16, 24, 32, 48, 64, 128 and 256 pixels in each staged executable. Both use
+the workspace version from `Cargo.toml` through the native inventory. The
+archive check reads the icon group, PNG dimensions and version information
+back from both extracted executables. The viewer also supplies its window
+and taskbar icons directly to Windows.
+
 ## How the check refuses to pass for the wrong reason
 
 The clean environment smoke asserts rather than arranges. It refuses to run when
