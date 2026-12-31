@@ -33,6 +33,9 @@ fn pipe_through_points_handles_repeat_and_sheet() {
         l.step("pipe", step);
         l.settle();
     }
+    l.click(l.rect("Preview"));
+    l.settle();
+    assert!(l.frame.window.creates.sketch.preview.off);
     for (i, xyz) in [[0, 0, 0], [60, 0, 0], [60, 50, 0], [60, 50, 40]]
         .into_iter()
         .enumerate()
@@ -55,6 +58,9 @@ fn pipe_through_points_handles_repeat_and_sheet() {
     }
     l.send(vec![Event::PointerGone]);
     l.capture("pipe-path");
+    l.click(l.rect("Preview"));
+    l.settle();
+    assert!(!l.frame.window.creates.sketch.preview.off);
     l.click(l.rect("10"));
     l.key(Key::Enter, Modifiers::NONE);
     l.settle();

@@ -18,8 +18,11 @@ fn axis(w: &mut Window, ui: &Ui) -> Vec<PathRun> {
         assert!(start.elapsed().as_secs() < 10);
         std::thread::yield_now();
     }
-    f.runs()
-        .unwrap_or_else(|| panic!("invalid axis: {:?}", slot.get()))
+    slot.get()
+        .expect("reply")
+        .as_ref()
+        .expect("resolved references");
+    f.runs().expect("rounded axis")
 }
 
 #[test]
