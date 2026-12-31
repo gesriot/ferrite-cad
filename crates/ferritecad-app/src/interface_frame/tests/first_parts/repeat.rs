@@ -66,7 +66,8 @@ fn reference_geometry_and_curve_markers() {
         sketch: id(7),
         curve: StableEntityId::from_bytes(id(700).to_bytes()).expect("path"),
     });
-    patterns.toggle(2);
+    // The last pitch would put this cut too close to the seed.
+    patterns.toggle(9);
     let start = Instant::now();
     loop {
         l.settle();
@@ -81,7 +82,11 @@ fn reference_geometry_and_curve_markers() {
     }
     l.send(vec![Event::PointerGone]);
     l.capture("along-curve");
-    l.key(Key::Escape, Modifiers::NONE);
+    l.click(l.rect("Apply"));
+    l.settle();
+    assert!(!l.frame.window.creates.sketch.patterns.active());
+    l.send(vec![Event::PointerGone]);
+    l.capture("along-applied");
     l.settle();
     let w = &mut l.frame.window;
     assert!(w.creates.sketch.placement.scale(
