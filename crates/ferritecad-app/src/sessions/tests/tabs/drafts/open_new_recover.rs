@@ -552,7 +552,10 @@ fn new_over_unfinished_forms_sets_them_aside_and_gives_them_back_exactly() {
     assert!(!w.can_leave());
     assert!(!crate::may_leave_tab(&w.creates, &w.sessions, &w.input).is_ok());
     assert!(w.begin_quit());
-    assert!(matches!(w.plan(), Plan::Review {forms, ..} if !forms.is_empty()));
+    // Undo returned the sketch to its opening values. Redo history alone
+    // must not add a warning for either the sketch or untouched New.
+    assert!(matches!(w.plan(), Plan::Review {documents, forms, ..}
+        if documents == ["plate.fcad"] && forms.is_empty()));
     w.stop_quit();
     assert_eq!(
         w.tabs.close_step(&w.sessions, a, false),
@@ -564,6 +567,10 @@ fn new_over_unfinished_forms_sets_them_aside_and_gives_them_back_exactly() {
         form.content = NewContent::SamplePlate;
         form.width = "77x".to_owned();
     }
+    assert!(w.begin_quit());
+    assert!(matches!(w.plan(), Plan::Review {documents, forms, ..}
+        if documents == ["plate.fcad"] && forms.len() == 1 && forms[0].contains("New document")));
+    w.stop_quit();
     assert!(w.answer_new(NewChoice::Create).is_none());
     assert!(w.creates.form().expect("kept").refusal.is_some());
     set_aside(&w);
