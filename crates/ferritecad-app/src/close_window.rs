@@ -86,54 +86,54 @@ pub(crate) enum FormKind {
 impl FormKind {
     pub(crate) fn label(self, lang: Language) -> &'static str {
         match self {
-            Self::NewDocument => tr!(lang, "New document"),
+            Self::NewDocument => tr!(lang, ui "New document"),
             Self::DrawingExport => tr!(lang, "Drawing"),
-            Self::NewSheet => tr!(lang, "New drawing sheet"),
-            Self::DrawingSheet => tr!(lang, "Drawing sheet"),
-            Self::Rename => tr!(lang, "Rename"),
+            Self::NewSheet => tr!(lang, ui "New drawing sheet"),
+            Self::DrawingSheet => tr!(lang, ui "Drawing sheet"),
+            Self::Rename => tr!(lang, ui "Rename"),
             Self::Material => tr!(lang, "Material"),
             Self::Sketch => tr!(lang, "Sketch"),
-            Self::Parameters => tr!(lang, "Parameters"),
-            Self::Extrude => tr!(lang, "Extrude"),
-            Self::Revolve => tr!(lang, "Revolve"),
-            Self::Sweep => tr!(lang, "Sweep"),
-            Self::Loft => tr!(lang, "Loft"),
-            Self::Helix => tr!(lang, "Helix"),
-            Self::Cut => tr!(lang, "Cut"),
+            Self::Parameters => tr!(lang, ui "Parameters"),
+            Self::Extrude => tr!(lang, ui "Extrude"),
+            Self::Revolve => tr!(lang, ui "Revolve"),
+            Self::Sweep => tr!(lang, ui "Sweep"),
+            Self::Loft => tr!(lang, ui "Loft"),
+            Self::Helix => tr!(lang, ui "Helix"),
+            Self::Cut => tr!(lang, ui "Cut"),
             Self::Fillet => tr!(lang, "Fillet"),
             Self::Chamfer => tr!(lang, "Chamfer"),
-            Self::Hole => tr!(lang, "Hole"),
-            Self::Rib => tr!(lang, "Rib"),
-            Self::Boss => tr!(lang, "Boss"),
-            Self::Box => tr!(lang, "Box"),
-            Self::Cylinder => tr!(lang, "Cylinder"),
-            Self::Sphere => tr!(lang, "Sphere"),
-            Self::Cone => tr!(lang, "Cone"),
-            Self::Torus => tr!(lang, "Torus"),
-            Self::Shell => tr!(lang, "Shell"),
-            Self::Draft => tr!(lang, "Draft"),
-            Self::MoveFaces => tr!(lang, "Move faces"),
-            Self::DeleteFaces => tr!(lang, "Delete faces"),
-            Self::Thread => tr!(lang, "Thread"),
-            Self::Lip => tr!(lang, "Lip"),
-            Self::Groove => tr!(lang, "Groove"),
-            Self::Snap => tr!(lang, "Snap"),
-            Self::Catch => tr!(lang, "Catch"),
-            Self::Joint => tr!(lang, "Joint"),
-            Self::Sockets => tr!(lang, "Sockets"),
-            Self::Grid => tr!(lang, "Grid"),
-            Self::Move => tr!(lang, "Move"),
-            Self::Copy => tr!(lang, "Copy"),
-            Self::Scale => tr!(lang, "Scale"),
-            Self::Split => tr!(lang, "Split"),
-            Self::Combine => tr!(lang, "Combine"),
-            Self::Plane => tr!(lang, "Plane"),
-            Self::Axis => tr!(lang, "Axis"),
+            Self::Hole => tr!(lang, ui "Hole"),
+            Self::Rib => tr!(lang, ui "Rib"),
+            Self::Boss => tr!(lang, ui "Boss"),
+            Self::Box => tr!(lang, ui "Box"),
+            Self::Cylinder => tr!(lang, ui "Cylinder"),
+            Self::Sphere => tr!(lang, ui "Sphere"),
+            Self::Cone => tr!(lang, ui "Cone"),
+            Self::Torus => tr!(lang, ui "Torus"),
+            Self::Shell => tr!(lang, ui "Shell"),
+            Self::Draft => tr!(lang, ui "Draft"),
+            Self::MoveFaces => tr!(lang, ui "Move faces"),
+            Self::DeleteFaces => tr!(lang, ui "Delete faces"),
+            Self::Thread => tr!(lang, ui "Thread"),
+            Self::Lip => tr!(lang, ui "Lip"),
+            Self::Groove => tr!(lang, ui "Groove"),
+            Self::Snap => tr!(lang, ui "Snap"),
+            Self::Catch => tr!(lang, ui "Catch"),
+            Self::Joint => tr!(lang, ui "Joint"),
+            Self::Sockets => tr!(lang, ui "Sockets"),
+            Self::Grid => tr!(lang, ui "Grid"),
+            Self::Move => tr!(lang, ui "Move"),
+            Self::Copy => tr!(lang, ui "Copy"),
+            Self::Scale => tr!(lang, ui "Scale"),
+            Self::Split => tr!(lang, ui "Split"),
+            Self::Combine => tr!(lang, ui "Combine"),
+            Self::Plane => tr!(lang, ui "Plane"),
+            Self::Axis => tr!(lang, ui "Axis"),
             Self::Point => tr!(lang, "Point"),
-            Self::Pipe => tr!(lang, "Pipe"),
-            Self::Pattern => tr!(lang, "Pattern"),
+            Self::Pipe => tr!(lang, ui "Pipe"),
+            Self::Pattern => tr!(lang, ui "Pattern"),
             Self::Mirror => tr!(lang, "Mirror"),
-            Self::StepImport => tr!(lang, "Import STEP"),
+            Self::StepImport => tr!(lang, ui "Import STEP"),
         }
     }
 }
@@ -182,14 +182,14 @@ pub(crate) enum OperationKind {
 impl OperationKind {
     pub(crate) fn label(self, lang: Language) -> &'static str {
         match self {
-            Self::Apply => tr!(lang, "Apply"),
+            Self::Apply => tr!(lang, ui "Apply"),
             Self::Undo => tr!(lang, "Undo"),
             Self::Redo => tr!(lang, "Redo"),
-            Self::CreateCheckpoint => tr!(lang, "Create checkpoint"),
-            Self::RestoreCheckpoint => tr!(lang, "Restore checkpoint"),
-            Self::DeleteCheckpoint => tr!(lang, "Delete checkpoint"),
-            Self::CreateDocument => tr!(lang, "Create document"),
-            Self::Export => tr!(lang, "Export"),
+            Self::CreateCheckpoint => tr!(lang, ui "Create checkpoint"),
+            Self::RestoreCheckpoint => tr!(lang, ui "Restore checkpoint"),
+            Self::DeleteCheckpoint => tr!(lang, ui "Delete checkpoint"),
+            Self::CreateDocument => tr!(lang, ui "Create document"),
+            Self::Export => tr!(lang, ui "Export"),
         }
     }
 }
@@ -314,7 +314,7 @@ pub(crate) fn plan_close(
         return Some(Plan::Path);
     }
     let mut work = active.current_work().and_then(|(kind, _)| operation(kind));
-    if creates.running_started().is_some() {
+    if creates.creating() {
         work = Some(OperationKind::CreateDocument);
     } else if exports.started().is_some() {
         work = Some(OperationKind::Export);
@@ -452,9 +452,6 @@ impl Tabs {
         if let Some(folder) = restores.folder()
             && let Err(error) = folder.publish(&self.saved_set(active))
         {
-            crate::journal::report(format_args!(
-                "ferritecad: the list of open files was not kept: {error}"
-            ));
             if mode == ExitMode::Decided && restores.publication_failed() {
                 self.close
                     .as_mut()
@@ -462,6 +459,9 @@ impl Tabs {
                     .failed(phrases::close_last_tabs_failed(lang, &error.to_string()));
                 return false;
             }
+            crate::journal::report(format_args!(
+                "ferritecad: the list of open files was not kept: {error}"
+            ));
         }
         if mode == ExitMode::Decided {
             self.decide_exit(active);
@@ -480,18 +480,32 @@ impl Tabs {
         let tab = self.session_mut(active, address.tab)?;
         let failure = result.as_ref().err().map(|e| (e.kind, e.error.to_string()));
         let report = tab.finish_save(address, result)?;
-        let name = tab.name().unwrap_or_default();
-        if let Some((kind, detail)) = failure
-            && let Some(close) = &mut self.close
-        {
+        if let Some((kind, detail)) = failure {
+            self.save_error(active, address.tab, lang, kind, &detail);
+        }
+        Some(report)
+    }
+
+    pub(crate) fn save_error(
+        &mut self,
+        active: &Sessions,
+        id: TabId,
+        lang: Language,
+        kind: SaveFailureKind,
+        detail: &str,
+    ) {
+        let name = self
+            .session(active, id)
+            .and_then(Sessions::name)
+            .unwrap_or_default();
+        if let Some(close) = &mut self.close {
             close.failed(phrases::close_save_failed(
                 lang,
                 &phrases::display_tab_name(lang, &name),
                 kind,
-                &detail,
+                detail,
             ));
         }
-        Some(report)
     }
 }
 
@@ -521,7 +535,7 @@ pub(crate) fn stop_operation(
     exports: &mut Exports,
     input: &mut ferritecad_ui::ViewportInput,
 ) -> Option<sessions::Address> {
-    if creates.running_started().is_some() {
+    if creates.creating() {
         creates.abandon_for_close(input);
     } else if exports.started().is_some() {
         exports::leave_document(exports, input);
@@ -661,42 +675,36 @@ impl App {
     }
 
     pub(crate) fn abort_save_path(&mut self) {
-        if !self
-            .tabs
-            .close
-            .as_ref()
-            .is_some_and(|close| close.path.is_some())
-        {
+        let Some(id) = self.tabs.close.as_ref().and_then(|close| close.path) else {
             return;
-        }
-        if let Some(reason) = self.dialogs.failure() {
-            self.save_refused(reason.to_owned());
+        };
+        // A fallback offered for a hidden Save As must never run on the shown tab.
+        let dialogs = std::mem::take(&mut self.dialogs);
+        if let Some(reason) = dialogs.failure() {
+            self.save_refused(id, reason.to_owned());
         } else {
-            self.tabs.close = None;
+            self.tabs.save_error(
+                &self.sessions,
+                id,
+                self.close_language(),
+                SaveFailureKind::Cancelled,
+                "",
+            );
         }
     }
 
-    fn save_refused(&mut self, reason: String) {
-        let lang = self.close_language();
+    fn save_refused(&mut self, id: TabId, reason: String) {
         if self.tabs.quitting() {
-            let id = self.save_tab();
-            let name = self
-                .tabs
-                .session(&self.sessions, id)
-                .and_then(Sessions::name);
-            let name = name.unwrap_or_default();
-            self.tabs
-                .close
-                .as_mut()
-                .expect("closing")
-                .failed(phrases::close_save_failed(
-                    lang,
-                    &phrases::display_tab_name(lang, &name),
-                    SaveFailureKind::Failed,
-                    &reason,
-                ));
+            self.tabs.save_error(
+                &self.sessions,
+                id,
+                self.close_language(),
+                SaveFailureKind::Failed,
+                &reason,
+            );
+        } else {
+            self.sessions.status = reason;
         }
-        self.sessions.status = reason;
         self.input.request_redraw();
     }
 
@@ -716,7 +724,7 @@ impl App {
     ) -> bool {
         if let SaveTarget::As(path) | SaveTarget::Replace(path) = &target {
             if let Some(reason) = self.tabs.save_as_refusal_for(&self.sessions, id, path) {
-                self.save_refused(reason);
+                self.save_refused(id, reason);
                 return false;
             }
             if self.tabs.order().iter().any(|&tab| {
@@ -726,9 +734,10 @@ impl App {
                     .is_some_and(|dir| ferritecad_jobs::is_inside(dir, path))
             }) {
                 self.save_refused(
+                    id,
                     tr!(
                         self.close_language(),
-                        "Choose a folder outside the temporary working directory."
+                        ui "Choose a folder outside the temporary working directory."
                     )
                     .to_owned(),
                 );
@@ -754,7 +763,10 @@ impl App {
                 close.path = None;
             }
         } else {
-            self.save_refused(tr!(self.close_language(), "Could not start saving.").to_owned());
+            self.save_refused(
+                id,
+                tr!(self.close_language(), ui "Could not start saving.").to_owned(),
+            );
         }
         self.input.request_redraw();
         started.is_some()

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Whole-phrase translations with numbers, names and window-boundary messages.
 
+use super::tr;
 use ferritecad_ui::{Language, PluralRu, plural_ru};
 use std::borrow::Cow;
 
@@ -578,71 +579,42 @@ pub(crate) fn object_prefix(lang: Language, prefix: &str) -> &str {
 }
 
 pub(crate) fn close_form_will_close(lang: Language, form: &str, document: Option<&str>) -> String {
-    match (lang, document) {
-        (Language::English, None) => format!("The {form} form will close without applying."),
-        (Language::English, Some(doc)) => {
-            format!("The {form} form in {doc} will close without applying.")
+    match document {
+        None => {
+            tr!(lang, ui "The {form} form will close without applying.").replace("{form}", form)
         }
-        (Language::Russian, None) => format!("Форма «{form}» будет закрыта без применения."),
-        (Language::Russian, Some(doc)) => {
-            format!("Форма «{form}» ({doc}) будет закрыта без применения.")
-        }
+        Some(doc) => tr!(lang, ui "The {form} form in {doc} will close without applying.")
+            .replace("{form}", form)
+            .replace("{doc}", doc),
     }
 }
 
 pub(crate) fn close_new_document_will_close(lang: Language) -> String {
-    match lang {
-        Language::English => {
-            "The New document form will close without creating a document.".to_owned()
-        }
-        Language::Russian => {
-            "Форма «Новый документ» будет закрыта без создания документа.".to_owned()
-        }
-    }
+    tr!(lang, ui "The New document form will close without creating a document.").to_owned()
 }
 
 pub(crate) fn close_drawing_window_will_close(lang: Language) -> String {
-    match lang {
-        Language::English => "The Drawing window will close without creating a sheet.".to_owned(),
-        Language::Russian => "Окно «Чертёж» будет закрыто без создания листа.".to_owned(),
-    }
+    tr!(lang, ui "The Drawing window will close without creating a sheet.").to_owned()
 }
 
 pub(crate) fn close_new_sheet_will_close(lang: Language, document: Option<&str>) -> String {
-    match (lang, document) {
-        (Language::English, None) => "The new drawing sheet will close without saving.".to_owned(),
-        (Language::English, Some(doc)) => {
-            format!("The new drawing sheet in {doc} will close without saving.")
-        }
-        (Language::Russian, None) => "Новый лист чертежа будет закрыт без сохранения.".to_owned(),
-        (Language::Russian, Some(doc)) => {
-            format!("Новый лист чертежа ({doc}) будет закрыт без сохранения.")
-        }
+    match document {
+        None => tr!(lang, ui "The new drawing sheet will close without saving.").to_owned(),
+        Some(doc) => tr!(lang, ui "The new drawing sheet in {doc} will close without saving.")
+            .replace("{doc}", doc),
     }
 }
 
 pub(crate) fn close_drawing_sheet_will_close(lang: Language, document: Option<&str>) -> String {
-    match (lang, document) {
-        (Language::English, None) => {
-            "Changes on the drawing sheet will close without applying.".to_owned()
-        }
-        (Language::English, Some(doc)) => {
-            format!("Changes on the drawing sheet in {doc} will close without applying.")
-        }
-        (Language::Russian, None) => {
-            "Изменения на листе чертежа будут закрыты без применения.".to_owned()
-        }
-        (Language::Russian, Some(doc)) => {
-            format!("Изменения на листе чертежа ({doc}) будут закрыты без применения.")
-        }
+    match document {
+        None => tr!(lang, ui "Unapplied changes to the drawing sheet will be lost.").to_owned(),
+        Some(doc) => tr!(lang, ui "Unapplied changes to the drawing sheet in {doc} will be lost.")
+            .replace("{doc}", doc),
     }
 }
 
 pub(crate) fn close_operation_running(lang: Language, operation: &str) -> String {
-    match lang {
-        Language::English => format!("Operation \"{operation}\" is running."),
-        Language::Russian => format!("Идёт операция «{operation}»."),
-    }
+    tr!(lang, ui "Operation “{operation}” is running.").replace("{operation}", operation)
 }
 
 pub(crate) fn close_saving_status(
@@ -650,19 +622,14 @@ pub(crate) fn close_saving_status(
     document: &str,
     progress: Option<(usize, usize)>,
 ) -> String {
-    match (lang, progress) {
-        (Language::English, Some((current, total))) if total > 1 => {
-            format!("Saving {document} ({current} of {total})… closing when done.")
+    match progress {
+        Some((current, total)) if total > 1 => {
+            tr!(lang, ui "Saving {document} ({current} of {total})… closing when done.")
+                .replace("{current}", &current.to_string())
+                .replace("{total}", &total.to_string())
+                .replace("{document}", document)
         }
-        (Language::English, _) => format!("Saving {document}… closing when done."),
-        (Language::Russian, Some((current, total))) if total > 1 => {
-            format!(
-                "Сохранение «{document}» ({current} из {total})… окно закроется после завершения."
-            )
-        }
-        (Language::Russian, _) => {
-            format!("Сохранение «{document}»… окно закроется после завершения.")
-        }
+        _ => tr!(lang, ui "Saving {document}… closing when done.").replace("{document}", document),
     }
 }
 
@@ -673,57 +640,33 @@ pub(crate) fn close_save_failed(
     detail: &str,
 ) -> String {
     use ferritecad_jobs::SaveFailureKind;
-    match (lang, kind) {
-        (Language::English, SaveFailureKind::Conflict(_)) => format!(
-            "Could not save {document}: the file changed on disk since it was opened. Use Save As to keep your work."
-        ),
-        (Language::Russian, SaveFailureKind::Conflict(_)) => format!(
-            "Не удалось сохранить «{document}»: файл на диске изменился после открытия. Используйте «Сохранить как…», чтобы не потерять работу."
-        ),
-        (Language::English, SaveFailureKind::Busy) => {
-            format!("Could not save {document}: the file is busy in another process. Try again.")
+    let message = match kind {
+        SaveFailureKind::Conflict(_) => {
+            tr!(lang, ui "Could not save {document}: the file changed on disk since it was opened. Use Save As to keep your work.")
         }
-        (Language::Russian, SaveFailureKind::Busy) => {
-            format!(
-                "Не удалось сохранить «{document}»: файл занят другим процессом. Попробуйте снова."
-            )
+        SaveFailureKind::Busy => {
+            tr!(lang, ui "Could not save {document}: the file is busy in another process. Try again.")
         }
-        (Language::English, SaveFailureKind::Occupied) => {
-            format!("Could not save {document}: a file already exists at that path.")
+        SaveFailureKind::Occupied => {
+            tr!(lang, ui "Could not save {document}: a file already exists at that path.")
         }
-        (Language::Russian, SaveFailureKind::Occupied) => {
-            format!("Не удалось сохранить «{document}»: по этому пути уже есть файл.")
+        SaveFailureKind::Unwritable => {
+            tr!(lang, ui "Could not save {document}: the file is read-only or cannot be replaced.")
         }
-        (Language::English, SaveFailureKind::Unwritable) => {
-            format!("Could not save {document}: the file is read-only or cannot be replaced.")
-        }
-        (Language::Russian, SaveFailureKind::Unwritable) => format!(
-            "Не удалось сохранить «{document}»: файл доступен только для чтения или не может быть заменён."
-        ),
-        (Language::English, SaveFailureKind::Cancelled) => {
-            format!("Saving {document} was cancelled.")
-        }
-        (Language::Russian, SaveFailureKind::Cancelled) => {
-            format!("Сохранение «{document}» отменено.")
-        }
-        (Language::English, SaveFailureKind::Failed) => {
-            format!("Could not save {document}: {detail}")
-        }
-        (Language::Russian, SaveFailureKind::Failed) => {
-            format!("Не удалось сохранить «{document}»: {detail}")
-        }
+        SaveFailureKind::Cancelled => tr!(lang, ui "Saving {document} was cancelled."),
+        SaveFailureKind::Failed => tr!(lang, ui "Could not save {document}:"),
+    };
+    let message = message.replace("{document}", document);
+    if matches!(kind, SaveFailureKind::Failed) {
+        format!("{message} {detail}")
+    } else {
+        message
     }
 }
 
 pub(crate) fn close_last_tabs_failed(lang: Language, detail: &str) -> String {
-    match lang {
-        Language::English => {
-            format!("Could not save the list of open tabs: {detail}. Choose Close to exit anyway.")
-        }
-        Language::Russian => format!(
-            "Не удалось сохранить список открытых вкладок: {detail}. Нажмите «Закрыть», чтобы выйти всё равно."
-        ),
-    }
+    tr!(lang, ui "Could not save the list of open tabs. Confirm again to exit anyway. {detail}")
+        .replace("{detail}", detail)
 }
 
 #[cfg(test)]

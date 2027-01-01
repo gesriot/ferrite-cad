@@ -205,7 +205,7 @@ mod tests {
         events: Vec<egui::Event>,
     ) -> (egui::FullOutput, CloseWindowAction) {
         let mut action = CloseWindowAction::None;
-        let output = ctx.run_ui(
+        let mut output = ctx.run_ui(
             egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(
                     egui::Pos2::ZERO,
@@ -218,6 +218,7 @@ mod tests {
                 action = close_window_modal(ui.ctx(), modal);
             },
         );
+        output.textures_delta.clear();
         (output, action)
     }
 
@@ -226,8 +227,7 @@ mod tests {
         render(ctx, Some(modal), Vec::new());
         render(ctx, Some(modal), Vec::new());
         let (out, _) = render(ctx, Some(modal), Vec::new());
-        let pos = centre(&out, label)
-            .unwrap_or_else(|| panic!("button {label:?} not found in {:?}", texts(&out)));
+        let pos = centre(&out, label).expect("visible close action");
         let (_, action) = render(
             ctx,
             Some(modal),

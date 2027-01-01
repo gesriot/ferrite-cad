@@ -17,6 +17,7 @@ impl Exports {
             && let Some((cancel, worker)) = form.preview.work.take()
         {
             cancel.cancel();
+            self.cancelled_previews.retain(|job| !job.finished());
             self.cancelled_previews.push(Box::new(worker));
         }
         self.dismiss();

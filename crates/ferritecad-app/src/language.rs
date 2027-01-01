@@ -14,6 +14,10 @@ use std::sync::OnceLock;
 pub(crate) const MENU_LABEL: &str = "Language / Язык";
 
 macro_rules! tr {
+    ($lang:expr, ui $en:literal) => {{
+        const TEXT: ferritecad_ui::Text = ferritecad_ui::Text::ui($en);
+        TEXT.get($lang)
+    }};
     ($lang:expr, $en:literal) => {{
         const RU: &str = ferritecad_ui::i18n::lookup($crate::language::ru::CATALOG, $en);
         ferritecad_ui::i18n::pick($lang, $en, RU)

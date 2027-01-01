@@ -953,10 +953,10 @@ impl Tabs {
             .iter()
             .position(|other| *other == tab)
             .ok_or_else(|| CadError::input("that tab is not open"))?;
+        if self.session(active, tab).is_some_and(Sessions::busy) {
+            return Err(CadError::input("wait for the current operation to finish"));
+        }
         let mut closed = if active.has_session() && active.tab() == tab {
-            if active.busy() {
-                return Err(CadError::input("wait for the current operation to finish"));
-            }
             std::mem::take(active)
         } else {
             self.take_hidden(tab)
@@ -1003,6 +1003,11 @@ impl Tabs {
         } else {
             self.hidden_sessions_mut(id)
         }
+    }
+
+    /// A cancelled window close can leave one addressed save in the background.
+    pub(crate) fn saving_hidden_tab(&self) -> bool {
+        self.hidden.iter().any(|tab| tab.sessions.busy())
     }
 
     pub(crate) fn parked_inputs(

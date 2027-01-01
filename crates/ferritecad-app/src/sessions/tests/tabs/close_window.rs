@@ -140,6 +140,10 @@ fn window_and_native_quit_share_the_operation_document_and_form_matrix() {
                     );
                     let mut exports = Exports::default();
                     let plan = later(&w, &exports);
+                    assert!(
+                        plan.modal().is_some(),
+                        "a status line alone cannot answer Quit"
+                    );
                     if matches!(kind, Kind::Save | Kind::SaveAs) {
                         assert!(matches!(
                             plan,
@@ -533,6 +537,17 @@ fn each_untitled_tab_gets_its_own_save_as_and_cancelling_keeps_the_first_file() 
     let a = root.path().join("first.fcad");
     assert!(w.write_tab(first, SaveTarget::As(a.clone())).published);
     assert_eq!(w.plan(), Plan::SaveNext(second));
+    w.tabs.save_error(
+        &w.sessions,
+        second,
+        Language::English,
+        ferritecad_jobs::SaveFailureKind::Cancelled,
+        "",
+    );
+    assert!(
+        matches!(w.plan(), Plan::Review { documents, error: Some(reason), .. }
+        if documents.len() == 1 && reason.contains(&documents[0]) && reason.contains("cancelled"))
+    );
     w.stop_quit();
     assert!(a.is_file() && !w.hidden(first).dirty());
     assert!(w.sessions.dirty());
@@ -543,4 +558,40 @@ fn each_untitled_tab_gets_its_own_save_as_and_cancelling_keeps_the_first_file() 
     assert!(w.write_tab(second, SaveTarget::As(b.clone())).published);
     assert!(b.is_file());
     assert_eq!(w.plan(), Plan::Exit(ExitMode::Decided));
+}
+
+#[test]
+fn cancelling_close_during_a_hidden_save_keeps_the_worker_and_routes_its_reply() {
+    let (root, mut w) = window();
+    w.apply(16.);
+    let first = w.sessions.tab();
+    let second = root.path().join("shown.fcad");
+    plate(&second, 10.);
+    w.open(&second);
+    let shown = w.sessions.tab();
+    assert!(w.begin_quit());
+    w.choose(Action::SaveAll);
+    assert_eq!(w.plan(), Plan::SaveNext(first));
+    let (tx, rx) = mpsc::channel();
+    let address = w
+        .tabs
+        .session_mut(&mut w.sessions, first)
+        .expect("hidden")
+        .begin_save(SaveTarget::InPlace, None, |plan, _, cancel| {
+            spawn_save(plan, cancel.clone(), move |v| tx.send(v).expect("save"))
+        })
+        .expect("started");
+    w.stop_quit();
+    assert!(w.tabs.saving_hidden_tab());
+    assert!(w.tabs.close(&mut w.sessions, first).is_err());
+    assert!(
+        w.tabs
+            .saved(&mut w.sessions, address, wait(&rx), Language::English)
+            .expect("reply")
+            .published
+    );
+    assert!(!w.tabs.saving_hidden_tab() && !w.hidden(first).dirty());
+    assert_eq!(w.sessions.tab(), shown);
+    assert_eq!(height_of(&root.path().join("part.fcad")), 16.);
+    assert!(!w.tabs.quitting());
 }

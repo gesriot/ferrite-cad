@@ -40,7 +40,7 @@ impl crate::App {
             );
             live.feature_input.clear();
         }
-        crate::journal::record_exit("the event loop ended");
+        crate::journal::record_exit(format_args!("the event loop ended"));
         let deadline = Instant::now() + EXIT_WAIT_LIMIT;
         let mut workers = Workers::new();
         self.sessions.shutdown(&mut workers);

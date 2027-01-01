@@ -639,7 +639,7 @@ fn close_window_review_uses_one_modal_in_both_languages() {
         ),
     ] {
         ferritecad_ui::Language::set(&lesson.frame.ctx, lang);
-        for _ in 0..4 {
+        for _ in 0..14 {
             lesson.compose(vec![], SIZE, None);
         }
         let pos = lesson.rect(label).center();

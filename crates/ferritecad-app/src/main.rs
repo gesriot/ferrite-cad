@@ -3215,7 +3215,8 @@ impl ApplicationHandler<AppEvent> for App {
                 // Read from the fields rather than through `self`, which `live`
                 // holds: the same two questions `settled` and `document_idle` ask.
                 let settled = can_begin_new(&self.creates, &self.loads, &self.exports)
-                    && !self.sessions.busy();
+                    && !self.sessions.busy()
+                    && !self.tabs.saving_hidden_tab();
                 let idle = settled && !form_open(&self.creates.sketch);
                 // §30P: a form held as made on another version is over once closed.
                 if !self.tabs.closing_form()
@@ -3527,7 +3528,7 @@ impl ApplicationHandler<AppEvent> for App {
                 );
                 sketch.preview.feedback = feedback.clone();
                 match live.draw(
-                    self.drawing.as_mut(),
+                    self.drawing.as_mut().filter(|_| close.is_none()),
                     &mut self.input,
                     &feedback,
                     activity,
@@ -4449,7 +4450,9 @@ impl App {
     /// The condition under which Save may start, and the one an Apply meets: a save
     /// that overlapped an Open could be recorded against the wrong session.
     fn settled(&self) -> bool {
-        can_begin_new(&self.creates, &self.loads, &self.exports) && !self.sessions.busy()
+        can_begin_new(&self.creates, &self.loads, &self.exports)
+            && !self.sessions.busy()
+            && !self.tabs.saving_hidden_tab()
     }
 
     /// As [`Self::settled`], and no form is open over the picture it describes.

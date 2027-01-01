@@ -38,7 +38,6 @@ use std::fs::{File, OpenOptions};
 use std::io::{Read as _, Write as _};
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -74,15 +73,11 @@ const OPEN_ATTEMPTS: usize = 3;
 
 /// This process's journal, once the window route has opened one.
 static JOURNAL: OnceLock<Mutex<Journal>> = OnceLock::new();
-static EXIT_RECORDED: AtomicBool = AtomicBool::new(false);
 
 /// Write the single `exit` record for this process and flush it before exit.
-pub(crate) fn record_exit(message: &str) {
-    if EXIT_RECORDED.swap(true, Ordering::AcqRel) {
-        return;
-    }
+pub(crate) fn record_exit(message: fmt::Arguments<'_>) {
     if let Some(journal) = JOURNAL.get() {
-        let line = record("exit", format_args!("{message}"));
+        let line = record("exit", message);
         let mut guard = hold(journal);
         guard.append(&line);
         let _ = guard.current.flush();
@@ -96,14 +91,9 @@ pub(crate) fn record_exit(message: &str) {
 pub(crate) fn launch(window: impl FnOnce() -> Result<()>) -> Result<()> {
     open_for_this_process();
     let outcome = window();
-    if !EXIT_RECORDED.swap(true, Ordering::AcqRel)
-        && let Some(journal) = JOURNAL.get()
-    {
-        let line = match &outcome {
-            Ok(()) => record("exit", format_args!("the event loop ended")),
-            Err(error) => record("exit", format_args!("the window failed: {}", Causes(error))),
-        };
-        hold(journal).append(&line);
+    match &outcome {
+        Ok(()) => record_exit(format_args!("the event loop ended")),
+        Err(error) => record_exit(format_args!("the window failed: {}", Causes(error))),
     }
     outcome
 }
