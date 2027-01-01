@@ -245,7 +245,7 @@ decision:
   nothing is deleted at the press of a button and nothing is duplicated.
 * **End of life.** A published Save empties the record; Discard retires it when the
   replacement is accepted (Cancel, a failed Save or a failed replacement keeps it);
-  Quit after the guard retires it. An exit nobody chose (the window could not draw)
+  An explicit Discard at Quit retires it. Leaving during a slow Save keeps it. An exit nobody chose (the window could not draw)
   keeps it. A crash before a retirement is processed leaves the older copy listed –
   the safe direction.
 * **Limits.** One copy per record. At most 32 records in the folder: at the limit a new
@@ -352,11 +352,9 @@ Open, New and Recover had to replace the document on screen. The decision:
   kept per tab; selection and visibility are reset on every switch (no identity of
   picks is carried between pictures).
 * **One foreground operation per window.** A switch reserves the active session's
-  operation slot the way Recover does. Switching, closing and Quit wait while any
-  operation, load, export or create is running or a form is open (a form never moves
-  to another document; the minimal honest rule, not per-tab drafts). *§30P replaced
-  the form part of this rule: an idle form is kept with its own tab, moved as a value in
-  the same statement as the switch ([../tab-edit-drafts.md](https://github.com/gesriot/ferrite-cad/blob/8d6d2c1acebcefe118e1180347276d4b5308657a/docs/tab-edit-drafts.md)).* Every session
+  operation slot the way Recover does. Switching and closing one tab wait for foreground work.
+  A switch moves an idle draft with its tab. Window close can interrupt foreground work.
+  Every session
   answer carries its tab and generation (`sessions::Address`); an answer for another
   tab, a closed tab or an older generation changes nothing and releases nothing.
 * **Open, New, Recover add a tab.** The document on screen stays, so nothing is asked
@@ -370,11 +368,9 @@ Open, New and Recover had to replace the document on screen. The decision:
 * **Close and Quit.** Closing a clean tab closes it; a dirty or Untitled one is first
   made active and asked Save / Discard / Cancel through the existing guard; Cancel, a
   failed or cancelled Save, or a tab that cannot be shown keeps it. Closing the last
-  tab leaves an empty window. Quit (window close, `Cmd+Q`) asks about every dirty tab in
-  turn, active first, each made active before it is asked. Cancel at any tab stops Quit:
-  no tab is closed, files saved earlier in the pass stay saved, and tabs answered
-  Discard stay open, dirty and recoverable (Discard takes effect only when the window
-  actually ends).
+  tab leaves an empty window. Window close and system Quit review all dirty tabs
+  and edited forms together. Hidden tabs keep their position and their own sessions
+  throughout Save all. Cancel leaves earlier published writes in place.
 * **Recovery belongs to the session.** The process keeps one recorder worker; each tab
   writes through its own lane (`RecoveryRecorder::lane`), so one tab's accepted step,
   save or close never ends another tab's record. Close after Save/Discard retires only
@@ -403,11 +399,9 @@ to find each file again. The decision:
   file as it is on disk then; unsaved accepted models after a crash remain §30M's. An
   Untitled tab has no path and is left out; a named tab answered Discard is listed, and
   its saved file is what reopens.
-* **When.** Only when the window's Quit pass really ends: `Tabs::quit_step` is `Exit`
-  (every unsaved tab saved or answered Discard, no form shown, hidden or set aside for
-  New, no worker). `end_window_quit` asks that itself, so no other route – a Cancel, a
-  failed Save, a late continuation, an exit nobody decided – can publish. An empty end
-  publishes an empty list, which clears the offer.
+* **When.** Only the final window-close decision publishes through
+  `end_window_quit`. Cancel, a failed save or an exit nobody chose preserves
+  the previous list. An empty end publishes an empty list.
 * **Where and how.** One descriptor, `last-window`, in a per-user folder beside the
   recovery folder (`~/Library/Application Support/FerriteCAD/Tabs`,
   `%LOCALAPPDATA%\FerriteCAD\Tabs`, `$XDG_STATE_HOME/ferritecad/tabs`; the platform
@@ -435,8 +429,8 @@ to find each file again. The decision:
   words; every file not opened is said by name and stays said until **Not now**. Cancel of
   the reading stops the queue and keeps what opened; a late answer cannot revive it. At
   the end the old shown file's tab is shown, or the first listed file that opened. While
-  the queue runs, Open waits for it (`can_open`); New, Recover, tab changes and Quit wait
-  for the reading as they always did. The crash-copy offer stays separate; neither
+  the queue runs, Open, New, Recover and tab changes wait. Quit cancels the queue.
+  The crash-copy offer stays separate; neither
   decides for the other.
 * **Not decided here:** form drafts, Undo or camera across a restart; several windows'
   sets at once; a workspace or session database; a CLI for window tabs (the command line
@@ -493,32 +487,31 @@ a once-only generation and the accepted snapshot identity. Back returns the exac
 form. Explicit form abandonment authorises continuing Close, while the Draft stays
 held through the existing dirty/Untitled question and Save continuation. Every
 cancel/refusal returns it; only actual successful Close drops it with its tab.
-Save reads only the accepted model. Quit and other transitions remain unchanged.
+Save reads only the accepted model.
 
-## §30V: Quit with unfinished saved-object forms
+## Window close and system Quit
 
-Decided before implementation in [quit-with-tab-drafts.md](https://github.com/gesriot/ferrite-cad/blob/8d6d2c1acebcefe118e1180347276d4b5308657a/docs/quit-with-tab-drafts.md).
-One Quit pass in Tabs holds the existing whole Drafts, including already confirmed
-ones. Form answers, model questions, Save continuations and switch arrivals name
-that pass, runtime TabId and accepted snapshot identity. Hidden tabs use the existing
-switch route before being asked. Back or any refusal returns every original form
-without a history step. Published Saves stay saved; model Discard is deferred.
-LastTabs publication still precedes final form destruction and recovery retirement,
-including the existing first-refusal/second-Quit rule. New and foreground holds
-remain; no form persistence, automatic Apply or document registry is introduced.
+Window close and AppKit Quit enter the same event handler. A single pure planner
+reads the current sessions, parked drafts, New, Drawing and workers. The modal
+shows one phase at a time. A repeated request restores and raises the window.
+Transient reads and gestures are cancelled. A kernel operation, Create or export
+gets 200 ms to finish before the question appears. Waiting replans after acceptance.
+Stopping cancels the worker and invalidates its address immediately. A late result
+cannot replace the accepted version used by Save.
 
-## §30W: Quit with an idle unfinished New
+The review includes unsaved tabs and forms whose inputs differ from their initial
+values, including a new sheet. Forms stay with their owners. Save all addresses each
+session in tab order, requesting a destination for each Untitled. A refusal stops
+the queue and returns the reason to the review. Cancel preserves every draft.
+While a save runs, Cancel withdraws the close request. After three seconds leaving
+without waiting keeps recovery records for the outstanding work.
 
-Decided before implementation in [quit-with-new-draft.md](https://github.com/gesriot/ferrite-cad/blob/8d6d2c1acebcefe118e1180347276d4b5308657a/docs/quit-with-new-draft.md).
-The one §30V QuitPass gains an addressed New question (Quit generation plus
-NewGeneration). Creates keeps the whole moved New form/Editor through that pass;
-no worker handle moves and no New tab/session is made. Checks precede the move.
-Late abort restores every tab form, parks the now-shown tab's form in its existing
-aside and returns the window New above it. Published Saves stay saved, Discard
-is deferred, and LastTabs retains the same first/second-refusal policy. Running,
-queued and unaccepted Create still hold Quit; an accepted New is ordinary Untitled.
-No Editor copy, GUI persistence, automatic Create/Apply/Save or second Quit machine.
-
+At the final decision the window hides and publishes the saved paths. The existing
+first-refusal rule still applies. Shutdown remembers the bounds, logs exit and
+signals the workers. Recovery retirement shares a two-second deadline with all
+other workers. Only the process’s own registered temporary directories are removed.
+Immediate process termination avoids joining an unresponsive worker or running
+native static destructors while a kernel call is still active.
 
 ## §31A: navigate accepted model history to the existing forms
 

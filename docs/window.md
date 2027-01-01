@@ -53,6 +53,23 @@ On supported graphics adapters the viewport smooths outlines and sketch
 strokes with four samples per pixel. Picking uses the same pixel thresholds
 with or without smoothing.
 
+## Close the window
+
+Close the window or choose Quit to [review unsaved work](unfinished-work.md#quit).
+Closing cancels pending opens, recovery reads, tab switches, drags, STL options,
+replacement questions and manual path entry. Finish or dismiss a system file
+chooser first.
+
+If an edit, Undo, Redo, checkpoint operation, creation or export is still running
+after 200 ms, choose **Close when finished**, **Stop and close** or **Cancel**.
+Waiting includes the completed result in the review. Stopping leaves the last
+accepted model available to save and ignores any late result.
+
+During Save or Save As, the window waits for a successful write. **Cancel**
+stops closing and lets the write continue. After three seconds **Close without
+waiting** lets you leave with the last [recovery copies](document-crash-recovery.md).
+A failed save keeps the window open and explains the problem.
+
 ## Enter a size or angle
 
 The unit beside a field follows the active document. In an inch document,
