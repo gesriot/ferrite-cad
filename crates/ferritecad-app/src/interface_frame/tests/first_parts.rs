@@ -9,6 +9,7 @@ mod assembly;
 mod capture;
 mod drawing;
 mod geometry;
+mod graphics;
 mod joint;
 mod lip;
 mod pipe;

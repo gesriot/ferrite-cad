@@ -27,33 +27,16 @@ pub enum Presented {
     Skipped,
 }
 
-/// What to do about what a surface said when asked for its next frame.
-///
-/// Four outcomes, because there are four different things going on. A texture
-/// that arrived is drawn into; a surface that has gone stale can be rebuilt
-/// from what is already known; a compositor that was busy, or a window nobody
-/// can see, will be ready later and the frame is simply skipped; and a
-/// validation failure is a mistake in the program that asking again will not
-/// correct.
+/// The event loop owns the retry deadline, including for validation
+/// errors. On native backends a lost device can also return Validation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum SurfaceRecovery {
-    /// A texture came back. Draw into it.
     Draw,
-    /// Rebuild the surface configuration and try once more.
     Reconfigure,
-    /// Nothing is wrong that waiting will not fix. Skip this frame.
     Skip,
-    /// Not recoverable by drawing differently.
-    Fatal,
 }
 
-/// What a surface's answer means for this frame.
-///
-/// A function of the answer alone, so it can be read, tested and argued about
-/// without a window in the room. The two variants that carry a texture cannot
-/// be built without a device, so the tests cover the five that can – which are
-/// exactly the ones with a decision in them.
 pub fn recovery_for(outcome: &wgpu::CurrentSurfaceTexture) -> SurfaceRecovery {
     SurfaceOutcome::without_texture(outcome).recovery()
 }
@@ -64,7 +47,7 @@ pub fn recovery_for(outcome: &wgpu::CurrentSurfaceTexture) -> SurfaceRecovery {
 /// consequences: draw this texture *and* reconfigure after presenting it. A
 /// single `Draw` value loses the second half of that decision.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum SurfaceOutcome<T> {
+pub enum SurfaceOutcome<T> {
     Optimal(T),
     Suboptimal(T),
     Lost,
@@ -75,21 +58,25 @@ enum SurfaceOutcome<T> {
 }
 
 impl<T> SurfaceOutcome<T> {
-    /// The single-answer policy used by both the public table and the actual
-    /// two-answer acquisition state machine.
-    fn recovery(&self) -> SurfaceRecovery {
+    pub fn recovery(&self) -> SurfaceRecovery {
+        use SurfaceOutcome::*;
         match self {
-            // Suboptimal is drawn, not discarded. The picture is right; it is
-            // the configuration that has drifted, and throwing the frame away
-            // would show a stutter to fix something the user cannot see.
-            Self::Optimal(_) | Self::Suboptimal(_) => SurfaceRecovery::Draw,
-            // The surface no longer matches the window. Reconfiguring from the
-            // size already held is exactly the fix.
-            Self::Lost | Self::Outdated => SurfaceRecovery::Reconfigure,
-            // Busy, or not on screen at all. Both end by themselves.
-            Self::Timeout | Self::Occluded => SurfaceRecovery::Skip,
-            // A validation error is this program's mistake.
-            Self::Validation => SurfaceRecovery::Fatal,
+            Optimal(_) | Suboptimal(_) => SurfaceRecovery::Draw,
+            Timeout | Occluded => SurfaceRecovery::Skip,
+            Lost | Outdated | Validation => SurfaceRecovery::Reconfigure,
+        }
+    }
+
+    /// Return a drawable frame and whether the surface needs a refresh
+    /// after presentation. Scheduling a retry belongs to the event loop.
+    pub fn acquire(self) -> std::result::Result<Option<(T, bool)>, Self> {
+        if self.recovery() == SurfaceRecovery::Skip {
+            return Ok(None);
+        }
+        match self {
+            Self::Optimal(texture) => Ok(Some((texture, false))),
+            Self::Suboptimal(texture) => Ok(Some((texture, true))),
+            failure => Err(failure),
         }
     }
 }
@@ -121,57 +108,6 @@ impl SurfaceOutcome<wgpu::SurfaceTexture> {
             wgpu::CurrentSurfaceTexture::Occluded => Self::Occluded,
             wgpu::CurrentSurfaceTexture::Validation => Self::Validation,
         }
-    }
-}
-
-#[derive(Debug, PartialEq, Eq)]
-enum Acquisition<T> {
-    Draw {
-        texture: T,
-        reconfigure_after: bool,
-    },
-    Skip,
-    Fatal {
-        after_reconfigure: bool,
-        outcome: SurfaceOutcome<T>,
-    },
-}
-
-/// Resolves at most two surface answers into one action.
-///
-/// `retry` owns the reconfiguration as well as the second acquisition. It is
-/// called only after `Lost` or `Outdated`, so the production path cannot retry
-/// a timeout or validation failure by accident. Keeping both answers in one
-/// state machine also makes the `Lost -> Suboptimal` path testable without a
-/// window or a real [`wgpu::SurfaceTexture`].
-fn acquire_after_one_retry<T>(
-    first: SurfaceOutcome<T>,
-    retry: impl FnOnce() -> SurfaceOutcome<T>,
-) -> Acquisition<T> {
-    if first.recovery() == SurfaceRecovery::Reconfigure {
-        finish_acquisition(retry(), true)
-    } else {
-        finish_acquisition(first, false)
-    }
-}
-
-/// Turns one answer into a terminal action. A recoverable answer is fatal here
-/// only when it was the second answer: the one permitted retry is spent.
-fn finish_acquisition<T>(outcome: SurfaceOutcome<T>, after_reconfigure: bool) -> Acquisition<T> {
-    match outcome {
-        SurfaceOutcome::Optimal(texture) => Acquisition::Draw {
-            texture,
-            reconfigure_after: false,
-        },
-        SurfaceOutcome::Suboptimal(texture) => Acquisition::Draw {
-            texture,
-            reconfigure_after: true,
-        },
-        SurfaceOutcome::Timeout | SurfaceOutcome::Occluded => Acquisition::Skip,
-        outcome => Acquisition::Fatal {
-            after_reconfigure,
-            outcome,
-        },
     }
 }
 
@@ -208,6 +144,7 @@ pub struct WindowSurface {
     /// caller to remember it.
     configured: Option<(u32, u32)>,
     limit: u32,
+    timed_out: bool,
 }
 
 // Prefer a hardware sRGB store for linear scene colours. The interface
@@ -255,6 +192,7 @@ impl WindowSurface {
             present_mode: wgpu::PresentMode::Fifo,
             configured: None,
             limit: renderer.max_texture_dimension(),
+            timed_out: false,
         };
         window.resize(renderer, width, height)?;
         Ok(window)
@@ -281,9 +219,15 @@ impl WindowSurface {
     /// and will come back, and the caller should go on running its event loop.
     pub fn resize(&mut self, renderer: &Renderer, width: u32, height: u32) -> Result<()> {
         require_renderer(self.renderer, renderer.id())?;
+        renderer.check_device()?;
         self.configured = usable_size(width, height, self.limit);
         self.reconfigure(renderer);
-        Ok(())
+        renderer.check_device()
+    }
+
+    /// Only a timeout needs a delayed redraw. Occlusion waits for exposure.
+    pub fn timed_out(&self) -> bool {
+        self.timed_out
     }
 
     /// Applies the current configuration to the surface.
@@ -376,27 +320,17 @@ impl WindowSurface {
             return Ok(None);
         }
 
-        let first = SurfaceOutcome::from_wgpu(self.surface.get_current_texture());
-        let acquisition = acquire_after_one_retry(first, || {
-            self.reconfigure(renderer);
-            SurfaceOutcome::from_wgpu(self.surface.get_current_texture())
-        });
-        let (texture, reconfigure_after) = match acquisition {
-            Acquisition::Draw {
-                texture,
-                reconfigure_after,
-            } => (texture, reconfigure_after),
-            Acquisition::Skip => return Ok(None),
-            Acquisition::Fatal {
-                after_reconfigure,
-                outcome,
-            } => {
-                let message = if after_reconfigure {
-                    "this window's surface could not be rebuilt"
-                } else {
-                    "this window's surface cannot be drawn into"
-                };
-                return Err(CadError::rendering(format!("{message}: {outcome:?}")));
+        renderer.check_device()?;
+        let outcome = SurfaceOutcome::from_wgpu(self.surface.get_current_texture());
+        self.timed_out = matches!(outcome, SurfaceOutcome::Timeout);
+        let (texture, reconfigure_after) = match outcome.acquire() {
+            Ok(Some(frame)) => frame,
+            Ok(None) => return Ok(None),
+            Err(failure) => {
+                let detail = renderer.check_device().err();
+                return Err(CadError::rendering(format!(
+                    "surface acquisition {failure:?}, device error {detail:?}"
+                )));
             }
         };
 
@@ -702,53 +636,11 @@ mod tests {
             SurfaceRecovery::Skip
         );
 
-        // This program's own mistake, which retrying would bury.
+        // A device loss can be reported as Validation on acquisition.
         assert_eq!(
             recovery_for(&wgpu::CurrentSurfaceTexture::Validation),
-            SurfaceRecovery::Fatal
+            SurfaceRecovery::Reconfigure
         );
-    }
-
-    #[test]
-    fn a_suboptimal_retry_is_drawn_and_then_reconfigured() {
-        let retries = std::cell::Cell::new(0);
-        let acquired = acquire_after_one_retry(SurfaceOutcome::Lost, || {
-            retries.set(retries.get() + 1);
-            SurfaceOutcome::Suboptimal(17_u8)
-        });
-
-        assert_eq!(retries.get(), 1);
-        assert_eq!(
-            acquired,
-            Acquisition::Draw {
-                texture: 17,
-                reconfigure_after: true,
-            }
-        );
-    }
-
-    #[test]
-    fn a_retry_is_never_a_loop_or_a_retry_of_a_transient_answer() {
-        let retries = std::cell::Cell::new(0);
-        let second_loss = acquire_after_one_retry(SurfaceOutcome::<()>::Outdated, || {
-            retries.set(retries.get() + 1);
-            SurfaceOutcome::Lost
-        });
-        assert_eq!(retries.get(), 1);
-        assert_eq!(
-            second_loss,
-            Acquisition::Fatal {
-                after_reconfigure: true,
-                outcome: SurfaceOutcome::Lost,
-            }
-        );
-
-        let timeout = acquire_after_one_retry(SurfaceOutcome::<()>::Timeout, || {
-            retries.set(retries.get() + 1);
-            SurfaceOutcome::Optimal(())
-        });
-        assert_eq!(retries.get(), 1, "a timeout must not acquire again");
-        assert_eq!(timeout, Acquisition::Skip);
     }
 
     #[test]

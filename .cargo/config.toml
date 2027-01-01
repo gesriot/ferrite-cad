@@ -3,3 +3,10 @@
 # Let ld keep only the dylibs each macOS image actually references.
 [target.'cfg(target_os = "macos")']
 rustflags = ["-C", "link-arg=-Wl,-dead_strip_dylibs"]
+
+# The native recovery dialog uses named buttons from Common Controls v6.
+[target.'cfg(all(windows, target_env = "msvc"))']
+rustflags = [
+    "-C", "link-arg=/MANIFEST:EMBED",
+    "-C", "link-arg=/MANIFESTDEPENDENCY:type='win32' name='Microsoft.Windows.Common-Controls' version='6.0.0.0' processorArchitecture='*' publicKeyToken='6595b64144ccf1df' language='*'",
+]

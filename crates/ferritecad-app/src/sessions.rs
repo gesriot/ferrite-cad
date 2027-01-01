@@ -283,7 +283,7 @@ impl Sessions {
     /// The one place the recorder is told about the session: after a version was
     /// accepted with its picture, after a save was published, after the session
     /// was replaced. Never for a produced, stale or unshown version.
-    fn record(&mut self) {
+    pub(crate) fn record(&mut self) {
         if let (Some(recorder), Some(session)) = (self.recorder.as_mut(), self.session.as_mut()) {
             recorder.observe(session);
         }
@@ -314,7 +314,6 @@ impl Sessions {
         }
     }
 
-    #[cfg(test)]
     pub(crate) fn recovery_status(&self) -> Option<ferritecad_jobs::RecoveryStatus> {
         self.recorder
             .as_ref()

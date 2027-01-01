@@ -2176,3 +2176,33 @@ fn clear_documents_15_numbered_tabs_keep_names_and_descriptions_after_a_crash() 
     next.create(NewDocument::Empty).expect("new after crash");
     assert_eq!(next.sessions.name().as_deref(), Some("Untitled 4"));
 }
+
+#[test]
+fn graphics_recovery_exit_waits_for_the_newest_copy_of_both_tabs() {
+    let files = tempfile::tempdir().expect("files");
+    let root = tempfile::tempdir().expect("store");
+    let store = RecoveryStore::open(root.path()).expect("store");
+    let mut w = Window::new(Drawn::Mock, Some(&store));
+    for name in ["first.fcad", "second.fcad"] {
+        let path = files.path().join(name);
+        plate(&path, 10.);
+        w.open(&path);
+        w.apply(11.);
+        w.apply(12.);
+    }
+    let until = Instant::now() + Duration::from_secs(30);
+    while w.tabs.copies_pending(&w.sessions) {
+        assert!(Instant::now() < until);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(w.tabs.copies_ready(&w.sessions));
+    assert_eq!(store.list().expect("list").active, 2);
+    w.sessions.stop_all();
+    w.tabs.stop_all();
+    assert_eq!(store.list().expect("list").recoverable().count(), 2);
+
+    let mut off = Window::new(Drawn::Mock, None);
+    off.open(&files.path().join("first.fcad"));
+    off.apply(15.);
+    assert!(!off.tabs.copies_ready(&off.sessions));
+}

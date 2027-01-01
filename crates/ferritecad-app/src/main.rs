@@ -54,6 +54,7 @@ mod feature_facts;
 mod feature_field;
 mod feature_input;
 mod fillets;
+mod graphics;
 mod holes;
 mod interface_frame;
 mod journal;
@@ -1972,7 +1973,9 @@ struct Live {
     /// The window moved or resized since its bounds were last read.
     bounds_changed: bool,
     renderer: Renderer,
-    surface: WindowSurface,
+    instance: wgpu::Instance,
+    surface: Option<WindowSurface>,
+    images: graphics::Images,
     scene: LiveScene<PreparedSnapshot>,
     feature_input: feature_input::Input,
     preview: Option<(PreparedSnapshot, Visibility)>,
@@ -2746,6 +2749,8 @@ fn identity_of(entry: &CatalogueEntry) -> String {
 }
 
 struct App {
+    graphics: graphics::Recovery,
+    starting: Option<(Arc<Window>, window_size::NormalBounds, egui::Context)>,
     drawing: Option<exports::drawing::Form>,
     desktop: std::collections::VecDeque<desktop::File>,
     dialogs: dialogs::Dialogs,
@@ -2788,6 +2793,7 @@ impl ApplicationHandler<AppEvent> for App {
         // An unrelated OS event may wake the loop at or just after the
         // deadline, so check the clock for every batch rather than only for a
         // particular StartCause variant.
+        self.graphics_timer(event_loop);
         if self.frames.take_due(Instant::now()) {
             self.request_frame_now(event_loop);
         }
@@ -2800,12 +2806,13 @@ impl ApplicationHandler<AppEvent> for App {
     /// background. Building a second window on the second call is the usual
     /// way that goes wrong, so this returns early when one already exists.
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
-        if self.live.is_some() {
+        if self.live.is_some() || self.graphics.deadline.is_some() {
             return;
         }
         match self.start(event_loop) {
             Ok(live) => {
                 self.live = Some(live);
+                self.graphics = Default::default();
                 // What an earlier window left behind is read off the event loop.
                 self.list_recoveries(None);
                 // §30R: and the list of files the last window kept.
@@ -2823,10 +2830,7 @@ impl ApplicationHandler<AppEvent> for App {
                     self.request_frame_now(event_loop);
                 }
             }
-            Err(error) => {
-                journal::report(format_args!("ferritecad: {error}"));
-                event_loop.exit();
-            }
+            Err(error) => self.graphics_failed(event_loop, error),
         }
     }
 
@@ -2849,10 +2853,7 @@ impl ApplicationHandler<AppEvent> for App {
 
     /// The last thing the loop does, whichever way it came to an end.
     ///
-    /// Every exit passes through here – the close button, a surface that could
-    /// not be reconfigured, a frame that could not be drawn – so this is the
-    /// one place a load in flight can be stopped without listing the ways a
-    /// window can end.
+    /// Join the workers on both normal quit and explicit recovery exit.
     fn exiting(&mut self, _event_loop: &ActiveEventLoop) {
         // Signal creation before waiting for any older kernel worker: waiting
         // first could let a new document publish after the window was closed.
@@ -3024,6 +3025,7 @@ impl ApplicationHandler<AppEvent> for App {
                 self.request_frame_now(event_loop);
             }
             AppEvent::RecoveryChanged => {
+                self.copies_changed(event_loop);
                 self.input.request_redraw();
                 self.request_frame_now(event_loop);
             }
@@ -3231,7 +3233,24 @@ impl ApplicationHandler<AppEvent> for App {
         }
     }
 
-    fn window_event(&mut self, event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
+    fn window_event(&mut self, event_loop: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
+        if event_loop.exiting() || self.live.as_ref().is_none_or(|l| l.window.id() != id) {
+            return;
+        }
+        if matches!(event, WindowEvent::Destroyed) {
+            if let Some(live) = &mut self.live {
+                live.surface.take();
+            }
+            self.graphics.destroyed = true;
+            self.graphics_failed(event_loop, CadError::rendering("native window destroyed"));
+            return;
+        }
+        if matches!(event, WindowEvent::RedrawRequested) {
+            self.frames.frame_started();
+            if !self.before_frame(event_loop) {
+                return;
+            }
+        }
         let Some(live) = self.live.as_mut() else {
             return;
         };
@@ -3358,18 +3377,16 @@ impl ApplicationHandler<AppEvent> for App {
                 // viewport's, which the next frame's layout finds out and
                 // hands the reducer along with its place, so the two are
                 // never given different numbers by being given them twice.
-                if let Err(error) = live.surface.resize(&live.renderer, size.width, size.height) {
-                    journal::report(format_args!("ferritecad: {error}"));
-                    event_loop.exit();
+                if self.graphics.can_resize()
+                    && let Some(surface) = &mut live.surface
+                    && let Err(error) = surface.resize(&live.renderer, size.width, size.height)
+                {
+                    self.graphics_failed(event_loop, error);
                     return;
                 }
                 self.input.request_redraw();
             }
             WindowEvent::RedrawRequested => {
-                self.frames.frame_started();
-                if live.occluded || !live.surface.is_drawable() {
-                    return;
-                }
                 self.sessions.measure_selection(
                     &live.scene,
                     live.scene.prepared.snapshot(),
@@ -3787,8 +3804,9 @@ impl ApplicationHandler<AppEvent> for App {
                 ) {
                     // A button pressed during this frame reaches the camera
                     // the same way a keystroke does, through the reducer.
-                    Ok(None) => {}
+                    Ok(None) => self.skipped(event_loop),
                     Ok(Some((answers, interface_has_pointer))) => {
+                        self.graphics.presented();
                         clear_previous_status(
                             &mut self.sessions.status,
                             was_editing,
@@ -4151,10 +4169,7 @@ impl ApplicationHandler<AppEvent> for App {
                         // is the picture that is asked.
                         self.point_at(pointed_row, interface_has_pointer);
                     }
-                    Err(error) => {
-                        journal::report(format_args!("ferritecad: {error}"));
-                        event_loop.exit();
-                    }
+                    Err(error) => self.graphics_failed(event_loop, error),
                 }
             }
             other => {
@@ -4223,6 +4238,8 @@ impl App {
             input: ViewportInput::new(),
             proxy,
             frames: FrameScheduler::default(),
+            graphics: Default::default(),
+            starting: None,
             document,
             loads: Loads::default(),
             exports: exports::Exports::default(),
@@ -5878,6 +5895,9 @@ impl App {
     }
 
     fn request_frame_now(&mut self, event_loop: &ActiveEventLoop) {
+        if self.graphics.deadline.is_some() || self.graphics.destroyed {
+            return;
+        }
         // An immediate request cancels a previously installed WaitUntil.
         event_loop.set_control_flow(ControlFlow::Wait);
         if self.frames.request_now()
@@ -5888,6 +5908,9 @@ impl App {
     }
 
     fn request_frame_at(&mut self, event_loop: &ActiveEventLoop, deadline: Instant) {
+        if self.graphics.deadline.is_some() || self.graphics.destroyed {
+            return;
+        }
         let now = Instant::now();
         if deadline <= now {
             self.request_frame_now(event_loop);
@@ -5897,40 +5920,25 @@ impl App {
     }
 
     fn start(&mut self, event_loop: &ActiveEventLoop) -> Result<Live> {
-        let egui = egui::Context::default();
-        theme::configure(&egui);
-        language::restore(&egui, last_tabs::Folder::default_place().ok());
-        let (window, normal_bounds) = window_size::create(event_loop, &egui, PRODUCT_NAME)
-            .map_err(|error| {
-                ferritecad_types::CadError::rendering_because("creating the window", error)
-            })?;
-        let window = Arc::new(window);
-
-        let instance =
-            wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
-        let surface = instance
-            .create_surface(Arc::clone(&window))
-            .map_err(|error| {
-                ferritecad_types::CadError::rendering_because(
-                    "creating a surface for the window",
-                    error,
-                )
-            })?;
-
-        // The adapter is chosen for this surface, not for the machine: see
-        // Renderer::for_surface.
-        let mut renderer = Renderer::for_surface(&instance, &surface)?;
-        // The surface is the window's; where the model goes in it is the
-        // layout's, and is found when the first frame is laid out.
-        let size = window.inner_size();
-        let window_surface = WindowSurface::new(&renderer, surface, size.width, size.height)?;
-
+        if self.starting.is_none() {
+            let egui = egui::Context::default();
+            theme::configure(&egui);
+            language::restore(&egui, last_tabs::Folder::default_place().ok());
+            let (window, bounds) = window_size::create(event_loop, &egui, PRODUCT_NAME)
+                .map_err(|e| CadError::rendering_because("creating the window", e))?;
+            self.starting = Some((Arc::new(window), bounds, egui));
+        }
+        let (window, _, _) = self.starting.as_ref().expect("pending window");
+        let (instance, mut renderer, window_surface) = graphics::open(window, &self.proxy, None)?;
+        let images = graphics::Images::default();
+        let egui_renderer = images.upload(&renderer, window_surface.format())?;
         // Empty until a document is accepted. The window is worth opening
         // before then: it is how the user opens one, and, when a file was
         // named, how they learn that it is being read rather than that nothing
         // happened.
         let prepared = renderer.prepare(Arc::new(SnapshotBuilder::new().build()))?;
 
+        let (window, normal_bounds, egui) = self.starting.take().expect("pending window");
         let repaint_proxy = self.proxy.clone();
         egui.set_request_repaint_callback(move |request| {
             if request.viewport_id != egui::ViewportId::ROOT {
@@ -5943,26 +5951,7 @@ impl App {
             // useful place to report a failed wake-up after that point.
             let _ = repaint_proxy.send_event(AppEvent::RepaintAt(deadline));
         });
-        let egui_state = egui_winit::State::new(
-            egui.clone(),
-            egui.viewport_id(),
-            &window,
-            Some(window.scale_factor() as f32),
-            window.theme(),
-            None,
-        );
-        let egui_renderer = egui_wgpu::Renderer::new(
-            renderer.device(),
-            window_surface.format(),
-            egui_wgpu::RendererOptions {
-                // The interface draws over a frame whose depth buffer belongs
-                // to the model's pass and is already finished with.
-                depth_stencil_format: None,
-                msaa_samples: 1,
-                ..Default::default()
-            },
-        );
-
+        let egui_state = graphics::state(&egui, &window);
         Ok(Live {
             normal_bounds,
             bounds_changed: false,
@@ -5970,7 +5959,9 @@ impl App {
             preview: None,
             window,
             renderer,
-            surface: window_surface,
+            instance,
+            images,
+            surface: Some(window_surface),
             scene: LiveScene::new(
                 // Nothing accepted yet, so there is nothing to write out.
                 None,
@@ -6016,6 +6007,7 @@ impl Live {
             window,
             renderer,
             surface,
+            images,
             scene,
             egui,
             egui_state,
@@ -6050,6 +6042,9 @@ impl Live {
         let sweep_path = sections.sketch.sweeps.choosing_path();
         let picking = sections.sketch.combine.active() || sections.sketch.picker().is_some();
         let snapshot = scene.prepared.snapshot();
+        let surface = surface
+            .as_mut()
+            .ok_or_else(|| CadError::rendering("missing window surface"))?;
         let Some(frame) = surface.begin(renderer)? else {
             // No area, nobody watching, or the compositor was busy. Leave
             // egui input queued for the next drawable frame.
@@ -6090,6 +6085,7 @@ impl Live {
         // forgets whatever was asked about the old one, and then to the
         // renderer, so that the camera, the viewport and the pick frame all
         // have the size the layout left.
+        images.remember(&output.textures_delta);
         placement?;
         let region = input.region();
         // Layout may have changed or closed the form in this very frame.
@@ -6168,16 +6164,27 @@ impl Live {
         };
         // The submitted model pass can run on the GPU while egui tessellates.
         let primitives = egui.tessellate(output.shapes, egui.pixels_per_point());
-        interface_frame::paint(
-            egui_renderer,
-            frame.device(),
-            frame.queue(),
-            frame.view(),
-            &descriptor,
-            &primitives,
-            &mut output.textures_delta,
-        );
+        // The interface backend panics on a failed staging-buffer write.
+        // Only handle it as a device failure if wgpu confirms that diagnosis.
+        let painted = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            interface_frame::paint(
+                egui_renderer,
+                frame.device(),
+                frame.queue(),
+                frame.view(),
+                &descriptor,
+                &primitives,
+                &mut output.textures_delta,
+            );
+        }));
+        if let Err(payload) = painted {
+            drop(frame);
+            let _ = renderer.device().poll(wgpu::PollType::Poll);
+            renderer.check_device()?;
+            std::panic::resume_unwind(payload);
+        }
         frame.present();
+        renderer.check_device()?;
         Ok(Some((answers, interface_has_pointer)))
     }
 }

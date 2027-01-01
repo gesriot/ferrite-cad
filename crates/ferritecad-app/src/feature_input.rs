@@ -150,6 +150,23 @@ impl crate::Live {
 }
 
 impl Input {
+    pub(crate) fn rebuild(&mut self, renderer: &mut Renderer) -> Result<()> {
+        let job = self
+            .job
+            .as_mut()
+            .and_then(|j| j.result.as_mut()?.as_mut().ok());
+        let mut staged = Vec::new();
+        for scene in self.revised.iter_mut().chain(job) {
+            let next = renderer.prepare(scene.prepared.snapshot().clone())?;
+            staged.push((scene, next));
+        }
+        renderer.check_device()?;
+        for (scene, next) in staged {
+            scene.prepared = next;
+        }
+        Ok(())
+    }
+
     pub(crate) fn preview_visibility(&self, loaded: &LoadedScene) -> Visibility {
         self.job.as_ref().map_or_else(Visibility::default, |job| {
             visible_inputs(loaded, &job.preview_hide)

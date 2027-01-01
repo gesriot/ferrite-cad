@@ -66,6 +66,7 @@
 //! condition on a headless machine rather than a defect. Callers are expected
 //! to skip; nothing in the shipped product depends on a GPU being present.
 
+mod faults;
 #[cfg(fcad_memory_stress)]
 pub mod memory;
 mod renderer;
@@ -79,6 +80,6 @@ pub use renderer::{
     VERTEX_FORMAT, VERTEX_MARK_RADIUS_PIXELS, VERTEX_PICK_RADIUS_POINTS, WindowImage, WindowStyle,
 };
 pub use surface::{
-    ComposedSurfaceFrame, Presented, SurfaceFrame, SurfaceRecovery, WindowSurface, recovery_for,
-    usable_size,
+    ComposedSurfaceFrame, Presented, SurfaceFrame, SurfaceOutcome, SurfaceRecovery, WindowSurface,
+    recovery_for, usable_size,
 };
