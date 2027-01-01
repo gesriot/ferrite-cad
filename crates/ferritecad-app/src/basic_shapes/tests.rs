@@ -453,3 +453,64 @@ fn coordinates_accept_signed_formulas_in_display_units() -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn round_part_keeps_small_mesh_and_reads_exact_extents_across_edits() -> Result<()> {
+    use ferritecad_kernel::TessellationParams;
+    if !native() {
+        return Ok(());
+    }
+    let root = tempfile::tempdir()?;
+    let mut w = empty(root.path(), Unit::Millimeter);
+    let mut ui = wide(&mut w);
+    for (center, radius, expected) in [
+        (0., 10., "20 × 20 × 20 mm"),
+        (1000., 300., "1310 × 600 × 600 mm"),
+    ] {
+        let plan = Plan::new(Shape::Sphere, Support::XY);
+        let request = EditRequest {
+            source: w.sessions.export_path().expect("open"),
+            expected: version(&w),
+            changes: plan.changes(
+                Point2::new(center, 0.)?,
+                &[Expression::constant(radius)?],
+                SolidOperation::NewBody,
+            )?,
+            destination: root.path().join("candidate.fcad"),
+        };
+        assert!(apply(&mut w, request));
+        let picture = w.picture(&w.sessions.export_path().expect("part"))?;
+        let default = TessellationParams::default();
+        assert_eq!(picture.catalogue[0].view_params, default);
+        if radius > 10. {
+            let view = picture.catalogue[1].view_params;
+            assert!((view.linear_deflection() - 600. * 3f64.sqrt() * 5e-5).abs() < 1e-10);
+            assert!(view.angular_deflection() <= 0.2);
+        }
+        // Even the first frame must not present mesh extents as a measurement.
+        let before = text(&ui.settle(&mut w));
+        assert!(
+            !before
+                .iter()
+                .any(|s| s.contains(" × ") && s.ends_with(" mm")),
+            "{before:?}"
+        );
+        let start = std::time::Instant::now();
+        loop {
+            let nav = w.tabs.model_navigation(w.sessions.tab());
+            w.sessions
+                .measure_selection(&w.scene, &picture.snapshot, nav, &ui.ctx);
+            if nav.readout.as_deref().is_some_and(|s| s.contains(expected)) {
+                break;
+            }
+            assert!(start.elapsed().as_secs() < 5, "{:?}", nav.readout);
+            std::thread::yield_now();
+        }
+        let shown = text(&ui.settle(&mut w));
+        assert!(
+            shown.iter().any(|line| line.contains(expected)),
+            "{shown:?}"
+        );
+    }
+    Ok(())
+}

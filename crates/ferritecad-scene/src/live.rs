@@ -10,6 +10,7 @@ pub(super) struct BodyNames {
 
 #[derive(Debug)]
 pub(super) struct BodyDrawing {
+    pub params: TessellationParams,
     pub mesh: Mesh,
     pub names: BodyNames,
     pub key: ContentHash,

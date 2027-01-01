@@ -475,6 +475,10 @@ FcOcctStatus fc_occt_drawing(FcOcctSession *session, const FcOcctDrawingPart *pa
     uint8_t sheet, FcOcctProgressFn progress, FcOcctLineFn emit, void *output, FcOcctCancelFn cancel,
     void *token, FcOcctError *error) FC_OCCT_NOEXCEPT;
 
+/* Two XYZ triples. For display sizing, skip expensive extremum searches. */
+FcOcctStatus fc_occt_body_bounds(FcOcctSession *session, const FcOcctDrawingPart *part,
+    uint8_t quick, double *out_bounds, FcOcctError *out_error) FC_OCCT_NOEXCEPT;
+
 /* Tight extrema along direction; both arrays have three and two doubles respectively. */
 FcOcctStatus fc_occt_projected_bounds(FcOcctSession *session, uint64_t shape,
     const double *direction, double *out_bounds, FcOcctError *out_error) FC_OCCT_NOEXCEPT;

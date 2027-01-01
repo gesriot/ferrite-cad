@@ -361,6 +361,13 @@ unsafe extern "C" {
         token: *mut c_void,
         error: *mut RawError,
     ) -> i32;
+    fn fc_occt_body_bounds(
+        session: *mut RawSession,
+        part: *const DrawingPart,
+        quick: u8,
+        bounds: *mut f64,
+        error: *mut RawError,
+    ) -> i32;
     fn fc_occt_projected_bounds(
         session: *mut RawSession,
         shape: u64,
@@ -2464,6 +2471,23 @@ impl Session {
                 .filter_map(|(i, &n)| (n != 0).then_some(i))
                 .collect(),
         })
+    }
+
+    pub(crate) fn body_bounds(&mut self, part: &DrawingPart, quick: bool) -> Result<[[f64; 3]; 2]> {
+        let mut bounds = [[0.; 3]; 2];
+        let mut error = RawError::empty();
+        // SAFETY: the placement and six contiguous output doubles outlive the call.
+        let status = unsafe {
+            fc_occt_body_bounds(
+                self.raw,
+                part,
+                u8::from(quick),
+                bounds.as_mut_ptr().cast(),
+                &mut error,
+            )
+        };
+        interpret(status, &error, "measuring body bounds")?;
+        Ok(bounds)
     }
 
     pub(crate) fn projected_bounds(&mut self, shape: u64, direction: [f64; 3]) -> Result<[f64; 2]> {

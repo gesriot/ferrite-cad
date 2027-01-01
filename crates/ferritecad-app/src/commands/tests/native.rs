@@ -195,6 +195,19 @@ fn native_gpu_imported_entity_selects_the_stored_import_object() -> Result<()> {
     let ferritecad_jobs::StepImportOutcome::Published(import) = outcome else {
         panic!("supported import");
     };
+    {
+        use crate::sessions::tests::tabs::Drawn;
+        use crate::sketch_mode::tests::{widgets, window};
+        let mut w = window::open(&path, Drawn::Native);
+        let mut ui = widgets::Ui::new(&mut w);
+        let labels = widgets::text(&ui.settle(&mut w));
+        assert!(
+            labels
+                .iter()
+                .any(|s| s.starts_with("≈ ") && s.contains(" × ")),
+            "{labels:?}"
+        );
+    }
     let (loaded, tab) =
         crate::sessions::open_for_view(root.path(), &path, &OperationContext::default())?;
     let mut source: ExtrudeEditSource = loaded.edit_source.expect("facts").into();

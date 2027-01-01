@@ -277,7 +277,7 @@ pub(crate) fn picture<P>(
             // On enlargement each chord must still fit the window's
             // deflection. Project away the axial part of the wall seam.
             if new > old {
-                let tolerance = ferritecad_kernel::TessellationParams::DEFAULT_LINEAR;
+                let tolerance = scene.catalogue[index].view_params.linear_deflection();
                 let limit = 4. * (2. * new - tolerance) * tolerance * (old / new).powi(2);
                 for &[a, b] in mesh.line_indices().as_chunks::<2>().0 {
                     let id = mesh.faces_of_vertices()[a as usize];

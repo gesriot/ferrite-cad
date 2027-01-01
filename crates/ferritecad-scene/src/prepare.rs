@@ -347,8 +347,34 @@ pub(crate) struct PreparedNode {
 /// geometry is decided, and never twice for one identity; nodes are reported
 /// in source order with parents before children.
 pub(crate) enum BodyMesh {
-    New(Mesh),
+    New(Box<Mesh>, TessellationParams),
     Reused(std::sync::Arc<crate::BodyDrawing>),
+}
+
+impl BodyMesh {
+    fn build(
+        kernel: &mut (impl GeometryKernel + ?Sized),
+        shape: ShapeHandle,
+        params: &TessellationParams,
+        context: &OperationContext,
+        export: bool,
+    ) -> Result<Self> {
+        if export {
+            return Ok(Self::New(
+                Box::new(kernel.tessellate(shape, params, context)?),
+                *params,
+            ));
+        }
+        let view = if *params == TessellationParams::default() {
+            params.for_view(kernel.view_diagonal(shape).unwrap_or_default())
+        } else {
+            *params
+        };
+        Ok(Self::New(
+            Box::new(kernel.tessellate_for_view(shape, &view, context)?),
+            view,
+        ))
+    }
 }
 
 pub(crate) trait LoadSink {
@@ -375,7 +401,7 @@ pub(crate) trait LoadSink {
         mesh: BodyMesh,
     ) -> Result<()> {
         match mesh {
-            BodyMesh::New(mesh) => self.definition(definition, Geometry::Mesh(&mesh)),
+            BodyMesh::New(mesh, _) => self.definition(definition, Geometry::Mesh(&mesh)),
             BodyMesh::Reused(drawing) => self.definition(definition, Geometry::Mesh(&drawing.mesh)),
         }
     }
@@ -623,10 +649,13 @@ where
                         } else if let Some(shape) = shape {
                             let mesh = match cached {
                                 Some(drawing) => BodyMesh::Reused(drawing),
-                                None if !sink.exports_geometry() => BodyMesh::New(
-                                    kernel.tessellate_for_view(shape, params, &scoped)?,
-                                ),
-                                None => BodyMesh::New(kernel.tessellate(shape, params, &scoped)?),
+                                None => BodyMesh::build(
+                                    kernel,
+                                    shape,
+                                    params,
+                                    &scoped,
+                                    sink.exports_geometry(),
+                                )?,
                             };
                             registry.meshed(definition)?;
                             sink.draw_body(
@@ -933,10 +962,13 @@ where
                     } else if let Some(shape) = eval_comp.shape {
                         let mesh = match cached {
                             Some(drawing) => BodyMesh::Reused(drawing),
-                            None if !sink.exports_geometry() => {
-                                BodyMesh::New(kernel.tessellate_for_view(shape, params, &scoped)?)
-                            }
-                            None => BodyMesh::New(kernel.tessellate(shape, params, &scoped)?),
+                            None => BodyMesh::build(
+                                kernel,
+                                shape,
+                                params,
+                                &scoped,
+                                sink.exports_geometry(),
+                            )?,
                         };
                         registry.meshed(definition)?;
                         sink.draw_body(

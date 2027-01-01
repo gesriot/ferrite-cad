@@ -791,11 +791,16 @@ fn row_note(note: &str) -> &str {
     }
 }
 
-fn part(ui: &mut egui::Ui, source: &ExtrudeEditSource) {
+fn part(ui: &mut egui::Ui, source: &ExtrudeEditSource, definitions: &[Selected<'_>]) {
     let lang = Language::from_ui(ui);
     ui.heading(tr!(lang, "Part"));
     let unit = source.sketch_units.length_unit();
-    if let Some((low, high)) = source.bounds {
+    // Native sizes arrive in the versioned measurement readout below.
+    if definitions
+        .iter()
+        .any(|d| matches!(d, Selected::Imported { .. }))
+        && let Some((low, high)) = source.bounds
+    {
         let spans = [0, 1, 2].map(|i| {
             let length = (f64::from(high[i]) - f64::from(low[i])) / unit.per_base_unit();
             if length != 0. && length < 0.001 {
@@ -807,7 +812,7 @@ fn part(ui: &mut egui::Ui, source: &ExtrudeEditSource) {
                     .to_owned()
             }
         });
-        ui.label(format!("{} {unit}", spans.join(" × ")))
+        ui.label(format!("≈ {} {unit}", spans.join(" × ")))
             .on_hover_text(tr!(
                 lang,
                 "Displayed mesh extents along X, Y and Z, including hidden bodies."
@@ -843,7 +848,7 @@ fn model_details(ui: &mut egui::Ui, view: &mut View<'_>, answers: &mut Answers) 
         && key.is_none()
         && let Some(source) = scene.edit_source
     {
-        part(ui, source);
+        part(ui, source, scene.definitions);
         if let [sketch] = source.built_sketches.as_slice()
             && scene.definitions.is_empty()
         {

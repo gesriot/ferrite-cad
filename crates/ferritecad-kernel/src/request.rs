@@ -360,6 +360,18 @@ impl TessellationParams {
         })
     }
 
+    /// Scale only the default window quality. Explicit settings remain absolute.
+    pub fn for_view(self, diagonal_mm: f64) -> Self {
+        if self != Self::default() || !diagonal_mm.is_finite() || diagonal_mm <= 200. {
+            return self;
+        }
+        Self {
+            linear_deflection: diagonal_mm * 5e-5,
+            angular_deflection: 0.2,
+            relative: false,
+        }
+    }
+
     pub fn linear_deflection(self) -> f64 {
         self.linear_deflection
     }
