@@ -216,7 +216,10 @@ impl Picker {
         {
             ui.horizontal(|ui| {
                 ui.label("Face index");
-                if ui.add(egui::DragValue::new(&mut self.index)).changed() {
+                if ui
+                    .add(egui::DragValue::new(&mut self.index).update_while_editing(false))
+                    .changed()
+                {
                     self.select(Some(path), self.index);
                 }
             });
@@ -238,4 +241,12 @@ impl Picker {
             }
         }
     }
+}
+
+#[test]
+fn numeric_fields_keep_focus_in_font_collections() {
+    let mut picker = Picker::new(None);
+    picker.path = Some(Path::new("collection.ttc"));
+    crate::interface_frame::tests::number_entry::single("font face", |ui| picker.show(ui));
+    assert_eq!(picker.index, 0, "do not load intermediate face numbers");
 }

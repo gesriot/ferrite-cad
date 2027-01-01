@@ -310,6 +310,9 @@ impl Form {
             })
     }
     pub fn draw(&mut self, ui: &mut egui::Ui) -> bool {
+        // Changing the dimensions can remove the fitting hint above
+        // the fields. Count must keep its identity across that transition.
+        let count_id = ui.make_persistent_id("snap count");
         let previous = self.style;
         ui.horizontal(|ui| {
             ui.radio_value(&mut self.style, SnapStyle::Window, "Window");
@@ -351,7 +354,9 @@ impl Form {
             | ui.horizontal(|ui| {
                 ui.label("Count");
                 ui.add(ferritecad_ui::number(
-                    egui::TextEdit::singleline(&mut self.count.text).desired_width(82.),
+                    egui::TextEdit::singleline(&mut self.count.text)
+                        .id(count_id)
+                        .desired_width(82.),
                 ))
                 .changed()
             })

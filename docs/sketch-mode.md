@@ -37,8 +37,15 @@ ends row to inspect them, then adjust the distance or choose **Resume
 placement** to return to the previous view. Increasing the distance
 can connect separate paths. Keep it below the smallest gap you want to keep.
 
+Exact duplicate lines are skipped automatically. Other overlapping straight
+lines appear in orange. **Remove duplicates** keeps
+one copy of each shared segment. Check the result before inserting or
+choose **Restore original lines**. Red labels identify the lines that
+meet at a branch. Choose **Next branch** to inspect another junction.
+A fork may still need trimming after duplicate removal.
+
 Choose **Lower left** or **Center** to set the anchor. Enter a width or
-height in millimetres to scale both axes together. The dimensions refer
+height in millimetres. Press Enter or leave the field to scale both axes. The dimensions refer
 to the drawing before rotation. Move the pointer and click to insert,
 or enter X and Y and choose **Insert**. To rotate about a fixed anchor,
 set its coordinates, check **Rotate with mouse** and click in the desired

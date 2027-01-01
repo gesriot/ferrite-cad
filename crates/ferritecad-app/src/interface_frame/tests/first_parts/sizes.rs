@@ -134,7 +134,7 @@ fn part_sizes_window_csv_review_check_export_and_remove() {
     l.await_sizes("Saved ");
     assert_eq!(
         fs::read_to_string(&csv).expect("CSV"),
-        "Size,depth\r\nSize 1,\r\n"
+        "\u{feff}Size,depth\r\nSize 1,\r\n"
     );
     fs::write(&csv, "Size,depth\nSlim,5\nTall,50 deg").expect("invalid");
     l.sizes_path("Load CSV…", Action::LoadCsv, &csv);

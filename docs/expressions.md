@@ -37,7 +37,9 @@ selection. While editing text, Left and Right move the caret until it
 reaches the edge. Choose **Apply sizes** before checking or saving.
 
 1. Choose **Save CSV…**. Tick **Semicolon** for decimal commas. Edit the
-   [spreadsheet](cli.md#part-sizes) and save it as UTF-8 CSV.
+   [spreadsheet](cli.md#part-sizes) and save it as UTF-8 CSV. Exported
+   files start with a UTF-8 byte order mark (BOM) so spreadsheets can
+   detect the encoding. Loading accepts UTF-8 with or without the mark.
 2. Choose **Load CSV…**, review new, removed and changed rows and select the
    active size. **Apply CSV**
    replaces the table in one edit. **Check all** shows the volume and bounds

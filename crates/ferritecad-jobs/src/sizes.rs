@@ -479,7 +479,10 @@ pub fn save_csv(
     let table = doc
         .sizes()?
         .ok_or_else(|| CadError::input("Create a size table first."))?;
-    let text = table.to_csv(&doc.objects()?, semicolon)?;
+    // Keep the signature at the file boundary. Listing sizes on stdout
+    // and copying cells to the clipboard still use plain text.
+    let mut text = table.to_csv(&doc.objects()?, semicolon)?;
+    text.insert(0, '\u{feff}');
     let advice = "Choose a different CSV output.";
     publish::check_export_paths(source, destination, existing, advice)?;
     publish::publish_bytes(source, destination, existing, advice, text.as_bytes(), ctx)

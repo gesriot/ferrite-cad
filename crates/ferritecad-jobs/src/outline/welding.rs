@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 mod gaps;
+mod overlaps;
 use super::*;
 use std::collections::BTreeSet;
 
@@ -31,6 +32,7 @@ impl Joints {
 pub(super) fn check(
     curves: &mut Vec<SketchCurve>,
     report: &mut Report,
+    policy: LinePolicy,
     cancel: &CancelToken,
 ) -> Result<()> {
     let mut joints = Joints::default();
@@ -71,6 +73,9 @@ pub(super) fn check(
         }
         true
     });
+    if policy != LinePolicy::Exact {
+        overlaps::review(curves, report, policy, cancel)?;
+    }
     gaps::join(curves, joints, report, cancel)?;
     let mut edges = Vec::new();
     for c in curves.iter() {

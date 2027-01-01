@@ -221,11 +221,46 @@ pub(crate) fn focus(
                         at([region.width().into(), region.height().into()]),
                     );
                     let painter = ctx
-                        .layer_painter(egui::LayerId::background())
+                        .layer_painter(egui::LayerId::new(
+                            egui::Order::Middle,
+                            egui::Id::new("profile witnesses"),
+                        ))
                         .with_clip_rect(clip);
-                    crate::sketch_mode::repairs::paint(&painter, mark, source.sketch_units, |p| {
-                        crate::sketch_mode::screen(input.camera(), plane, p).map(at)
-                    });
+                    if let Some(ferritecad_document::ObjectPayload::Sketch(definition)) = source
+                        .objects
+                        .iter()
+                        .find(|o| o.id == sketch)
+                        .map(|o| &o.payload)
+                    {
+                        crate::sketch_mode::repairs::witnesses(
+                            &painter,
+                            drawing,
+                            definition,
+                            curves,
+                            source.sketch_units,
+                            |p| crate::sketch_mode::screen(input.camera(), plane, p).map(at),
+                        );
+                    }
+                    let project = |p| crate::sketch_mode::screen(input.camera(), plane, p).map(at);
+                    if let ferritecad_eval::ProfileMark::Branch(point) = mark
+                        && !curves.is_empty()
+                        && let Some(center) = project(point)
+                    {
+                        // The sidebar already contains the repair link.
+                        // Repeating its text here covers short curve labels.
+                        painter.circle_stroke(
+                            center,
+                            6.,
+                            (2., egui::Color32::from_rgb(255, 176, 68)),
+                        );
+                    } else {
+                        crate::sketch_mode::repairs::paint(
+                            &painter,
+                            mark,
+                            source.sketch_units,
+                            project,
+                        );
+                    }
                     return Ok(());
                 }
                 for &curve in curves {
@@ -382,6 +417,9 @@ pub(crate) fn repair_link(
             .repair()
             .filter(|m| !crate::sketch_mode::repairs::intentional(*m, source.open_path(sketch)))
     {
+        if matches!(mark, ferritecad_eval::ProfileMark::Branch(_)) {
+            ui.label("Check the highlighted curves for duplicate lines. Trim repeated portions or use Remove duplicates when importing.");
+        }
         let zoom = crate::sketch_mode::repairs::link(ui, mark, source.sketch_units);
         if zoom || ui.ctx().data(|d| d.get_temp::<Focus>(key()).is_none()) {
             send(ui, Focus::Inputs(id, zoom));

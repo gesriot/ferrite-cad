@@ -907,6 +907,92 @@ fn outline_open_ends_zoom_and_recheck_before_insert() {
 }
 
 #[test]
+fn outline_extrusion_refusal_labels_the_reported_curves_after_leaving_the_tree() {
+    let Some(mut l) = Lesson::new() else { return };
+    let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../ferritecad-ui/assets/FerriteCAD.svg");
+    start_outline(&mut l, &fs::read_to_string(file).expect("icon"));
+    l.capture("outline-icon");
+    l.settle();
+    l.click(l.rect("Insert"));
+    let now = Instant::now();
+    while l.frame.window.creates.sketch.viewport.importing_outline() {
+        l.send(vec![]);
+        assert!(now.elapsed() < Duration::from_secs(10));
+    }
+    l.settle();
+    l.step("shaft", "Choose **Finish**");
+    l.settle();
+    l.step("shaft", "Choose **Extrude…**");
+    l.settle();
+    l.click(l.rect("Sketch 1"));
+    l.send(vec![Event::PointerGone]);
+    l.settle();
+    l.capture("outline-refusal");
+    l.settle();
+    let text = l.visible();
+    let reason = text
+        .iter()
+        .find(|(t, _)| t.contains("meet at a branch"))
+        .unwrap_or_else(|| panic!("missing refusal {text:?}"))
+        .0;
+    let mut numbers = Vec::new();
+    for part in reason.split("Line ").skip(1) {
+        let number = part.split_whitespace().next().expect("line number");
+        l.rect(&format!("Line {number}"));
+        numbers.push(number);
+    }
+    numbers.sort_unstable();
+    assert_eq!(numbers, ["18", "20", "5"]);
+    assert!(text.iter().any(|(t, _)| t.contains("Remove duplicates")));
+}
+
+#[test]
+fn outline_highlights_repeated_lines_and_preserves_a_real_branch() {
+    let Some(mut l) = Lesson::new() else { return };
+    start_outline(
+        &mut l,
+        r#"<svg width="60mm" height="34mm" viewBox="0 0 60 34">
+        <path d="M0 0H60V34H0Z M60 0H0 M12 0H35 M0 0L12 14"/></svg>"#,
+    );
+    let wait = |l: &mut Lesson, label: &str| {
+        let now = Instant::now();
+        while !l.visible().iter().any(|(s, _)| *s == label) {
+            l.send(vec![]);
+            assert!(now.elapsed() < Duration::from_secs(10), "{:?}", l.visible());
+        }
+        l.settle();
+    };
+    l.rect("Remove duplicates");
+    l.capture("outline-overlap");
+    l.settle();
+    l.click(l.rect("Remove duplicates"));
+    wait(&mut l, "Restore original lines");
+    l.capture("outline-clean");
+    l.settle();
+    let branch = l
+        .visible()
+        .into_iter()
+        .find(|(s, _)| s.starts_with("Branch · "))
+        .expect("real branch")
+        .0;
+    let labels = branch
+        .trim_start_matches("Branch · ")
+        .split(", ")
+        .collect::<Vec<_>>();
+    assert_eq!(labels.len(), 3);
+    for label in labels {
+        l.rect(label);
+    }
+    l.click(l.rect("Restore original lines"));
+    wait(&mut l, "Remove duplicates");
+    l.click(l.rect("Remove duplicates"));
+    wait(&mut l, "Restore original lines");
+    l.click(l.rect("Insert"));
+    wait(&mut l, "Import outline…");
+}
+
+#[test]
 fn outline_preview_and_insert_on_an_empty_sketch() {
     let Some(mut l) = Lesson::new() else { return };
     start_outline(

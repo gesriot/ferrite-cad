@@ -101,3 +101,66 @@ pub(crate) fn paint(
         painter.galley(rect.min, label, WARNING);
     }
 }
+
+/// Trace the reported curve and print its sketch label on the stroke.
+pub(super) fn highlight<'a>(
+    painter: &egui::Painter,
+    strokes: impl Iterator<Item = (Vec<Pos2>, &'a str)>,
+) {
+    let mut labels = Vec::new();
+    for (points, name) in strokes {
+        if points.len() < 2 {
+            continue;
+        }
+        let mid = points[points.len() / 2 - 1].lerp(points[points.len() / 2], 0.5);
+        let ink = Color32::from_rgb(235, 84, 44);
+        painter.add(egui::Shape::line(points, (3.5, ink)));
+        if painter.clip_rect().contains(mid) {
+            labels.push((mid, name));
+        }
+    }
+    let mut occupied: Vec<egui::Rect> = Vec::new();
+    for (mid, name) in labels {
+        let label =
+            painter.layout_no_wrap(name.into(), egui::FontId::proportional(12.), Color32::WHITE);
+        let mut rect = egui::Rect::from_center_size(mid, label.size());
+        // Reversed duplicates share a midpoint. Stack their callouts
+        // towards the middle of the viewport so both numbers stay legible.
+        let direction = (painter.clip_rect().center().y - mid.y).signum();
+        let step = egui::vec2(0., direction * (label.size().y + 9.));
+        while occupied
+            .iter()
+            .any(|other| other.intersects(rect.expand(4.)))
+        {
+            rect = rect.translate(step);
+        }
+        occupied.push(rect.expand(3.));
+        painter.rect_filled(rect.expand(3.), 3., Color32::from_rgb(136, 47, 23));
+        painter.galley(rect.min, label, Color32::WHITE);
+    }
+}
+
+pub(crate) fn witnesses(
+    painter: &egui::Painter,
+    drawing: &ferritecad_scene::SketchPresentation,
+    sketch: &ferritecad_document::Sketch,
+    ids: &[ferritecad_types::StableEntityId],
+    units: SketchUnits,
+    project: impl Fn(Point2) -> Option<Pos2>,
+) {
+    let labels = ferritecad_document::SketchLabels::new(sketch, units);
+    highlight(
+        painter,
+        drawing
+            .curves()
+            .iter()
+            .filter(|c| ids.contains(&c.id()))
+            .map(|curve| {
+                let points = super::outline::stroke(curve.geometry(), 96)
+                    .into_iter()
+                    .filter_map(&project)
+                    .collect();
+                (points, labels.curve(curve.id()))
+            }),
+    );
+}
