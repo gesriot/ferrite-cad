@@ -92,6 +92,26 @@ Five mate kinds determine the remaining freedom and permitted limits:
 
 Any coordinate outside its declared `[min, max]` limits is refused.
 
+## Picking and editing in place
+
+The pick buffer supplies the occurrence as well as the shared definition.
+Only the occurrence UUID and the unique geometry name enter a mate.
+For a rigid mate from a circular rim to a shank, a single adjacent annular
+shoulder identifies its inner rim. Ambiguous shoulders require an explicit
+rim pick. The choice is stored as a named circle, independent of mesh density.
+
+A cylindrical face uses the direction of its adjacent named extrusion caps
+through single-source edits, falling back to the directed surface parameter
+when the caps do not determine an end. Choosing the positive world axis
+would reverse a mate when the component turns through 180 degrees in history.
+
+During local editing, transform the camera and every draw by the inverse
+solved placement of the active occurrence. The displayed part stays in
+place and its features use the original body coordinates. Bound a sketch by
+the face in that body, excluding its other placements. Restore the original
+draws on exit. This view shares geometry and pick identities and adds no
+document state.
+
 ## Direct tree evaluation and degrees of freedom
 
 Each connected component of the mate graph must be a tree containing at most

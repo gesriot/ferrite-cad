@@ -1074,7 +1074,7 @@ impl crate::App {
             || splitting
             || self.creates.sketch.picker().is_some();
         let input = live.feature_input.active();
-        let measuring = !context && !picking && !input;
+        let measuring = !context && !picking && !input && !self.creates.sketch.assembly.mating();
         if (context && (live.preview.is_some() || input) && !picking) || (input && !picking) {
             return;
         }
@@ -1147,6 +1147,42 @@ impl crate::App {
                 }
             }
         };
+
+        if can_pick
+            && !(context && self.creates.sketch.assembly.mating())
+            && (idle
+                || self.creates.sketch.assembly.mating()
+                || self.creates.sketch.target.is_some())
+            && live
+                .scene
+                .edit_source
+                .as_ref()
+                .is_some_and(|s| s.assembly.is_some())
+        {
+            let snapshot = live.scene.prepared.snapshot();
+            let selection = crate::selection_at(
+                hit,
+                snapshot,
+                &live.scene.faces,
+                &live.scene.edges,
+                &live.scene.vertices,
+            );
+            let nav = self.tabs.model_navigation(self.sessions.tab());
+            if self.creates.sketch.assembly.pick(
+                &live.scene,
+                draw,
+                &selection,
+                snapshot,
+                nav,
+                &live.egui,
+            ) && !context
+                && self.creates.sketch.target.is_none()
+            {
+                live.scene.selection = selection;
+                self.input.request_redraw();
+                return;
+            }
+        }
 
         if !context && can_pick && self.creates.sketch.patterns.sketch_input().is_some() {
             let at = egui::pos2(x as f32, y as f32);

@@ -52,12 +52,19 @@ fn control(
     label: &'static str,
 ) -> egui::Response {
     overlay(ui.ctx(), Hit::Button(rect));
+    #[cfg(test)]
+    ui.ctx()
+        .data_mut(|d| d.insert_temp(egui::Id::new(("view control", id)), rect));
     let button = ui.interact(rect, ui.id().with(id), egui::Sense::click());
     button.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, label));
     button
 }
 
-fn clip(ctx: &egui::Context, region: ferritecad_viewport::PixelRect) -> egui::Rect {
+pub(super) fn arrow_hit(ctx: &egui::Context, rect: egui::Rect) {
+    overlay(ctx, Hit::Button(rect));
+}
+
+pub(super) fn clip(ctx: &egui::Context, region: ferritecad_viewport::PixelRect) -> egui::Rect {
     let scale = ctx.pixels_per_point();
     egui::Rect::from_min_size(
         egui::pos2(region.x() as f32, region.y() as f32) / scale,
@@ -112,10 +119,28 @@ pub(super) fn prepare<P, R>(
         &vertex_names,
     );
 
+    let mut pick = commands::bar::Pick::read(&scene.selection, &scene.catalogue, snapshot);
+    if matches!(pick, commands::bar::Pick::Other)
+        && let Some(asm) = scene.edit_source.as_ref().and_then(|s| s.assembly.as_ref())
+        && let Some(definition) = scene.selection.owning_definition(snapshot)
+        && let Some(component) = snapshot
+            .draws()
+            .iter()
+            .enumerate()
+            .find_map(|(index, draw)| {
+                if draw.mesh != definition {
+                    return None;
+                }
+                let id = scene.faces.occurrence(index, snapshot)?;
+                asm.component(asm.instance(id)?.component)
+            })
+    {
+        pick = commands::bar::Pick::Linked(&component.source);
+    }
     frame(workspace::Scene {
         document: scene.document.as_deref(),
         sketches: Some(&scene.sketches),
-        pick: commands::bar::Pick::read(&scene.selection, &scene.catalogue, snapshot),
+        pick,
         edit_source: scene.edit_source.as_ref(),
         definitions: &definitions,
         chosen_row,
@@ -232,6 +257,7 @@ pub(super) fn layout(
                     input.section.map(|v| v.plane()),
                 );
             }
+            view.sections.sketch.assembly.arrows(ui, &view.scene, input);
             let sketch = &view.sections.sketch;
             answers.ghost = sketch
                 .split

@@ -74,7 +74,7 @@ impl RenderSnapshot {
         };
         let new = |i: u32| positions[i as usize];
         let mut next = self.clone();
-        let mesh = &mut next.meshes[definition];
+        let mesh = &mut std::sync::Arc::make_mut(&mut next.meshes)[definition];
         let original = original.indices.as_chunks::<3>().0;
         let triangles = mesh.indices.as_chunks_mut::<3>().0;
         let mut repairs = 0;

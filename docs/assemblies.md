@@ -36,6 +36,37 @@ tree-structured mates attached to durable named geometry
 Mates form a forest of trees rooted at grounded instances. Closed mate loops and
 two grounded instances connected by mates are refused with participant names.
 
+## Assembly tab
+
+Open a part document and choose **Assembly**.
+
+1. **Insert** lists usable bodies and STEP definitions in the document.
+   **From file…** embeds a single-body `.fcad` part. Dropping the file into
+   the window with this tab selected does the same. The first instance is
+   grounded at the model origin. Later instances start beside the model.
+2. Select an instance in the tree or the view. **Duplicate** shares the
+   component, **Ground** toggles its fixed position and **Move** shows the
+   three axes for a free instance. Drag an arrowhead or click it for one
+   step. The panel also offers signed steps.
+3. Choose **Mate**, click the first anchor and hover over a second instance
+   to preview the result. Choose the joint type, offset, angle and any
+   travel limits. **Flip** reverses the alignment. Click to commit.
+4. For a screw, click the hole rim and then the shank. A unique shoulder
+   supplies the seating circle. If there are multiple shoulders, pick the
+   desired rim explicitly. Choose **Repeat mate** and click the next hole
+   to place another instance and its mate as one undoable edit.
+
+Double-click an instance or choose **Edit in place** to dim the other
+instances. On a local body, selecting a face and starting a sketch or a
+hole also enters this view. The feature belongs to the shared body. Use
+**Return to assembly** to leave the component view.
+
+To refresh an embedded part, select its instance and choose **Update…**.
+The source file stays untouched. If an anchor disappears, the previous
+snapshot stays in place. Select the affected mate and choose **Mate** to
+replace its two anchors before retrying. If the new geometry exists only
+in the replacement, remove the mate, update and pick the new anchors.
+
 ## CLI edits
 
 All assembly changes run through [`ferritecad edit`](edit-transactions.md):

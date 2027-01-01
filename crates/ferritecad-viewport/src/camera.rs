@@ -155,6 +155,27 @@ impl Camera {
         self.height
     }
 
+    /// Carry the view into another rigid frame while preserving its zoom.
+    pub fn transformed(mut self, t: &ferritecad_types::Transform) -> Result<Self> {
+        let apply = |v: [f32; 3], point: bool| -> Result<[f32; 3]> {
+            let out = std::array::from_fn(|i| {
+                let [x, y, z, d] = t.rows()[i];
+                (x * f64::from(v[0])
+                    + y * f64::from(v[1])
+                    + z * f64::from(v[2])
+                    + if point { d } else { 0. }) as f32
+            });
+            if !out.iter().all(|v| v.is_finite()) {
+                return Err(CadError::input("view exceeds the camera range"));
+            }
+            Ok(out)
+        };
+        self.eye = apply(self.eye, true)?;
+        self.target = apply(self.target, true)?;
+        self.up = apply(self.up, false)?;
+        Ok(self)
+    }
+
     pub fn eye(&self) -> [f32; 3] {
         self.eye
     }

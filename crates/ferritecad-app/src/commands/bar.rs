@@ -116,6 +116,7 @@ pub(crate) enum Pick<'a> {
     #[default]
     None,
     Other,
+    Linked(&'a ferritecad_document::ComponentSource),
     Body(ObjectId),
     Face(
         ObjectId,
@@ -127,6 +128,15 @@ pub(crate) enum Pick<'a> {
 }
 
 impl<'a> Pick<'a> {
+    fn on_placed_body(self, source: &Source) -> bool {
+        let (Self::Face(id, ..), Some(assembly)) = (self, &source.assembly) else {
+            return false;
+        };
+        assembly.components.iter().any(|c| {
+            matches!(c.source, ferritecad_document::ComponentSource::LocalBody { body } if body == id)
+        })
+    }
+
     pub(crate) fn read(
         selection: &'a Selection,
         catalogue: &[CatalogueEntry],
@@ -146,7 +156,7 @@ impl<'a> Pick<'a> {
                 *body,
                 face.meanings(),
                 face.sketch_plane(),
-                selection.bounds(snapshot),
+                snapshot.local_face_bounds(face.face()),
             ),
             Selection::Edge(edge) => Self::Edge(*body, edge.meanings()),
             Selection::Vertex(_) | Selection::Definition(_) => Self::Body(*body),
@@ -169,6 +179,7 @@ enum Start<'a> {
     Drawing(Option<ObjectId>),
     Plane,
     Face(&'a EntityMeaning, SketchPlane),
+    HoleFace(ObjectId, &'a EntityMeaning, SketchPlane),
     Lettering(ObjectId, &'a EntityMeaning, SketchPlane),
     Edit(ObjectId),
     Sweep(ObjectId, crate::sweeps::Kind),
@@ -237,7 +248,7 @@ impl<'frame, 'a> Context<'frame, 'a> {
     fn body(&self, source: &Source) -> Result<ObjectId, String> {
         let body = match self.pick {
             Pick::Face(id, ..) | Pick::Edge(id, _) | Pick::Body(id) => id,
-            Pick::None | Pick::Other => self
+            Pick::None | Pick::Other | Pick::Linked(_) => self
                 .row
                 .and_then(|key| super::history_body(source, key))
                 .map(|(id, _)| id)
@@ -370,6 +381,19 @@ impl<'frame, 'a> Context<'frame, 'a> {
                 }
             }
             Combine => Ok(Start::Combine(self.body(source).ok())),
+            Hole if self.pick.on_placed_body(source) => {
+                let Pick::Face(body, names, Some(frame), _) = self.pick else {
+                    return Err(tr!(lang, "Select a planar face for a sketch.").into());
+                };
+                if self.scene.hidden(body) {
+                    return Err(tr!(lang, "Show this body or click a visible face.").into());
+                }
+                Ok(Start::HoleFace(
+                    body,
+                    Kind::Face.unique(names).map_err(|e| self.err(e))?,
+                    frame,
+                ))
+            }
             Sketch | Extrude | Revolve | Loft | Sweep | Helix | Rib | Boss | Hole => {
                 let id = self.sketch(source)?;
                 let accepted = self
@@ -682,6 +706,9 @@ impl Press<'_> {
         let start = self.0?;
         let path = scene.document.expect("resolved path");
         let source = scene.edit_source.expect("resolved document");
+        if !matches!(start, Start::Choose(..)) {
+            editor.assembly.follow_pick(source, scene.pick);
+        }
         let opened = match start {
             Start::Basic(shape, support, frame) => {
                 let bounds = match scene.pick {
@@ -695,6 +722,20 @@ impl Press<'_> {
                     .begin(path, source, shape, support, frame, bounds)
             }
             Start::Drawing(plane) => editor.viewport.begin_new_in(path, source, plane, lang),
+            Start::HoleFace(body, name, frame) => {
+                let opened = editor.viewport.begin_face_in(
+                    path,
+                    source,
+                    name.feature,
+                    Kind::Face.reference(name).reference,
+                    frame,
+                    lang,
+                );
+                if opened {
+                    editor.viewport.after_face(Next::Hole, body);
+                }
+                opened
+            }
             Start::Lettering(body, name, frame) => {
                 let opened = editor.viewport.begin_face_in(
                     path,

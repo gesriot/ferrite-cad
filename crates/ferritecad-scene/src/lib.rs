@@ -284,6 +284,7 @@ fn redundant_constraints(
 /// invented entry: a name that was not stored is not a name.
 #[derive(Clone, PartialEq)]
 pub struct EdgeNames {
+    circles: BTreeSet<u32>,
     /// One pick from the snapshot whose semantic context produced this, used
     /// only as a binding check and deliberately absent from `Debug`.
     picture: PickId,
@@ -296,6 +297,7 @@ impl Default for EdgeNames {
         Self {
             picture: PickId::NOTHING,
             by_edge: Vec::new(),
+            circles: BTreeSet::new(),
         }
     }
 }
@@ -375,6 +377,8 @@ pub type VertexMeaning = EntityMeaning;
 /// used to bind the picture's transient identities to it.
 #[derive(Debug, Clone)]
 struct BoundMeaning {
+    circle: bool,
+    seat: Option<ferritecad_document::EntityReference>,
     // The live body cache retains the frame with its name, never a kernel handle.
     support: Option<Arc<ferritecad_kernel::SketchPlane>>,
     meaning: EntityMeaning,
@@ -447,6 +451,7 @@ impl VertexNames {
 /// invented entry: a name that was not stored is not a name.
 #[derive(Clone, PartialEq)]
 pub struct FaceNames {
+    seats: BTreeMap<usize, ferritecad_document::EntityReference>,
     occurrences: BTreeMap<usize, ferritecad_types::OccurrenceId>,
     /// One pick from the snapshot whose semantic context produced `by_face`.
     /// It is only a binding check and is deliberately absent from `Debug`:
@@ -463,6 +468,7 @@ impl Default for FaceNames {
             picture: PickId::NOTHING,
             by_face: Vec::new(),
             supports: BTreeMap::new(),
+            seats: BTreeMap::new(),
             occurrences: BTreeMap::new(),
         }
     }
@@ -569,12 +575,18 @@ impl SelectedVertex {
 /// together or produces no edge.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SelectedEdge {
+    circle: bool,
     edge: EdgePickId,
     definition: PickId,
     meanings: Vec<EdgeMeaning>,
 }
 
 impl SelectedEdge {
+    /// Whether the assembly can use this named edge as a circular seat.
+    pub fn circular_anchor(&self) -> bool {
+        self.circle
+    }
+
     /// The transient identity of the edge, for this picture only.
     pub fn edge(&self) -> EdgePickId {
         self.edge
@@ -594,6 +606,7 @@ impl SelectedEdge {
 /// One chosen face: which face, of what, and what it is called.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SelectedFace {
+    seat: Option<ferritecad_document::EntityReference>,
     support: Option<ferritecad_kernel::SketchPlane>,
     face: FacePickId,
     definition: PickId,
@@ -601,6 +614,11 @@ pub struct SelectedFace {
 }
 
 impl SelectedFace {
+    /// Named inner rim of the unique shoulder adjoining a shank.
+    pub fn seat(&self) -> Option<ferritecad_document::EntityReference> {
+        self.seat
+    }
+
     /// Exact support of this named face in the accepted result, when planar.
     pub fn sketch_plane(&self) -> Option<ferritecad_kernel::SketchPlane> {
         self.support
@@ -694,6 +712,7 @@ impl Selection {
             && snapshot.edge_bounds_face(edge, face)
         {
             return Self::Edge(SelectedEdge {
+                circle: edges.circles.contains(&edge.to_raw()),
                 edge,
                 definition,
                 meanings: edge_meanings.to_vec(),
@@ -708,6 +727,7 @@ impl Selection {
         // about neither.
         if !meanings.is_empty() && owner.is_some() && owner == snapshot.definition(definition) {
             return Self::Face(SelectedFace {
+                seat: names.seats.get(&(face.to_raw() as usize)).copied(),
                 support: names.supports.get(&(face.to_raw() as usize)).copied(),
                 face,
                 definition,
@@ -1118,6 +1138,8 @@ fn generative_meanings(
                 CadError::topology(format!("name {} has no published producer", name.digest))
             })?;
             named.entry(entity).or_default().push(BoundMeaning {
+                circle: false,
+                seat: None,
                 support: None,
                 meaning: EntityMeaning {
                     feature: *feature,
@@ -1131,6 +1153,71 @@ fn generative_meanings(
         }
     }
     Ok(named)
+}
+
+/// A cylindrical shank can be picked anywhere along its length. Its seating
+/// rim is the inner boundary of the adjoining annulus. Keep only unique
+/// named rims, and cache them with the mesh. A shaft with two shoulders
+/// requires an explicit rim pick.
+fn bind_seats(
+    feature: &ferritecad_topology::generative::FeatureNaming,
+    kernel: &mut (impl GeometryKernel + ?Sized),
+    names: &mut BTreeMap<ferritecad_kernel::SubShapeHandle, Vec<BoundMeaning>>,
+) {
+    use ferritecad_document::{EntityKind, EntityReference, ReferenceMeaning};
+    use ferritecad_kernel::SubShapeKind;
+    let mut boundaries = BTreeMap::new();
+    let mut circles = BTreeMap::new();
+    for (&edge, faces) in &feature.topology.adjacent_faces {
+        if edge.kind() == SubShapeKind::Edge {
+            if let Some(circle) = kernel.analytic_edge(edge).ok().and_then(|edge| edge.circle) {
+                circles.insert(edge, circle);
+                if let Some([name]) = names.get_mut(&edge).map(Vec::as_mut_slice) {
+                    name.circle = true;
+                }
+            }
+            for &face in faces {
+                boundaries.entry(face).or_insert_with(Vec::new).push(edge);
+            }
+        }
+    }
+    let mut seats = BTreeMap::new();
+    for (plane, edges) in boundaries {
+        let [a, b] = edges.as_slice() else { continue };
+        let (Some(ca), Some(cb)) = (circles.get(a), circles.get(b)) else {
+            continue;
+        };
+        if ca.radius == cb.radius
+            || kernel
+                .support_plane(&[plane], &OperationContext::default())
+                .is_err()
+        {
+            continue;
+        }
+        let inner = if ca.radius < cb.radius { *a } else { *b };
+        let Some([edge]) = names.get(&inner).map(Vec::as_slice) else {
+            continue;
+        };
+        let seat = EntityReference::new(ReferenceMeaning {
+            producer: edge.meaning.producer,
+            digest: edge.meaning.digest,
+            kind: EntityKind::Edge,
+            selection: ferritecad_document::Selection::One,
+        });
+        for &wall in &feature.topology.adjacent_faces[&inner] {
+            if wall != plane && kernel.thread_cylinder(wall).is_ok_and(|c| !c.internal) {
+                seats
+                    .entry(wall)
+                    .and_modify(|v| *v = None)
+                    .or_insert(Some(seat));
+            }
+        }
+    }
+    for (wall, seat) in seats {
+        if let Some([name]) = names.get_mut(&wall).map(Vec::as_mut_slice) {
+            name.seat = seat;
+        }
+    }
 }
 
 impl prepare::LoadSink for Picture<'_> {
@@ -1200,6 +1287,11 @@ impl prepare::LoadSink for Picture<'_> {
             document.meta().into(),
         );
         if let (Some(asm), Some(eval_asm)) = (&assembly, built.assembly()) {
+            source.instance_world = eval_asm
+                .instances
+                .iter()
+                .map(|(&id, i)| (id, i.world))
+                .collect();
             for row in &mut source.model_tree.rows {
                 if row.id.1 != Some(asm.id) {
                     continue;
@@ -1290,7 +1382,7 @@ impl prepare::LoadSink for Picture<'_> {
         self.edit_source = Some(source);
         // The shapes `prepare` tessellates: each unclaimed Body's shown result
         // plus any uncached local assembly component body.
-        let mut drawn: BTreeSet<_> = objects
+        let drawn: BTreeSet<_> = objects
             .iter()
             .filter(|object| {
                 !claimed_bodies.contains(&object.id)
@@ -1302,6 +1394,7 @@ impl prepare::LoadSink for Picture<'_> {
             })
             .filter_map(|object| built.shape(object.id))
             .collect();
+        self.named = generative_meanings(built.topology(), &drawn)?;
         if let (Some(asm), Some(eval_asm)) = (&assembly, built.assembly()) {
             let visible_comps: BTreeSet<_> = eval_asm
                 .instances
@@ -1311,19 +1404,24 @@ impl prepare::LoadSink for Picture<'_> {
                 .collect();
             for comp in &asm.components {
                 if visible_comps.contains(&comp.id)
-                    && matches!(
-                        comp.source,
-                        ferritecad_document::ComponentSource::LocalBody { .. }
-                    )
                     && let Some(eval_comp) = eval_asm.components.get(&comp.id)
                     && self.cached_body(comp.id, eval_comp.key).is_none()
                     && let Some(shape) = eval_comp.shape
                 {
-                    drawn.insert(shape);
+                    // Embedded names belong to the component, not the host model.
+                    let naming = eval_comp
+                        .external_naming
+                        .as_ref()
+                        .unwrap_or_else(|| built.topology());
+                    let mut named = generative_meanings(naming, &BTreeSet::from([shape]))?;
+                    if let Some(feature) = eval_comp.shown_feature.and_then(|id| naming.feature(id))
+                    {
+                        bind_seats(feature, kernel, &mut named);
+                    }
+                    self.named.extend(named);
                 }
             }
         }
-        self.named = generative_meanings(built.topology(), &drawn)?;
 
         // Read from the records already in hand and the rebuild that has
         // already happened. Document order is the order `objects` is in, and
@@ -1607,6 +1705,7 @@ fn face_names(
 ) -> Result<FaceNames> {
     let mut by_face = vec![Vec::new(); snapshot.face_count()];
     let mut supports = BTreeMap::new();
+    let mut seats = BTreeMap::new();
     for (definition, per_ordinal) in named {
         for (ordinal, bound) in per_ordinal.into_iter().enumerate() {
             let face = snapshot.face_of(definition, ordinal).ok_or_else(|| {
@@ -1622,6 +1721,11 @@ fn face_names(
             {
                 supports.insert(face.to_raw() as usize, **plane);
             }
+            if let [name] = bound.as_slice()
+                && let Some(seat) = name.seat
+            {
+                seats.insert(face.to_raw() as usize, seat);
+            }
             by_face[at] = bound.into_iter().map(|named| named.meaning).collect();
         }
     }
@@ -1629,6 +1733,7 @@ fn face_names(
         occurrences: BTreeMap::new(),
         picture: snapshot.pick_of(0).unwrap_or(PickId::NOTHING),
         by_face,
+        seats,
         supports,
     })
 }
@@ -1644,6 +1749,7 @@ fn edge_names(
     named: BTreeMap<usize, Vec<Vec<BoundMeaning>>>,
 ) -> Result<EdgeNames> {
     let mut by_edge = vec![Vec::new(); snapshot.edge_count()];
+    let mut circles = BTreeSet::new();
     for (definition, per_ordinal) in named {
         for (ordinal, bound) in per_ordinal.into_iter().enumerate() {
             let edge = snapshot.edge_of(definition, ordinal).ok_or_else(|| {
@@ -1654,10 +1760,14 @@ fn edge_names(
             let at = (edge.to_raw() as usize)
                 .checked_sub(1)
                 .ok_or_else(|| CadError::topology("an edge of a picture is never numbered zero"))?;
+            if matches!(bound.as_slice(), [name] if name.circle) {
+                circles.insert(edge.to_raw());
+            }
             by_edge[at] = bound.into_iter().map(|named| named.meaning).collect();
         }
     }
     Ok(EdgeNames {
+        circles,
         picture: snapshot.pick_of(0).unwrap_or(PickId::NOTHING),
         by_edge,
     })
@@ -1832,6 +1942,8 @@ mod tests {
     /// A synthetic derivation identity for snapshot isolation tests.
     fn bound(meaning: EntityMeaning) -> BoundMeaning {
         BoundMeaning {
+            circle: false,
+            seat: None,
             support: None,
             identity: meaning.digest,
             meaning,

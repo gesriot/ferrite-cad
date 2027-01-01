@@ -133,6 +133,21 @@ impl ModelNaming {
         self.owners.get(digest).copied()
     }
 
+    /// End of an extrusion carried by a named cap, including through a
+    /// single-source modification or a pattern. Mixed provenance has no end.
+    pub fn cap_end(&self, mut name: Name) -> Option<bool> {
+        loop {
+            match self.derivations.get(&name.digest)?.as_ref() {
+                Derivation::Cap(_, end, _) => return Some(*end),
+                Derivation::Instance(_, _, parent) => name = *parent,
+                Derivation::Expression { inputs, .. } if inputs.len() == 1 => {
+                    name = *inputs.first()?
+                }
+                _ => return None,
+            }
+        }
+    }
+
     pub fn resolve(
         &self,
         kind: ferritecad_document::EntityKind,

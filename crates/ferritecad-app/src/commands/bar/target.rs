@@ -48,6 +48,12 @@ impl<'a> Context<'_, 'a> {
     // A selected input still takes the direct route. Only input failures can
     // enter the chooser. A busy or stale document cannot start a second edit.
     pub(super) fn resolve(&self, tool: Tool) -> Result<Start<'a>, String> {
+        if let Pick::Linked(source) = self.pick
+            && tool != Parameters
+            && let Some(note) = crate::assembly::source_note(source, self.lang)
+        {
+            return Err(note.into());
+        }
         let direct = self.resolve_input(tool);
         if direct.is_ok()
             && tool.sketch()
@@ -166,6 +172,11 @@ impl Target {
         match input {
             Input::Row(row) => context.row = Some(row),
             Input::Picture => {
+                if let Pick::Linked(source) = scene.pick
+                    && let Some(note) = crate::assembly::source_note(source, lang)
+                {
+                    return Err(note.into());
+                }
                 match (self.tool, scene.pick) {
                     (Fillet | Chamfer, Pick::Edge(..))
                     | (

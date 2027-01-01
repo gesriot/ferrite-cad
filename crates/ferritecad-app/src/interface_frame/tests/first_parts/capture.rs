@@ -15,7 +15,14 @@ impl Lesson {
         let f = &self.frame;
         let w = &f.window;
         let ctx = &f.ctx;
-        let model = r.prepare(f.snapshot.clone()).expect("prepare model");
+        let mut model = r.prepare(f.snapshot.clone()).expect("prepare model");
+        let edit = w
+            .creates
+            .sketch
+            .assembly
+            .view(&w.scene, &f.snapshot)
+            .expect("view");
+        r.edit_in_place(&mut model, edit).expect("edit view");
         let drawings = w
             .scene
             .sketches

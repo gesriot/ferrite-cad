@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-//! Read-only window display and Russian/English Model tree verification for assemblies (PR 1).
+//! Assembly workflows with real window widgets and depth-tested picks.
 use super::*;
 use ferritecad_document::{
     AssemblyEdit, AssemblyMate, DatumPlane, Document, EditChange, EndCondition, EntityKind,
@@ -13,7 +13,7 @@ use ferritecad_occt::OcctKernel;
 use ferritecad_types::{ObjectId, OccurrenceId, StableEntityId, Transform, Vec3};
 use ferritecad_ui::{Language, LanguagePreference};
 
-fn create_demo_assembly(dir: &Path) -> PathBuf {
+fn create_demo_assembly(dir: &Path, assembled: bool) -> PathBuf {
     // 1. External screw.fcad
     let screw_path = dir.join("screw.fcad");
     let mut sdoc = Document::create(&screw_path).expect("screw.fcad");
@@ -265,6 +265,10 @@ fn create_demo_assembly(dir: &Path) -> PathBuf {
     ])
     .expect("box + lid");
 
+    if !assembled {
+        doc.close().expect("close stock");
+        return asm_path;
+    }
     let base = rebuild_cold(&doc, &mut kernel, &ctx).expect("rebuild");
     let find_face = |feat: ObjectId, dir: Vec3, proj: f64, k: &mut OcctKernel| {
         base.topology()
@@ -450,7 +454,7 @@ fn assembly_window_displays_model_tree_and_3d_scene_in_en_and_ru() {
     let Some(mut lesson) = Lesson::new() else {
         return;
     };
-    let asm_path = create_demo_assembly(lesson.files.path());
+    let asm_path = create_demo_assembly(lesson.files.path(), true);
 
     // Open assembly through the real window loader!
     let (scene, tab) = sessions::open_for_view(
@@ -533,5 +537,309 @@ fn assembly_window_displays_model_tree_and_3d_scene_in_en_and_ru() {
         !ru_texts.iter().any(|t| t.contains("Соединение")),
         "Mate must be translated as 'Сопряжение', never 'Соединение': {ru_texts:?}"
     );
+    lesson.click(lesson.rect("Сборка"));
+    lesson.settle();
+    assert!(lesson.frame.window.creates.sketch.assembly.tab);
     lesson.capture("assembly-ru");
+}
+
+impl Lesson {
+    fn assembly_tool(&mut self, tool: &str) {
+        self.settle();
+        let rect = self
+            .frame
+            .ctx
+            .data(|d| d.get_temp(egui::Id::new(("top button", tool))))
+            .unwrap_or_else(|| panic!("no tool {tool}"));
+        self.click(rect);
+        self.settle();
+    }
+    fn assembly_pick(&mut self, point: [f64; 3], preview: bool) {
+        let w = &mut self.frame.window;
+        let model = self
+            .renderer
+            .prepare(self.frame.snapshot.clone())
+            .expect("prepare");
+        let [x, y] = w.input.camera().project_point(point).expect("project");
+        let (hit, draw) = self
+            .renderer
+            .placed_hit(
+                &model,
+                w.input.camera(),
+                &w.scene.visibility,
+                x.round() as u32,
+                y.round() as u32,
+                1.,
+            )
+            .expect("sample");
+        let s = &self.frame.snapshot;
+        let picked = selection_at(hit, s, &w.scene.faces, &w.scene.edges, &w.scene.vertices);
+        let id = draw.and_then(|d| w.scene.faces.occurrence(d, s));
+        let editor = &mut w.creates.sketch.assembly;
+        assert!(editor.mating(), "expected Mate at {point:?}");
+        assert!(
+            editor.hover(id, &picked),
+            "unnamed pick {point:?} {hit:?} {picked:?} {draw:?}"
+        );
+        if preview {
+            let request = self
+                .compose(vec![], SIZE, None)
+                .preview
+                .expect("hover preview");
+            assert!(
+                matches!(request.changes.last(), Some(EditChange::Assembly(a)) if matches!(a.as_ref(),AssemblyEdit::AddMate{..}))
+            );
+            let sessions = &mut self.frame.window.sessions;
+            let (address, result) = sessions::preview::tests::receive(sessions, request);
+            let preview = sessions
+                .finish_preview(address, result, |s| Ok(s.snapshot.clone()))
+                .expect("solved preview");
+            let accepted = std::mem::replace(&mut self.frame.snapshot, Arc::new(preview));
+            self.capture("assembly-pair");
+            self.frame.snapshot = accepted;
+        }
+        let w = &mut self.frame.window;
+        assert!(w.creates.sketch.assembly.pick(
+            &w.scene,
+            draw,
+            &picked,
+            &self.frame.snapshot,
+            w.tabs.model_navigation(w.sessions.tab()),
+            &self.frame.ctx
+        ));
+        self.clicks += 1;
+        self.settle();
+    }
+    fn assembly_look(&mut self, button: &str) {
+        let rect = self
+            .frame
+            .ctx
+            .data(|d| d.get_temp(egui::Id::new(("view control", button))))
+            .expect("view control");
+        self.click(rect);
+        self.frame.frame_number += 12;
+        self.settle();
+    }
+    fn assembly_source(&self) -> &crate::sketch_facts::Source {
+        self.frame
+            .window
+            .scene
+            .edit_source
+            .as_ref()
+            .expect("assembly facts")
+    }
+    fn open_stock(&mut self) {
+        let file = create_demo_assembly(self.files.path(), false);
+        let w = &mut self.frame.window;
+        let (scene, tab) =
+            sessions::open_for_view(w.private.path(), &file, &OperationContext::default())
+                .expect("stock");
+        let path = tab.current().path().to_owned();
+        self.frame.snapshot = install(w, &path, scene, sessions::Bind::Open(Box::new(tab)));
+        self.settle();
+        self.click(self.rect("Assembly"));
+        for label in ["Box", "Lid"] {
+            self.assembly_tool("Insert");
+            self.click(self.rect(label));
+            self.settle();
+        }
+        let a = self.assembly_source().assembly.as_ref().expect("inserted");
+        assert_eq!(a.instances.len(), 2);
+        assert!(a.instances[0].grounded);
+        assert_eq!(a.instances[1].placement.rows()[0][3], 70.);
+    }
+}
+
+#[test]
+fn assembly_window_box_lid_four_screws_in_under_25_clicks() {
+    let Some(mut l) = Lesson::new() else { return };
+    l.open_stock();
+    l.assembly_tool("Mate");
+    l.assembly_pick([0., 0., 28.], false);
+    l.assembly_look("View along Z");
+    l.assembly_look("View along Z");
+    l.assembly_pick([70., 0., 0.], true);
+    let s = l.assembly_source();
+    let a = s.assembly.as_ref().expect("assembly");
+    assert_eq!(a.mates.len(), 1);
+    assert!((s.instance_world[&a.instances[1].id].rows()[2][3] - 28.).abs() < 1e-9);
+    l.assembly_look("Isometric view");
+    l.frame
+        .window
+        .creates
+        .sketch
+        .assembly
+        .drop_part(l.files.path().join("screw.fcad"));
+    l.clicks += 1;
+    l.settle();
+    l.assembly_tool("Mate");
+    l.assembly_pick([22., -14.5, 33.], false);
+    l.assembly_pick([70., -2.5, 0.], true);
+    l.assembly_look("View along Z");
+    for (x, y) in [(-22., -12.), (-22., 12.), (22., 12.)] {
+        l.assembly_tool("Repeat mate");
+        l.assembly_pick([x, y - 2.5, 33.], true);
+    }
+    l.assembly_look("Isometric view");
+    let s = l.assembly_source();
+    let asm = s.assembly.as_ref().expect("assembly");
+    assert_eq!((asm.instances.len(), asm.mates.len()), (6, 5));
+    assert_eq!(l.frame.snapshot.meshes().len(), 3);
+    let mut centres = Vec::new();
+    for i in &asm.instances[2..] {
+        let t = s.instance_world[&i.id];
+        assert!(
+            (t.rows()[2][3] - 33.).abs() < 1e-9 && t.rows()[2][2] < -0.99999999,
+            "{t:?}"
+        );
+        let (x, y) = (t.rows()[0][3], t.rows()[1][3]);
+        assert!((x.abs() - 22.).abs() < 1e-9 && (y.abs() - 12.).abs() < 1e-9);
+        assert!(!centres.contains(&(x, y)));
+        centres.push((x, y));
+    }
+    eprintln!("Enclosure: {} clicks", l.clicks);
+    assert!(l.clicks < 25);
+    l.capture("assembly-finished");
+}
+
+#[test]
+fn assembly_window_edit_lid_on_its_placed_face() {
+    let Some(mut l) = Lesson::new() else { return };
+    l.open_stock();
+    l.assembly_tool("Move");
+    l.capture("assembly-arrows");
+    let arrow = l
+        .frame
+        .ctx
+        .data(|d| d.get_temp(egui::Id::new(("instance axis", "Z"))))
+        .expect("Z arrow");
+    l.click(arrow);
+    l.settle();
+    let s = l.assembly_source();
+    let id = s.assembly.as_ref().expect("assembly").instances[1].id;
+    assert_eq!(s.instance_world[&id].rows()[2][3], 10.);
+    let target = [70., 0., 15.];
+    let w = &mut l.frame.window;
+    let [x, y] = w.input.camera().project_point(target).expect("project");
+    let model = l
+        .renderer
+        .prepare(l.frame.snapshot.clone())
+        .expect("prepare");
+    let (hit, draw) = l
+        .renderer
+        .placed_hit(
+            &model,
+            w.input.camera(),
+            &w.scene.visibility,
+            x.round() as u32,
+            y.round() as u32,
+            1.,
+        )
+        .expect("sample");
+    let s = &l.frame.snapshot;
+    w.scene.selection = selection_at(hit, s, &w.scene.faces, &w.scene.edges, &w.scene.vertices);
+    assert!(matches!(
+        w.scene.selection,
+        ferritecad_scene::Selection::Face(_)
+    ));
+    assert!(w.creates.sketch.assembly.pick(
+        &w.scene,
+        draw,
+        &w.scene.selection,
+        s,
+        w.tabs.model_navigation(w.sessions.tab()),
+        &l.frame.ctx
+    ));
+    let tab = l
+        .visible()
+        .iter()
+        .find(|(label, r)| *label == "Model" && r.top() < 75.)
+        .expect("Model tab")
+        .1;
+    l.click(tab);
+    l.assembly_tool("Hole…");
+    let w = &l.frame.window;
+    let s = &l.frame.snapshot;
+    assert!(w.creates.sketch.viewport.active(), "{:?}", l.visible());
+    let (local, draw) = w
+        .creates
+        .sketch
+        .assembly
+        .view(&w.scene, s)
+        .expect("view")
+        .expect("in place");
+    let picture = s.editing_view(&local, draw).expect("editing");
+    assert_eq!(picture.draws()[draw].transform[12..15], [0., 0., 0.]);
+    assert_ne!(picture.draws()[0].colour, s.draws()[0].colour);
+    l.capture("assembly-edit");
+}
+
+#[test]
+fn assembly_window_double_click_focus_return_ground_and_flip() {
+    let Some(mut l) = Lesson::new() else { return };
+    l.open_stock();
+    // Keep the preceding Insert click outside the triple-click interval.
+    l.frame.frame_number += 60;
+    let lid = l.rect("Lid 1 · Instance");
+    l.click(lid);
+    l.click(lid);
+    l.settle();
+    assert!(l.frame.window.creates.sketch.assembly.focused());
+    l.capture("assembly-focus");
+    l.click(l.rect("Return to assembly"));
+    l.settle();
+    assert!(!l.frame.window.creates.sketch.assembly.focused());
+    for expected in [true, false] {
+        l.assembly_tool("Ground");
+        assert_eq!(
+            l.assembly_source()
+                .assembly
+                .as_ref()
+                .expect("assembly")
+                .instances[1]
+                .grounded,
+            expected
+        );
+    }
+    l.assembly_tool("Mate");
+    l.assembly_pick([0., 0., 28.], false);
+    l.assembly_tool("Flip");
+    l.assembly_pick([70., 0., 5.], false);
+    let s = l.assembly_source();
+    let a = s.assembly.as_ref().expect("assembly");
+    assert!(a.mates[0].flipped);
+    assert!((s.instance_world[&a.instances[1].id].rows()[2][3] - 23.).abs() < 1e-9);
+}
+
+#[test]
+fn assembly_window_drag_moves_only_the_selected_duplicate() {
+    let Some(mut l) = Lesson::new() else { return };
+    l.open_stock();
+    l.assembly_tool("Duplicate");
+    let before = l.assembly_source().instance_world.clone();
+    let a = l.assembly_source().assembly.as_ref().expect("assembly");
+    let id = a.instances[2].id;
+    assert_eq!(a.instances[2].component, a.instances[1].component);
+    l.assembly_tool("Move");
+    let arrow: Rect = l
+        .frame
+        .ctx
+        .data(|d| d.get_temp(egui::Id::new(("instance axis", "Z"))))
+        .expect("Z arrow");
+    let at = arrow.center();
+    let to = at - egui::vec2(0., 40.);
+    l.send(vec![Event::PointerMoved(at)]);
+    l.send(vec![button(at, true)]);
+    l.send(vec![Event::PointerMoved(to)]);
+    l.send(vec![button(to, false)]);
+    l.settle();
+    let after = &l.assembly_source().instance_world;
+    for (which, t) in before {
+        if which == id {
+            assert!(after[&which].rows()[2][3] > t.rows()[2][3]);
+        } else {
+            assert_eq!(after[&which], t);
+        }
+    }
+    assert_eq!(l.frame.snapshot.meshes().len(), 2);
 }

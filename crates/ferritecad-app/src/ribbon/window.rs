@@ -12,6 +12,7 @@ use ferritecad_ui::{self as panel, Activity, TabBlock, TabChoice, TabStrip};
 enum Tab {
     #[default]
     Model,
+    Assembly,
     Sketch,
     Inspect,
     View,
@@ -921,13 +922,20 @@ pub(crate) fn top<'a>(
     };
     let mut selector = ui.new_child(egui::UiBuilder::new().max_rect(tabs));
     selector.horizontal(|ui| {
+        if wide && editing.is_none() {
+            ui.spacing_mut().item_spacing.x = 2.;
+            ui.spacing_mut().button_padding.x = 3.;
+        }
         for (tab, label) in [
             (Tab::Model, tr!(lang, "Model")),
             (Tab::Sketch, tr!(lang, "Sketch")),
+            (Tab::Assembly, tr!(lang, "Assembly")),
             (Tab::Inspect, tr!(lang, "Inspect")),
             (Tab::View, tr!(lang, "View")),
         ] {
-            if tab == Tab::Sketch && editing.is_none() {
+            if (tab == Tab::Sketch && editing.is_none())
+                || (tab == Tab::Assembly && editing.is_some())
+            {
                 continue;
             }
             if ui.selectable_label(*active == tab, label).clicked() {
@@ -939,7 +947,13 @@ pub(crate) fn top<'a>(
     ui.ctx().data_mut(|d| d.insert_temp(key, state));
     let mut commands = ui.new_child(egui::UiBuilder::new().max_rect(row).id_salt(active as u8));
     let ui = &mut commands;
+    let assembly = &mut view.sections.sketch.assembly;
+    if assembly.tab && active != Tab::Assembly && assembly.active() {
+        assembly.cancel();
+    }
+    assembly.tab = active == Tab::Assembly;
     match active {
+        Tab::Assembly => crate::assembly::bar(ui, view),
         Tab::Sketch => *sketch_strip = Some(commands),
         Tab::Model => {
             return bar::Context::new(

@@ -17,6 +17,9 @@ pub struct ExtrudeEditSource {
     pub points: std::collections::BTreeMap<ObjectId, ferritecad_types::Point3>,
 
     pub assembly: Option<crate::Assembly>,
+    /// Solved placements from the displayed rebuild, never written to the document.
+    pub instance_world:
+        std::collections::BTreeMap<ferritecad_types::OccurrenceId, ferritecad_types::Transform>,
     pub assembly_source_statuses: std::collections::BTreeMap<ObjectId, crate::ExternalSourceStatus>,
     pub sizes: Option<crate::SizeTable>,
     pub drawing: Option<crate::DrawingSheet>,
@@ -74,6 +77,7 @@ impl ExtrudeEditSource {
         Ok(Self {
             assembly,
             assembly_source_statuses,
+            instance_world: Default::default(),
             sizes: document.sizes()?,
             drawing: document.drawing_sheet()?,
             axes: Default::default(),

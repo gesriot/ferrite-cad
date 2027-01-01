@@ -19,6 +19,7 @@ mod rename;
 
 #[derive(Debug, Default)]
 pub(crate) struct Editor {
+    pub(crate) assembly: crate::assembly::Editor,
     rename: Option<rename::Form>,
     pub(crate) focus_number: bool,
     pub(crate) opened_command: Option<crate::commands::bar::Tool>,
@@ -79,6 +80,7 @@ impl Editor {
 
     /// Availability shared by forms which submit one change list to their owning session.
     pub(crate) fn set_model_apply(&mut self, available: bool) {
+        self.assembly.can_apply = available;
         self.sheet.can_edit = available;
         self.viewport.set_apply(available);
         self.rib.set_apply(available);
@@ -100,6 +102,7 @@ impl Editor {
     pub(crate) fn take_model_request(&mut self) -> Option<ferritecad_jobs::EditRequest> {
         self.viewport
             .take_request()
+            .or_else(|| self.assembly.pending.take())
             .or_else(|| self.sheet.pending.take())
             .or_else(|| self.material.pending.take())
             .or_else(|| self.rib.take_request())
@@ -152,8 +155,11 @@ impl Editor {
         let fillets_add = self.fillets.add_session();
         let chamfers = self.chamfers.session();
         let chamfers_add = self.chamfers.add_session();
+        let mut assembly = std::mem::take(&mut self.assembly);
+        assembly.cancel();
         let sheet = std::mem::take(&mut self.sheet);
         *self = Self::default();
+        self.assembly = assembly;
         self.sheet = sheet;
         self.cuts.set_session(cuts.0, cuts.1);
         self.cuts.set_add(cuts_add);
@@ -180,6 +186,7 @@ impl Editor {
         self.parameters.document_arrived(source);
         self.other = Default::default();
         self.finish_session_change();
+        self.assembly.arrived(source, navigation);
         // Follow the submitted identity, never the first or selected sketch.
         // A failed solve, unrelated publication or stale drawing cannot resume it.
         if let Some((id, tool)) = follow
@@ -217,6 +224,7 @@ impl Editor {
     /// tab keeps (§30P).
     pub(crate) fn saved_object_open(&self) -> bool {
         self.target.is_some()
+            || self.assembly.active()
             || self.rename.is_some()
             || self.keep_solids.editing()
             || self.cuts.active()

@@ -385,7 +385,7 @@ fn resolve_anchor_frame<K: GeometryKernel + ?Sized>(
         }
         MateAnchor::Axis { entity } => {
             if entity.meaning.kind == EntityKind::Face {
-                resolve_cylinder_axis_frame(handle, kernel, context, &fail)?
+                resolve_cylinder_axis_frame(handle, naming, shown, kernel, context, &fail)?
             } else {
                 let edge = kernel
                     .analytic_edge(handle)
@@ -480,40 +480,60 @@ fn resolve_circle_frame<K: GeometryKernel + ?Sized>(
     AnchorFrame::from_origin_and_z(circle.center, z, context.tolerance())
 }
 
-fn canonical_axis(v: Vec3) -> Result<Vec3> {
-    let u = v.normalized()?;
-    let flip = if u.z.abs() > 1e-12 {
-        u.z < 0.0
-    } else if u.y.abs() > 1e-12 {
-        u.y < 0.0
-    } else {
-        u.x < 0.0
-    };
-    if flip {
-        Vec3::new(-u.x, -u.y, -u.z)
-    } else {
-        Ok(u)
-    }
-}
-
 fn resolve_cylinder_axis_frame<K: GeometryKernel + ?Sized>(
     face: SubShapeHandle,
+    naming: &ModelNaming,
+    shown: ObjectId,
     kernel: &mut K,
     context: &OperationContext,
     fail: &impl Fn(String) -> CadError,
 ) -> Result<AnchorFrame> {
+    // The thread tool deliberately picks its start by dominant coordinate.
+    // Use the directed V axis of the named surface instead. It follows a
+    // rigid history edit, including a half turn through the XY plane.
+    let frame = kernel
+        .tangent_plane(face, Vec3::X, 0.0, context)
+        .or_else(|_| kernel.tangent_plane(face, Vec3::Y, 0.0, context))
+        .map_err(|e| fail(format!("cannot read cylinder axis ({e})")))?;
+    let mut axis = frame.y_axis();
+    // A bore can have the opposite surface parameterisation to its shaft.
+    // Prefer the outward direction of an end cap or the inward direction
+    // of a start cap. Never choose an end by a world coordinate.
+    if let Some(feature) = naming.feature(shown) {
+        let mut signs = std::collections::BTreeSet::new();
+        for (edge, adjacent) in &feature.topology.adjacent_faces {
+            if edge.kind() != SubShapeKind::Edge || !adjacent.contains(&face) {
+                continue;
+            }
+            for other in adjacent {
+                if *other != face
+                    && let Some(name) = feature.entities.get(other)
+                    && let Some(end) = naming.cap_end(*name)
+                    && let Ok(plane) = kernel.support_plane(&[*other], context)
+                {
+                    let dot = plane.normal().dot(axis);
+                    if dot.abs() > 1. - 1e-7 {
+                        signs.insert((dot > 0.) != end);
+                    }
+                }
+            }
+        }
+        if signs.len() == 1 && signs.contains(&true) {
+            axis = Vec3::new(-axis.x, -axis.y, -axis.z)?;
+        }
+    }
     if let Ok(cyl) = kernel.thread_cylinder(face) {
         let raw_axis = Vec3::new(cyl.axis[0], cyl.axis[1], cyl.axis[2])?.normalized()?;
-        let axis = canonical_axis(raw_axis)?;
-        let origin = if axis.dot(raw_axis) < 0.0 {
-            Point3::new(
-                cyl.origin[0] + raw_axis.x * cyl.length,
-                cyl.origin[1] + raw_axis.y * cyl.length,
-                cyl.origin[2] + raw_axis.z * cyl.length,
-            )?
+        let distance = if axis.dot(raw_axis) < 0.0 {
+            cyl.length
         } else {
-            Point3::new(cyl.origin[0], cyl.origin[1], cyl.origin[2])?
+            0.0
         };
+        let origin = Point3::new(
+            cyl.origin[0] + raw_axis.x * distance,
+            cyl.origin[1] + raw_axis.y * distance,
+            cyl.origin[2] + raw_axis.z * distance,
+        )?;
         return AnchorFrame::from_origin_and_z(origin, axis, context.tolerance());
     }
     let Measurement::Face {
@@ -527,14 +547,10 @@ fn resolve_cylinder_axis_frame<K: GeometryKernel + ?Sized>(
             "axis face anchor requires a cylindrical face".to_owned(),
         ));
     };
-    let frame = kernel
-        .tangent_plane(face, Vec3::X, 0.0, context)
-        .or_else(|_| kernel.tangent_plane(face, Vec3::Y, 0.0, context))
-        .map_err(|e| fail(format!("cannot read cylinder axis ({e})")))?;
     let n = frame.normal();
     let o = frame.origin();
     let origin = Point3::new(o.x - radius * n.x, o.y - radius * n.y, o.z - radius * n.z)?;
-    AnchorFrame::from_origin_and_z(origin, canonical_axis(frame.y_axis())?, context.tolerance())
+    AnchorFrame::from_origin_and_z(origin, axis, context.tolerance())
 }
 
 fn component_cache_key(

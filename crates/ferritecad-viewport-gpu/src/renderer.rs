@@ -1656,6 +1656,37 @@ impl Renderer {
         self.prepare_keyed(snapshot, &[])
     }
 
+    /// Change only per-draw placement and colour for in-place editing.
+    /// Restore from the original snapshot so repeated entry cannot drift.
+    pub fn edit_in_place(
+        &self,
+        prepared: &mut PreparedSnapshot,
+        edit: Option<(ferritecad_types::Transform, usize)>,
+    ) -> Result<()> {
+        if prepared.editing.as_ref().map(|(_, t, i)| (*t, *i)) == edit {
+            return Ok(());
+        }
+        self.require_own(prepared)?;
+        let base = prepared
+            .editing
+            .as_ref()
+            .map_or(&prepared.snapshot, |(s, _, _)| s)
+            .clone();
+        let snapshot = if let Some((t, i)) = edit {
+            Arc::new(base.editing_view(&t, i)?)
+        } else {
+            base.clone()
+        };
+        let (bindings, draws) =
+            self.draw_bindings(&snapshot, self.validate_snapshot(&snapshot)?, |_, c| c)?;
+        prepared.bindings = bindings;
+        prepared.draws = draws;
+        prepared.section = None;
+        prepared.snapshot = snapshot;
+        prepared.editing = edit.map(|(t, i)| (base, t, i));
+        Ok(())
+    }
+
     fn draw_bindings(
         &self,
         snapshot: &RenderSnapshot,
@@ -1852,6 +1883,7 @@ impl Renderer {
         }
 
         Ok(PreparedSnapshot {
+            editing: None,
             renderer: self.id,
             snapshot,
             meshes,
@@ -2562,6 +2594,7 @@ struct GpuMesh {
 /// than drawing another device's memory.
 #[derive(Debug)]
 pub struct PreparedSnapshot {
+    editing: Option<(Arc<RenderSnapshot>, ferritecad_types::Transform, usize)>,
     renderer: RendererId,
     snapshot: Arc<RenderSnapshot>,
     meshes: Vec<Arc<GpuMesh>>,

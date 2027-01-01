@@ -1756,6 +1756,44 @@ fn a_refused_mesh_consumes_no_face_identities() {
 }
 
 #[test]
+fn editing_a_rotated_instance_keeps_the_face_under_the_cursor_and_the_bounds_local() {
+    let mut builder = SnapshotBuilder::new();
+    let mesh = builder.add_mesh(&divided(&[1])).expect("pack");
+    let turn = Transform::from_rows([[-1., 0., 0., 100.], [0., 1., 0., 0.], [0., 0., -1., 10.]])
+        .expect("self-inverse half turn");
+    for t in [Transform::IDENTITY, turn] {
+        builder.place(mesh, None, &t, [1., 1., 1.]).expect("place");
+    }
+    let world = builder.build();
+    let face = world.face_of(mesh, 0).expect("named face");
+    let local = world.editing_view(&turn, 1).expect("component view");
+    assert_eq!(local.draws()[1].transform, world.draws()[0].transform);
+    assert_ne!(local.draws()[0].colour, world.draws()[0].colour);
+    assert_eq!(local.draws()[1].colour, world.draws()[1].colour);
+    assert!(std::ptr::eq(local.meshes(), world.meshes()));
+    let (_, max) = local
+        .local_face_bounds(face)
+        .expect("unchanged pick domain");
+    assert!(max[0] < 10.);
+    assert!(world.bounds_of_face(face).expect("both placements").1[0] >= 100.);
+
+    let mut camera = Camera::new();
+    camera.resize(1200, 720);
+    camera
+        .frame(world.bounds().expect("bounds"))
+        .expect("frame");
+    let before = camera.project_point([99., 1., 10.]).expect("world");
+    let after = camera
+        .transformed(&turn)
+        .expect("carry camera")
+        .project_point([1., 1., 0.])
+        .expect("local");
+    for (a, b) in before.into_iter().zip(after) {
+        assert!((a - b).abs() < 0.001, "{before:?} vs {after:?}");
+    }
+}
+
+#[test]
 fn the_bounds_of_a_face_are_its_own_triangles_in_every_placement() {
     let mut builder = SnapshotBuilder::new();
     let part = builder.add_mesh(&divided(&[1, 1])).expect("packs");
