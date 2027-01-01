@@ -37,12 +37,21 @@ pub(super) fn bounds(model: &Model) -> Bounds {
     )
 }
 
-pub(super) fn arrange(plan: &mut DrawingSheet, drawing: &Drawing, model: &Model) -> Result<()> {
-    let spans = drawing.views.iter().map(|v| {
-        let b = Bounds::of(v.strokes.iter().flat_map(|s| s.points.iter().copied()));
-        (v.view, sub(b.1, b.0).map(|d| d / drawing.scale))
-    });
-    fit(plan, spans, model)
+pub(super) fn arrange(
+    plan: &mut DrawingSheet,
+    drawing: &Drawing,
+    model: &Model,
+) -> Result<Vec<(View, P)>> {
+    let spans = drawing
+        .views
+        .iter()
+        .map(|v| {
+            let b = Bounds::of(v.strokes.iter().flat_map(|s| s.points.iter().copied()));
+            (v.view, sub(b.1, b.0).map(|d| d / drawing.scale))
+        })
+        .collect::<Vec<_>>();
+    fit(plan, spans.iter().copied(), model)?;
+    Ok(spans)
 }
 
 // Size the mesh before any triangles exist. The final placement still uses
@@ -133,10 +142,6 @@ fn fit(
         w >= dx * scale + count(columns) * 40. + 16. + extra[0]
             && h >= dy * scale + count(rows) * 32. + 36. + extra[1]
     };
-    let scales = [
-        50., 20., 10., 5., 2., 1., 0.5, 0.2, 0.1, 0.05, 0.02, 0.01, 0.005, 0.002, 0.001, 0.0005,
-        0.0002, 0.0001,
-    ];
     let papers = [Paper::A4.size(), Paper::A3.size(), Paper::A2.size()];
     let explicit = [plan.size];
     let sizes = if settings.auto_paper {
@@ -146,7 +151,7 @@ fn fit(
     };
     let fixed = [plan.views[0].scale];
     let choices = if settings.auto_scale {
-        &scales[..]
+        &SCALES[..]
     } else {
         &fixed[..]
     };
@@ -198,6 +203,13 @@ fn fit(
         v.center = [xs[x], ys[y] - 2.];
         v.scale = scale;
     }
+    // The first pass can choose a smaller frame than the last annotation
+    // fit. Its temporary anchors must be valid until reflow runs again.
+    for d in &mut plan.dimensions {
+        if d.automatic && (d.at[0] > w || d.at[1] > h) {
+            d.at = [w / 2., h / 2.];
+        }
+    }
     if let Some(section) = &mut plan.section {
         section.center = if side {
             [xs[2], (h - 26.) / 2.]
@@ -248,5 +260,111 @@ pub(in crate::drawing) fn axes(strokes: &mut Vec<super::super::Stroke>) {
             kind: LineKind::Center,
             points: vec![step(a, u, -2.5), step(b, u, 2.5)],
         });
+    }
+}
+
+const SCALES: [f64; 18] = [
+    50., 20., 10., 5., 2., 1., 0.5, 0.2, 0.1, 0.05, 0.02, 0.01, 0.005, 0.002, 0.001, 0.0005,
+    0.0002, 0.0001,
+];
+
+impl Sheet {
+    /// Retry with more paper at the current ratio before reducing it.
+    /// Keep positioned views and manual labels fixed on the paper.
+    pub(super) fn fit_annotations(&mut self) -> Result<()> {
+        let Err(error) = self.reflow() else {
+            return Ok(());
+        };
+        if self.plan.layout.is_none_or(|l| l.positioned)
+            || !self.model.pipes.is_empty()
+            || !self.plan.notes.is_empty()
+        {
+            // Moving a view would detach the tip of a paper note.
+            for size in [Paper::A3.size(), Paper::A2.size()] {
+                if size[0] > self.plan.size[0] {
+                    let mut candidate = self.clone();
+                    candidate.plan.size = size;
+                    if let Some(layout) = &mut candidate.plan.layout {
+                        layout.positioned = true;
+                    }
+                    if candidate.reflow().is_ok() {
+                        Arc::make_mut(&mut candidate.drawing).size = size;
+                        *self = candidate;
+                        return Ok(());
+                    }
+                }
+            }
+            return Err(error);
+        }
+        let settings = self.plan.layout.expect("arranged sheet");
+        let original = self.plan.views[0].scale;
+        let scales = std::iter::once(original).chain(SCALES.into_iter().filter(|&s| s < original));
+        for scale in scales {
+            for paper in [Paper::A4, Paper::A3, Paper::A2] {
+                let size = paper.size();
+                if size[0] < self.plan.size[0] || (size == self.plan.size && scale == original) {
+                    continue;
+                }
+                let mut plan = self.plan.clone();
+                plan.size = size;
+                plan.views[0].scale = scale;
+                plan.layout = Some(SheetLayout {
+                    auto_scale: false,
+                    auto_paper: false,
+                    ..settings
+                });
+                if fit(&mut plan, self.spans.iter().copied(), &self.model).is_err() {
+                    continue;
+                }
+                let mut candidate = self.clone();
+                candidate.plan = plan;
+                candidate.plan.layout = Some(settings);
+                let drawing = Arc::make_mut(&mut candidate.drawing);
+                drawing.size = size;
+                let mut picks = BTreeMap::new();
+                let mut valid = true;
+                for v in &mut drawing.views {
+                    let to = candidate
+                        .plan
+                        .views
+                        .iter()
+                        .find(|l| l.view == v.view)
+                        .expect("view")
+                        .center;
+                    let ratio = scale / original;
+                    for stroke in &mut v.strokes {
+                        for p in &mut stroke.points {
+                            *p = step(to, sub(*p, v.center), ratio);
+                        }
+                        // Overrun is always 2.5 mm on paper, at every scale.
+                        if stroke.kind == LineKind::Center
+                            && let [a, b] = stroke.points.as_mut_slice()
+                            && let Some(u) = unit(sub(*b, *a))
+                        {
+                            *a = step(*a, u, -2.5 * (1. - ratio));
+                            *b = step(*b, u, 2.5 * (1. - ratio));
+                        }
+                    }
+                    let extent =
+                        Bounds::of(v.strokes.iter().flat_map(|s| s.points.iter().copied()));
+                    valid &= extent.fits(size);
+                    candidate.bounds.insert(v.view, extent);
+                    v.center = to;
+                    v.caption = [to[0], extent.1[1] + 5.];
+                    let place = |[x, y]: P| step(to, [x - v.midpoint[0], v.midpoint[1] - y], scale);
+                    for (&t, s) in &self.model.members {
+                        if let Some(pick) = s.pick(t, v.view, place, scale) {
+                            picks.insert((v.view, t), pick);
+                        }
+                    }
+                }
+                candidate.picks = Arc::new(picks);
+                if valid && candidate.reflow().is_ok() && candidate.plan.validate().is_ok() {
+                    *self = candidate;
+                    return Ok(());
+                }
+            }
+        }
+        Err(error)
     }
 }

@@ -49,6 +49,7 @@ pub(crate) struct Editor {
     version: Option<DocumentVersion>,
     ready: Option<Ready>,
     message: String,
+    focus: Option<usize>,
     tool: Option<Kind>,
     picked: Vec<Reference>,
     selected: Option<usize>,
@@ -74,6 +75,8 @@ struct Ready {
     image: egui::TextureHandle,
     crops: Vec<(View, Rect)>,
     changed: Vec<bool>,
+    omissions: Vec<drawing::DimensionOmission>,
+    resized: bool,
 }
 impl std::fmt::Debug for Ready {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -272,7 +275,16 @@ impl Editor {
                                 (view.view, crop.expand(0.5))
                             })
                             .collect();
+                        self.focus = None;
+                        let resized = self.ready.as_ref().is_some_and(|previous| {
+                            let a = &previous.sheet.plan;
+                            let b = &sheet.plan;
+                            b.dimensions.iter().any(|d| d.automatic)
+                                && (a.size != b.size || a.views[0].scale != b.views[0].scale)
+                        });
                         self.ready = Some(Ready {
+                            omissions: sheet.omissions(),
+                            resized,
                             crops,
                             sheet,
                             page,
@@ -411,7 +423,7 @@ impl Editor {
             });
             return;
         }
-        let mut ready = self.ready.take().expect("last composed sheet");
+        let ready = self.ready.take().expect("last composed sheet");
         let editable = !updating && self.can_edit && source.refusal.is_none();
         let creating = source.drawing.is_none();
         let mut change = None;
@@ -449,12 +461,37 @@ impl Editor {
                     .on_hover_text("Replace automatic dimensions and keep manual ones")
                     .clicked()
                 {
-                    let old = ready.sheet.plan.clone();
-                    match ready.sheet.auto() {
-                        Ok(()) => change = Some(ready.sheet.plan.clone()),
+                    let mut proposed = ready.sheet.clone();
+                    match proposed.auto() {
+                        Ok(()) => change = Some(proposed.plan),
                         Err(e) => self.message = e.to_string(),
                     }
-                    ready.sheet.plan = old;
+                }
+                if !ready.omissions.is_empty() {
+                    ui.menu_button(format!("{} to check", ready.omissions.len()), |ui| {
+                        egui::ScrollArea::vertical()
+                            .max_height(220.)
+                            .show(ui, |ui| {
+                                for (i, item) in ready.omissions.iter().enumerate() {
+                                    if ui.link(&item.text).clicked() {
+                                        self.focus = Some(i);
+                                        self.zoom = 0;
+                                        self.tool = None;
+                                        self.picked.clear();
+                                        self.selected = None;
+                                        ui.close();
+                                    }
+                                }
+                            });
+                    });
+                }
+                if ready.resized {
+                    ui.label(format!(
+                        "Auto fitted {:.0} × {:.0} mm at {}",
+                        plan.size[0],
+                        plan.size[1],
+                        drawing::ratio(plan.views[0].scale)
+                    ));
                 }
                 let delete = ui
                     .add_enabled(self.selected.is_some(), egui::Button::new("Delete"))
@@ -566,6 +603,7 @@ impl Editor {
         }
         if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
             self.placement = None;
+            self.focus = None;
             self.dialog = None;
             self.tool = None;
             self.picked.clear();
@@ -599,6 +637,31 @@ impl Editor {
                     self.paper = Some(paper);
                 }
                 canvas.paint(ui, &ready, self.selected, self.drag);
+                if hit.clicked() {
+                    self.focus = None;
+                }
+                if let Some(issue) = self.focus.and_then(|i| ready.omissions.get(i)) {
+                    let color = Color32::from_rgb(182, 68, 0);
+                    if let Some(pick) = issue
+                        .view
+                        .zip(issue.target)
+                        .and_then(|key| ready.sheet.picks.get(&key))
+                    {
+                        canvas.highlight(ui, pick, color);
+                    } else if let Some((_, b)) = ready
+                        .crops
+                        .iter()
+                        .find(|(view, _)| issue.view.is_none_or(|v| v == *view))
+                    {
+                        let pos = |p: Pos2| canvas.pos([f64::from(p.x), f64::from(p.y)]);
+                        ui.painter().rect_stroke(
+                            Rect::from_min_max(pos(b.min), pos(b.max)).expand(4.),
+                            2.,
+                            Stroke::new(2., color),
+                            egui::StrokeKind::Outside,
+                        );
+                    }
+                }
                 if enabled && change.is_none() && self.dialog.is_none() {
                     change = self.interact(ui, hit, &canvas, &ready);
                 }
@@ -784,25 +847,22 @@ impl Canvas {
     }
     fn line(&self, ui: &Ui, line: &Ink, color: Color32) {
         let points: Vec<_> = line.points.iter().map(|p| self.pos(*p)).collect();
-        if !line.dash.is_empty() && points.len() == 2 {
-            let delta = points[1] - points[0];
-            let mut distance = 0.;
-            for (i, len) in line.dash.iter().cycle().enumerate() {
-                if distance >= delta.length() {
-                    break;
-                }
-                let end = (distance + *len as f32 * self.scale).min(delta.length());
-                if i % 2 == 0 {
-                    ui.painter().line_segment(
-                        [
-                            points[0] + delta.normalized() * distance,
-                            points[0] + delta.normalized() * end,
-                        ],
-                        Stroke::new((line.width as f32 * self.scale).max(0.7), color),
-                    );
-                }
-                distance = end;
-            }
+        if !line.dash.is_empty() {
+            let lengths = |offset| {
+                line.dash
+                    .iter()
+                    .skip(offset)
+                    .step_by(2)
+                    .map(|x| *x as f32 * self.scale)
+                    .collect::<Vec<_>>()
+            };
+            ui.painter().extend(Shape::dashed_line_with_offset(
+                &points,
+                Stroke::new((line.width as f32 * self.scale).max(0.7), color),
+                &lengths(0),
+                &lengths(1),
+                0.,
+            ));
             return;
         }
         let stroke = Stroke::new((line.width as f32 * self.scale).max(0.7), color);

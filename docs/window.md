@@ -108,10 +108,18 @@ for a quick SVG with separate settings.
   an orthographic view to locate A–A. The section includes all material.
   Avoid longitudinal cuts through ribs and fasteners. Drag the section
   to move it. Choose **Section** → **Remove section** to clear it.
-- **Auto** places overall sizes, walls, steps, bore locations, depths
-  and thread callouts. Check the warnings beside the title block.
-  Running it again keeps manual dimensions. A dimension becomes manual
-  when you move it.
+- **Auto** places overall sizes, walls, steps, turned diameters, corner
+  radii, equal 45° chamfers, bore locations, depths and thread callouts.
+  For rows, the count before × is the number of pitches. For a bolt
+  circle, PCD is the pitch diameter. EQ means equal spacing. Angles
+  run counterclockwise from the right in the end view.
+- Open **to check** beside **Auto** and choose an item to highlight the
+  support or view. The list disappears when all recognised dimensions
+  are present. Check unusual profiles and interrupted cuts separately.
+  Review messages stay in the window.
+- If dimensions need more space, Auto tries larger paper and then a
+  smaller scale. Check the new paper and ratio in the toolbar. Running
+  Auto again keeps manual dimensions. Moving a label makes it manual.
 - Double-click a dimension or select it and choose **Tolerance…**.
   Enter a deviation (`±0.05`), limits (`+0.2/-0.1`) or a fit (`H7`).
   Optional text follows the reading.
