@@ -116,6 +116,12 @@ fn project_built(
     let (mut model, plan) = sheet.unzip();
     let mut extra = Vec::new();
     let result = (|| {
+        // Its parts drawn where they were modelled would look like the assembly.
+        if options.bodies.is_empty() && doc.assembly()?.is_some() {
+            return Err(CadError::unsupported(
+                "A drawing of an assembly is not available yet. Choose the bodies to draw.",
+            ));
+        }
         let objects = doc.objects()?;
         let consumed = consumed_bodies(&objects);
         let usage = StepUse::of(&objects, |id| built.shape(id).is_some())?;

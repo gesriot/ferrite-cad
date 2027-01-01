@@ -25,6 +25,22 @@ impl Form {
         }
     }
 
+    /// Whether the feature can be a source of this pattern.
+    pub(super) fn check(&self, source: &Source, id: ObjectId) -> std::result::Result<(), String> {
+        let find = |key| source.objects.iter().find(|o| o.id == key);
+        if find(id).is_some_and(|o| o.suppressed) {
+            return Err("Unsuppress the source feature first.".into());
+        }
+        ferritecad_document::Pattern::check_source(self.previous, id, |key| {
+            find(key).map(|o| &o.payload)
+        })
+        .map_err(|error| {
+            error
+                .to_string()
+                .replace(&id.to_string(), source.object_name(id))
+        })
+    }
+
     fn sources(&mut self, ui: &mut egui::Ui, source: &Source, selected: Option<ModelKey>) {
         ui.checkbox(&mut self.whole, "Whole body");
         ui.add_enabled_ui(!self.whole, |ui| {
@@ -34,25 +50,13 @@ impl Form {
                     Some((id, ..)) if self.features.contains(&id) => {
                         Some("this feature is already a source".into())
                     }
-                    Some((id, ..)) => {
-                        let find = |key| source.objects.iter().find(|o| o.id == key);
-                        if find(id).is_some_and(|o| o.suppressed) {
-                            Some("Unsuppress the source feature first.".into())
-                        } else if let Err(error) =
-                            ferritecad_document::Pattern::check_source(self.previous, id, |key| {
-                                find(key).map(|o| &o.payload)
-                            })
-                        {
-                            Some(
-                                error
-                                    .to_string()
-                                    .replace(&id.to_string(), source.object_name(id)),
-                            )
-                        } else {
+                    Some((id, ..)) => match self.check(source, id) {
+                        Ok(()) => {
                             self.features.push(id);
                             None
                         }
-                    }
+                        Err(reason) => Some(reason),
+                    },
                 };
             }
             let mut remove = None;

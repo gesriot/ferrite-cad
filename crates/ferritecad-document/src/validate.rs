@@ -134,6 +134,44 @@ pub(crate) fn validate(document: &Document) -> Result<ValidationReport> {
     ) {
         report.error("combine.inputs", None, error.to_string());
     }
+    match document.assembly() {
+        Ok(Some(assembly)) => {
+            if let Err(error) = assembly.validate(&objects) {
+                report.error("assembly.invalid", Some(assembly.id), error.to_string());
+            }
+            if let Err(error) = document.check_assembly_sources(Some(&assembly)) {
+                report.error("assembly.source", Some(assembly.id), error.to_string());
+            }
+            let step_occurrences: BTreeSet<_> = objects
+                .iter()
+                .filter_map(|o| match &o.payload {
+                    ObjectPayload::ImportedStep(step) => Some(step),
+                    _ => None,
+                })
+                .flat_map(|step| step.scene.instances.iter().map(|i| i.occurrence))
+                .collect();
+            for inst in &assembly.instances {
+                if step_occurrences.contains(&inst.id) {
+                    report.error(
+                        "occurrence.duplicate",
+                        Some(assembly.id),
+                        format!(
+                            "assembly instance {} collides with an imported STEP occurrence",
+                            inst.id
+                        ),
+                    );
+                }
+            }
+        }
+        Ok(None) => {
+            if let Err(error) = document.check_assembly_sources(None) {
+                report.error("assembly.source", None, error.to_string());
+            }
+        }
+        Err(error) => {
+            report.error("assembly.invalid", None, error.to_string());
+        }
+    }
     check_parent_cycles(&objects, &mut report);
     check_feature_history(&objects, &mut report);
 

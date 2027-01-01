@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: MIT
 //! One cold read and rebuild, atomic publication per binary STL.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use ferritecad_document::{Document, ObjectPayload};
 use ferritecad_eval::rebuild_cold;
 use ferritecad_export::binary_stl;
-use ferritecad_kernel::{GeometryKernel, OperationContext, ProgressSink, TessellationParams};
-use ferritecad_types::{CadError, ObjectId, Result};
+use ferritecad_kernel::{GeometryKernel, Mesh, OperationContext, ProgressSink, TessellationParams};
+use ferritecad_types::{CadError, ObjectId, OccurrenceId, Point3, Result, Transform, Vec3};
 
 use crate::Existing;
 
@@ -100,14 +101,28 @@ pub fn export_selected_stl<K: GeometryKernel>(
         )?;
     }
     let document = Document::open_read_only(request.document)?;
+    let assembly = document.assembly()?;
     let available = stl_bodies(&document)?;
     let mut bodies = Vec::new();
-    for selection in std::iter::once(request.body).chain(additional.iter().copied()) {
-        let body = choose(&document, &available, selection)?;
-        if bodies.contains(&body) {
-            return Err(CadError::input("Select each body only once."));
+    if assembly.is_some()
+        && additional.is_empty()
+        && matches!(request.body, BodySelection::Only { .. })
+    {
+        if available.is_empty() {
+            return Err(CadError::input(format!(
+                "{} contains no bodies to export",
+                document.path().display()
+            )));
         }
-        bodies.push(body);
+        bodies = available.clone();
+    } else {
+        for selection in std::iter::once(request.body).chain(additional.iter().copied()) {
+            let body = choose(&document, &available, selection)?;
+            if bodies.contains(&body) {
+                return Err(CadError::input("Select each body only once."));
+            }
+            bodies.push(body);
+        }
     }
     let files = if separate {
         let files = body_paths(request.destination, &available, &bodies);
@@ -136,11 +151,21 @@ pub fn export_selected_stl<K: GeometryKernel>(
         }));
     let built = rebuild_cold(&document, &mut kernel, &building)?;
     let rebuild = built.report();
+    let eval_asm = built.assembly();
+    let asm_instance_of = |id: ObjectId| -> Option<&ferritecad_eval::EvaluatedInstance> {
+        let occ = OccurrenceId::from_bytes(id.to_bytes()).ok()?;
+        eval_asm?.instance(occ)
+    };
     let omissions: Vec<_> = bodies
         .iter()
         .filter(|body| {
-            rebuild.degraded_bodies.iter().any(|b| b.id == body.id)
-                || built.shape(body.id).is_none()
+            if let Some(inst) = asm_instance_of(body.id) {
+                let comp = eval_asm.and_then(|a| a.component(inst.component));
+                comp.is_none_or(|c| c.error.is_some() || c.shape.is_none())
+            } else {
+                rebuild.degraded_bodies.iter().any(|b| b.id == body.id)
+                    || built.shape(body.id).is_none()
+            }
         })
         .cloned()
         .collect();
@@ -162,13 +187,30 @@ pub fn export_selected_stl<K: GeometryKernel>(
     let serialized: Result<_> = (|| {
         let mut payloads: Vec<Vec<u8>> = Vec::new();
         let mut triangles = 0usize;
+        let mut comp_meshes: BTreeMap<ObjectId, Mesh> = BTreeMap::new();
         for body in &bodies {
             context.check_cancelled()?;
-            let mesh = kernel.tessellate(
-                built.shape(body.id).expect("checked above"),
-                &request.params,
-                &building,
-            )?;
+            let mesh = if let Some(inst) = asm_instance_of(body.id) {
+                let base = match comp_meshes.entry(inst.component) {
+                    std::collections::btree_map::Entry::Occupied(e) => e.into_mut(),
+                    std::collections::btree_map::Entry::Vacant(e) => {
+                        let shape = eval_asm
+                            .expect("evaluated assembly")
+                            .component(inst.component)
+                            .and_then(|c| c.shape)
+                            .expect("checked above");
+                        let m = kernel.tessellate(shape, &request.params, &building)?;
+                        e.insert(m)
+                    }
+                };
+                transform_mesh(base, &inst.world)?
+            } else {
+                kernel.tessellate(
+                    built.shape(body.id).expect("checked above"),
+                    &request.params,
+                    &building,
+                )?
+            };
             let bytes = binary_stl(&mesh)?;
             triangles = triangles
                 .checked_add(mesh.triangle_count())
@@ -251,22 +293,80 @@ fn write_and_publish(
     )
 }
 
+fn transform_mesh(mesh: &Mesh, world: &Transform) -> Result<Mesh> {
+    if *world == Transform::IDENTITY {
+        return Ok(mesh.clone());
+    }
+    let mut positions = Vec::with_capacity(mesh.positions.len());
+    for chunk in mesh.positions.as_chunks::<3>().0 {
+        let p = world.apply_to_point(Point3 {
+            x: f64::from(chunk[0]),
+            y: f64::from(chunk[1]),
+            z: f64::from(chunk[2]),
+        })?;
+        positions.push(p.x as f32);
+        positions.push(p.y as f32);
+        positions.push(p.z as f32);
+    }
+    let mut normals = Vec::with_capacity(mesh.normals.len());
+    for chunk in mesh.normals.as_chunks::<3>().0 {
+        let v = world.apply_to_vector(Vec3 {
+            x: f64::from(chunk[0]),
+            y: f64::from(chunk[1]),
+            z: f64::from(chunk[2]),
+        })?;
+        let n = v.normalized().unwrap_or(v);
+        normals.push(n.x as f32);
+        normals.push(n.y as f32);
+        normals.push(n.z as f32);
+    }
+    Ok(Mesh {
+        positions,
+        normals,
+        indices: mesh.indices.clone(),
+        faces: mesh.faces.clone(),
+        edges: None,
+        topological_vertices: None,
+    })
+}
+
 /// Saved native Body facts in `Document::objects()` order, including bodies
 /// without a tip or name. Presence promises neither geometry nor kernel support.
 /// Reads the caller's pinned document; never opens a path or builds geometry.
+///
+/// When the document carries an assembly, returns unclaimed native bodies
+/// followed by visible assembly instances.
 pub fn stl_bodies(document: &Document) -> Result<Vec<StlBody>> {
     let objects = document.objects()?;
     let consumed = ferritecad_document::consumed_bodies(&objects);
-    Ok(objects
+    let assembly = document.assembly()?;
+    let claimed = assembly
+        .as_ref()
+        .map(ferritecad_document::Assembly::claimed_bodies)
+        .unwrap_or_default();
+    let mut out: Vec<StlBody> = objects
         .into_iter()
         .filter(|object| {
-            !consumed.contains(&object.id) && matches!(object.payload, ObjectPayload::Body(_))
+            !consumed.contains(&object.id)
+                && !claimed.contains(&object.id)
+                && matches!(object.payload, ObjectPayload::Body(_))
         })
         .map(|object| StlBody {
             id: object.id,
             name: object.name,
         })
-        .collect())
+        .collect();
+    if let Some(asm) = assembly {
+        for inst in &asm.instances {
+            if inst.visible {
+                out.push(StlBody {
+                    id: ObjectId::from_bytes(inst.id.to_bytes())?,
+                    name: Some(inst.name.clone()),
+                });
+            }
+        }
+    }
+    Ok(out)
 }
 
 fn body_paths(folder: &Path, available: &[StlBody], selected: &[StlBody]) -> Vec<PathBuf> {

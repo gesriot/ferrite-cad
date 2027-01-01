@@ -585,7 +585,7 @@ An installed chooser can return no file after cancellation or a startup
 failure. No operation starts. Click **Type a path…** in the status strip to
 enter a path, or take another action to dismiss the offer. The same file
 checks apply to typed and selected paths. The window asks before replacing
-an existing export. Save As still requires a new file.
+an existing export. A path typed for Save As has to be a new file.
 
 The [memory measurements](viewer-memory.md#the-september-incident) describe the
 separate memory incident and what was observed.

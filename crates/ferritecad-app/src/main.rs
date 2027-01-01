@@ -4268,8 +4268,7 @@ impl App {
             .as_deref()
             .and_then(Path::parent)
             .filter(|parent| !parent.as_os_str().is_empty())
-            .unwrap_or(Path::new("."))
-            .to_owned();
+            .map_or_else(|| self.documents_folder(), Path::to_owned);
         self.ask_file(dialogs::Task::Open, &dir, None);
     }
 
@@ -5060,7 +5059,8 @@ impl App {
         // §30O: one file, one writer. Another tab's file (by any name, existing or
         // not) is not a Save As destination; the existing no-clobber and version
         // guards still apply to everything else.
-        if let ferritecad_jobs::SaveTarget::As(path) = &target
+        if let ferritecad_jobs::SaveTarget::As(path) | ferritecad_jobs::SaveTarget::Replace(path) =
+            &target
             && let Some(refusal) = self.tabs.save_as_refusal(&self.sessions, path)
         {
             self.sessions.status = refusal;
@@ -5096,8 +5096,7 @@ impl App {
     }
 
     /// Asks where to write the accepted model under a new name. A cancelled dialog
-    /// does nothing; an occupied name is refused by the save, keeping the accepted
-    /// scene and any draft.
+    /// does nothing. The system dialog asks before it returns an occupied name.
     fn ask_where_to_save_as(&mut self) {
         if self.tabs.closing_form()
             || self.tabs.quitting()
@@ -5106,6 +5105,12 @@ impl App {
             return;
         }
         self.choose_save_as_path(None);
+    }
+
+    /// Where the last document was. The system would offer the folder of its
+    /// last dialog, which may have been an export.
+    fn documents_folder(&self) -> PathBuf {
+        self.recent.folder().unwrap_or_else(|| PathBuf::from("."))
     }
 
     /// Keep the close continuation while an untitled document waits for a path.
@@ -5124,8 +5129,8 @@ impl App {
         let dir = suggestion
             .parent()
             .filter(|parent| !parent.as_os_str().is_empty())
-            .unwrap_or(Path::new("."));
-        self.ask_file(dialogs::Task::SaveAs(after), dir, Some(name))
+            .map_or_else(|| self.documents_folder(), Path::to_owned);
+        self.ask_file(dialogs::Task::SaveAs(after), &dir, Some(name))
     }
 
     /// One accepted change back or forward. The version becomes current only when

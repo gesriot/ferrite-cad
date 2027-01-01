@@ -1313,7 +1313,8 @@ fn requested_circles(
                     | ferritecad_document::EditChange::SetCurveGeometry { .. }
                     | ferritecad_document::EditChange::AddConstraint { .. }
                     | ferritecad_document::EditChange::SetReference { .. }
-                    | ferritecad_document::EditChange::RemoveConstraint { .. } => None,
+                    | ferritecad_document::EditChange::RemoveConstraint { .. }
+                    | ferritecad_document::EditChange::Assembly(_) => None,
                 })
                 .unwrap_or((center, radius));
             (id, value.0, value.1)

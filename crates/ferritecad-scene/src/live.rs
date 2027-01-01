@@ -16,12 +16,16 @@ pub(super) struct BodyDrawing {
     pub solids: u32,
 }
 
+pub(super) type CachedCylinders = Arc<Vec<(ContentHash, ferritecad_kernel::ThreadCylinder)>>;
+
 /// Local topology partitions stay with the mesh. Packing assigns fresh offsets in
 /// document order, since earlier bodies may have changed the number of pick IDs.
 #[derive(Default, Debug)]
 pub struct BodyMeshes {
     pub(super) entries: BTreeMap<ObjectId, Arc<BodyDrawing>>,
     pub(super) imports: BTreeMap<ContentHash, Arc<prepare::StepDrawing>>,
+    pub(super) cylinders: BTreeMap<ObjectId, (ContentHash, CachedCylinders)>,
+    pub(super) mass: Option<(ContentHash, ferritecad_eval::MassReport)>,
     params: Option<TessellationParams>,
 }
 

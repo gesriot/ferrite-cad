@@ -133,12 +133,47 @@ pub struct RebuildResult {
     order: Vec<ObjectId>,
     owned: Vec<ShapeHandle>,
     imports: Vec<ObjectId>,
+    assembly: Option<crate::EvaluatedAssembly>,
 }
 
 impl RebuildResult {
     /// Solved centreline and developed length at this history position.
     pub fn pipe_axis(&self, id: ObjectId) -> Option<&PipeAxis> {
         self.pipes.get(&id)
+    }
+
+    /// Evaluated assembly placements, components, mates and degrees of freedom, when present.
+    pub fn assembly(&self) -> Option<&crate::EvaluatedAssembly> {
+        self.assembly.as_ref()
+    }
+
+    pub(crate) fn is_degraded_body(&self, body: ObjectId) -> bool {
+        self.degraded_bodies.iter().any(|b| b.id == body)
+    }
+
+    pub(crate) fn own_shape(&mut self, shape: ShapeHandle) {
+        self.owned.push(shape);
+    }
+
+    pub(crate) fn record_assembly_failure(&mut self, id: ObjectId, error: CadError) {
+        if !self.order.contains(&id) {
+            self.order.push(id);
+        }
+        self.statuses.insert(id, RebuildStatus::Failed { error });
+    }
+
+    /// Releases every owned shape except `keep` and returns this rebuild's naming graph.
+    pub(crate) fn take_body_shape(
+        mut self,
+        keep: ShapeHandle,
+        kernel: &mut (impl GeometryKernel + ?Sized),
+    ) -> ModelNaming {
+        for shape in self.owned.into_iter().rev() {
+            if shape != keep {
+                kernel.release(shape);
+            }
+        }
+        std::mem::take(&mut self.topology)
     }
 
     /// Resolved line in model space, with a stable positive direction.
@@ -1966,6 +2001,24 @@ fn run<K: GeometryKernel + ?Sized>(
         {
             kernel.release(state.owned.swap_remove(i));
         }
+    }
+    if let Some(assembly) = document.assembly()? {
+        let old_assembly = match &source {
+            Source::Live(Some(old), _) => old.assembly.as_ref(),
+            _ => None,
+        };
+        let identity = source.identity(kernel).clone();
+        let evaluated = crate::assembly::evaluate_assembly(
+            document,
+            &assembly,
+            &objects,
+            kernel,
+            old_assembly,
+            &identity,
+            context,
+            state,
+        )?;
+        state.assembly = Some(evaluated);
     }
     // Covers a cancellation concurrent with the final non-kernel feature.
     context.check_cancelled()?;

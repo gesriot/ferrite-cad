@@ -36,6 +36,38 @@ pub(crate) fn available(source: &Source, object: &ObjectRecord) -> std::result::
     Ok(())
 }
 
+/// The side of the sketch where the only body lies. A sketch on its end face
+/// leaves no material on the other side for half of the thickness.
+fn material_side(source: &Source, sketch: &ObjectRecord) -> RibSide {
+    let ObjectPayload::Sketch(s) = &sketch.payload else {
+        return RibSide::Both;
+    };
+    let plane = source.datum_planes.iter().find(|(id, _)| *id == s.plane);
+    let (Some((_, frame)), Some((low, high))) = (plane, source.bounds) else {
+        return RibSide::Both;
+    };
+    let (n, p) = (frame.normal(), frame.origin());
+    let corners = (0..8).map(|i| {
+        let at = |axis: usize| {
+            f64::from(if i >> axis & 1 == 0 {
+                low[axis]
+            } else {
+                high[axis]
+            })
+        };
+        (at(0) - p.x) * n.x + (at(1) - p.y) * n.y + (at(2) - p.z) * n.z
+    });
+    // The bounds come from the picture, in single precision.
+    const FLUSH: f64 = 1e-3;
+    if corners.clone().all(|d| d <= FLUSH) {
+        RibSide::Negative
+    } else if corners.clone().all(|d| d >= -FLUSH) {
+        RibSide::Positive
+    } else {
+        RibSide::Both
+    }
+}
+
 #[derive(Debug)]
 struct Form {
     new_feature: ObjectId,
@@ -194,11 +226,12 @@ impl Editor {
                 .map(|id| (id, source.object_name(id).to_owned()))
                 .collect();
             let body = (bodies.len() == 1).then(|| bodies[0].0);
+            let side = body.map_or(RibSide::Both, |_| material_side(source, drawing));
             (
                 crate::object_names::next(&source.objects, "Rib"),
                 bodies,
                 body,
-                RibSide::Both,
+                side,
             )
         };
         let saved = edit.map(|(row, p)| (row.0, p));
@@ -355,5 +388,53 @@ fn rib_form_applies_edits_and_replays_one_history_step() -> Result<()> {
     volume(&w, 8500.);
     w.step(true);
     volume(&w, 8100.);
+    Ok(())
+}
+
+#[test]
+fn rib_starts_on_the_side_with_material() -> Result<()> {
+    use crate::{
+        sessions::tests::tabs::Drawn,
+        sketch_mode::tests::{
+            tools::{parity, volume},
+            widgets::Ui,
+            window::open,
+        },
+    };
+    use rib_model::{bracket, id};
+    if !crate::feature_parity::native() {
+        return Ok(());
+    }
+    let dir = tempfile::tempdir()?;
+    // The bracket is 20 mm high.
+    for (height, side) in [
+        (0., RibSide::Positive),
+        (10., RibSide::Both),
+        (20., RibSide::Negative),
+    ] {
+        let path = dir.path().join(format!("{height}.fcad"));
+        bracket(&path, 0., &[[7., 13.], [13., 7.]], false)?;
+        let mut doc = ferritecad_document::Document::open(&path)?;
+        doc.write_changes(&[EditChange::constant(
+            id(5),
+            ExpressionSlot::DatumOffset,
+            height,
+        )?])?;
+        doc.close()?;
+        let mut w = open(&path, Drawn::Native);
+        let mut ui = Ui::new(&mut w);
+        crate::commands::select_row(
+            w.scene.edit_source.as_ref().expect("source"),
+            w.tabs.model_navigation(w.sessions.tab()),
+            (id(6), None, None),
+        );
+        ui.press(&mut w, "Rib…", false);
+        let form = w.creates.sketch.rib.form.as_ref().expect("form");
+        assert_eq!(form.side, side, "{height}");
+        ui.press(&mut w, "Apply", true);
+        let request = w.creates.sketch.rib.take_request().expect("add");
+        parity(&mut w, request);
+        volume(&w, 8100.);
+    }
     Ok(())
 }

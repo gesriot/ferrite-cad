@@ -188,6 +188,9 @@ pub struct Inspection {
     keep_solids: Vec<serde_json::Value>,
     /// The solid count of every built feature result.
     feature_results: Vec<serde_json::Value>,
+    /// Optional document assembly tree, sources, solved placements and remaining DOF.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    assembly: Option<serde_json::Value>,
 }
 
 fn datum_input(input: ferritecad_document::DatumReference) -> serde_json::Value {
@@ -204,6 +207,175 @@ fn reference_json(reference: &ferritecad_document::EntityReference) -> serde_jso
         "kind": reference.meaning.kind, "digest": reference.meaning.digest.to_string(),
         "selection": reference.meaning.selection,
     })
+}
+
+pub(crate) fn assembly_json<K: ferritecad_kernel::GeometryKernel + ?Sized>(
+    document: &Document,
+    assembly: &ferritecad_document::Assembly,
+    evaluated: Option<&ferritecad_eval::EvaluatedAssembly>,
+    mut kernel: Option<&mut K>,
+) -> Result<serde_json::Value> {
+    use ferritecad_document::ComponentSource;
+    let tree = assembly.analyze_tree().ok();
+    let mut components = Vec::with_capacity(assembly.components.len());
+    for comp in &assembly.components {
+        let eval_comp = evaluated.and_then(|e| e.component(comp.id));
+        let solid_count = match (eval_comp.and_then(|c| c.shape), kernel.as_deref_mut()) {
+            (Some(shape), Some(k)) => Some(k.solid_count(shape)?),
+            _ => None,
+        };
+        let source = match &comp.source {
+            ComponentSource::LocalBody { body } => serde_json::json!({
+                "kind": "local_body",
+                "body": body,
+            }),
+            ComponentSource::StepDefinition {
+                import,
+                definition_key,
+                ..
+            } => serde_json::json!({
+                "kind": "step_definition",
+                "import": import,
+                "definition_key": definition_key,
+            }),
+            ComponentSource::ExternalPart {
+                source,
+                source_hash,
+                source_byte_len,
+                source_name,
+                body,
+            } => {
+                let status = document.external_source_status(source_name.as_deref(), *source_hash);
+                serde_json::json!({
+                    "kind": "external_part",
+                    "source": source,
+                    "source_hash": source_hash,
+                    "source_byte_len": source_byte_len,
+                    "source_name": source_name,
+                    "body": body,
+                    "disk_status": status.as_str(),
+                })
+            }
+        };
+        let mut row = serde_json::json!({
+            "id": comp.id,
+            "name": comp.name,
+            "source": source,
+        });
+        if let Some(count) = solid_count {
+            row["solid_count"] = serde_json::json!(count);
+        }
+        if let Some(err) = eval_comp.and_then(|c| c.error.as_deref()) {
+            row["error"] = serde_json::json!(err);
+        }
+        if let Some(eval_c) = eval_comp
+            && let Some(naming) = &eval_c.external_naming
+            && let Some(shown) = eval_c.shown_feature
+            && let Some(feature_names) = naming.feature(shown)
+        {
+            let mut entities = Vec::new();
+            for (name, handles) in &feature_names.bindings {
+                if handles.len() == 1
+                    && let Some(producer) = naming.producer(&name.digest)
+                {
+                    let description = naming.describe(shown, *name).unwrap_or_default();
+                    entities.push(serde_json::json!({
+                        "producer": producer,
+                        "kind": name.kind.to_string(),
+                        "digest": name.digest.to_string(),
+                        "description": description,
+                    }));
+                }
+            }
+            row["entities"] = serde_json::json!(entities);
+        }
+        components.push(row);
+    }
+
+    let instances: Vec<serde_json::Value> = assembly
+        .instances
+        .iter()
+        .map(|inst| {
+            let eval_inst = evaluated.and_then(|e| e.instance(inst.id));
+            let node = tree.as_ref().and_then(|t| t.node(inst.id));
+            let parent = eval_inst
+                .map(|e| e.parent)
+                .unwrap_or_else(|| node.and_then(|n| n.parent));
+            let parent_mate = eval_inst
+                .map(|e| e.parent_mate)
+                .unwrap_or_else(|| node.and_then(|n| n.parent_mate));
+            let world = eval_inst.map(|e| e.world).unwrap_or(inst.placement);
+            let remaining_dof = eval_inst
+                .map(|e| e.remaining_dof)
+                .unwrap_or_else(|| node.map_or(6, |n| n.structural_dof));
+            let grounded_tree = eval_inst
+                .map(|e| e.grounded_tree)
+                .unwrap_or_else(|| node.is_some_and(|n| n.grounded_tree));
+            serde_json::json!({
+                "id": inst.id,
+                "component": inst.component,
+                "name": inst.name,
+                "grounded": inst.grounded,
+                "visible": inst.visible,
+                "parent": parent,
+                "parent_mate": parent_mate,
+                "stored_placement": inst.placement.rows(),
+                "world_placement": world.rows(),
+                "grounded_tree": grounded_tree,
+                "remaining_dof": remaining_dof,
+            })
+        })
+        .collect();
+
+    let mates: Vec<serde_json::Value> = assembly
+        .mates
+        .iter()
+        .map(|mate| {
+            let eval_mate = evaluated.and_then(|e| e.mates.get(&mate.id));
+            let mut row = serde_json::json!({
+                "id": mate.id,
+                "name": mate.name,
+                "kind": mate.kind,
+                "first": {
+                    "instance": mate.first.instance,
+                    "anchor": {
+                        "kind": mate.first.anchor.kind_name(),
+                        "entity": reference_json(&mate.first.anchor.entity()),
+                    },
+                },
+                "second": {
+                    "instance": mate.second.instance,
+                    "anchor": {
+                        "kind": mate.second.anchor.kind_name(),
+                        "entity": reference_json(&mate.second.anchor.entity()),
+                    },
+                },
+                "offset_mm": mate.offset_mm,
+                "slide_x_mm": mate.slide_x_mm,
+                "slide_y_mm": mate.slide_y_mm,
+                "angle_rad": mate.angle_rad,
+                "angle_deg": ferritecad_types::display_degrees(mate.angle_rad),
+                "flipped": mate.flipped,
+                "linear_limits_mm": mate.linear_limits.map(|l| serde_json::json!({"min": l.min, "max": l.max})),
+                "angular_limits_deg": mate.angular_limits.map(|l| serde_json::json!({
+                    "min": ferritecad_types::display_degrees(l.min),
+                    "max": ferritecad_types::display_degrees(l.max),
+                })),
+            });
+            if let Some(err) = eval_mate.and_then(|m| m.error.as_deref()) {
+                row["error"] = serde_json::json!(err);
+            }
+            row
+        })
+        .collect();
+
+    Ok(serde_json::json!({
+        "id": assembly.id,
+        "name": assembly.name,
+        "components": components,
+        "instances": instances,
+        "mates": mates,
+    }))
 }
 
 pub(super) fn display_value(base: f64, unit: ferritecad_types::Unit) -> f64 {
@@ -605,6 +777,8 @@ pub fn inspect(path: &Path) -> Result<Inspection> {
     let mut stations = std::collections::BTreeMap::new();
     let mut planes = std::collections::BTreeMap::new();
     let mut feature_results = Vec::new();
+    let mut assembly_eval: Option<serde_json::Value> = None;
+    let stored_assembly = document.assembly()?;
     let (rebuild, rebuild_error) = if ferritecad_occt::is_available() {
         let evaluated = (|| -> Result<_> {
             let mut kernel = ferritecad_occt::OcctKernel::new()?;
@@ -644,6 +818,14 @@ pub fn inspect(path: &Path) -> Result<Inspection> {
                     measured.insert(o.id, curves);
                 }
             }
+            if let Some(asm) = &stored_assembly {
+                assembly_eval = Some(assembly_json(
+                    &document,
+                    asm,
+                    built.assembly(),
+                    Some(&mut kernel),
+                )?);
+            }
             let report = built.report();
             built.release_all(&mut kernel);
             Ok(report)
@@ -654,6 +836,13 @@ pub fn inspect(path: &Path) -> Result<Inspection> {
         }
     } else {
         (None, None)
+    };
+    let assembly = match (assembly_eval, &stored_assembly) {
+        (Some(evaluated), _) => Some(evaluated),
+        (None, Some(asm)) => Some(assembly_json::<ferritecad_occt::OcctKernel>(
+            &document, asm, None, None,
+        )?),
+        (None, None) => None,
     };
     let revolves = source
         .revolves
@@ -997,6 +1186,7 @@ pub fn inspect(path: &Path) -> Result<Inspection> {
         }).collect(),
         datum_planes,
         feature_results,
+        assembly,
         keep_solids: document
             .objects()?
             .into_iter()

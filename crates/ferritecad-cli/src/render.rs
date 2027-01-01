@@ -125,6 +125,10 @@ pub fn inspect(document: &Document) -> Result<()> {
         );
     }
 
+    if let Some(assembly) = document.assembly()? {
+        print_assembly(document, &assembly);
+    }
+
     print!("\n{}", crate::topology::inspect_names(document));
 
     println!("\nevaluation order");
@@ -134,6 +138,131 @@ pub fn inspect(document: &Document) -> Result<()> {
     }
 
     Ok(())
+}
+
+fn print_assembly(document: &Document, assembly: &ferritecad_document::Assembly) {
+    use ferritecad_document::ComponentSource;
+    println!("\nassembly {} ({})", assembly.name, assembly.id);
+    println!("  components ({})", assembly.components.len());
+    for comp in &assembly.components {
+        match &comp.source {
+            ComponentSource::LocalBody { body } => {
+                println!("    {} {} [local_body body={body}]", comp.id, comp.name);
+            }
+            ComponentSource::StepDefinition {
+                import,
+                definition_key,
+                ..
+            } => {
+                println!(
+                    "    {} {} [step_definition import={import} key={definition_key}]",
+                    comp.id, comp.name
+                );
+            }
+            ComponentSource::ExternalPart {
+                source_hash,
+                source_name,
+                body,
+                ..
+            } => {
+                let status = document.external_source_status(source_name.as_deref(), *source_hash);
+                println!(
+                    "    {} {} [external_part file={} body={body} status={} hash={source_hash}]",
+                    comp.id,
+                    comp.name,
+                    source_name.as_deref().unwrap_or("-"),
+                    status.as_str(),
+                );
+            }
+        }
+    }
+    let tree = assembly.analyze_tree().ok();
+    let comp_names: BTreeMap<ObjectId, &str> = assembly
+        .components
+        .iter()
+        .map(|c| (c.id, c.name.as_str()))
+        .collect();
+    let inst_names: BTreeMap<ferritecad_types::OccurrenceId, &str> = assembly
+        .instances
+        .iter()
+        .map(|i| (i.id, i.name.as_str()))
+        .collect();
+    let mate_names: BTreeMap<ObjectId, &str> = assembly
+        .mates
+        .iter()
+        .map(|m| (m.id, m.name.as_str()))
+        .collect();
+    println!("  instances ({})", assembly.instances.len());
+    for inst in &assembly.instances {
+        let comp = comp_names.get(&inst.component).copied().unwrap_or("?");
+        let node = tree.as_ref().and_then(|t| t.node(inst.id));
+        let indent = "  ".repeat(node.map_or(0, |n| n.depth));
+        let dof = node.map_or(6, |n| n.structural_dof);
+        let relation = match node.and_then(|n| n.parent.zip(n.parent_mate)) {
+            Some((p, m)) => format!(
+                "parent={} via={}",
+                inst_names.get(&p).copied().unwrap_or("?"),
+                mate_names.get(&m).copied().unwrap_or("?")
+            ),
+            None if inst.grounded => "grounded".to_owned(),
+            None => "free".to_owned(),
+        };
+        let hidden = if inst.visible { "" } else { " hidden" };
+        println!(
+            "    {indent}{} {} ({comp}; {relation}; {dof} DOF{hidden})",
+            inst.id, inst.name
+        );
+    }
+    println!("  mates ({})", assembly.mates.len());
+    for mate in &assembly.mates {
+        let a = inst_names.get(&mate.first.instance).copied().unwrap_or("?");
+        let b = inst_names
+            .get(&mate.second.instance)
+            .copied()
+            .unwrap_or("?");
+        let mut extras = Vec::new();
+        if mate.offset_mm != 0.0 {
+            extras.push(format!("offset={} mm", mate.offset_mm));
+        }
+        if mate.slide_x_mm != 0.0 || mate.slide_y_mm != 0.0 {
+            extras.push(format!(
+                "slide=({}, {}) mm",
+                mate.slide_x_mm, mate.slide_y_mm
+            ));
+        }
+        if mate.angle_rad != 0.0 {
+            extras.push(format!(
+                "angle={} deg",
+                ferritecad_types::display_degrees(mate.angle_rad)
+            ));
+        }
+        if mate.flipped {
+            extras.push("flipped".to_owned());
+        }
+        if let Some(lim) = mate.linear_limits {
+            extras.push(format!("linear=[{}..{}] mm", lim.min, lim.max));
+        }
+        if let Some(lim) = mate.angular_limits {
+            extras.push(format!(
+                "angular=[{}..{}] deg",
+                ferritecad_types::display_degrees(lim.min),
+                ferritecad_types::display_degrees(lim.max)
+            ));
+        }
+        let suffix = if extras.is_empty() {
+            String::new()
+        } else {
+            format!(" ({})", extras.join(", "))
+        };
+        println!(
+            "    {} {} [{}] {a}:{} – {b}:{}{suffix}",
+            mate.id,
+            mate.name,
+            mate.kind.label(),
+            mate.first.anchor.kind_name(),
+            mate.second.anchor.kind_name(),
+        );
+    }
 }
 
 pub fn graph_text(document: &Document) -> Result<()> {
