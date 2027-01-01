@@ -741,3 +741,31 @@ fn a_csv_in_the_system_encoding_says_how_to_save_it() -> Result<()> {
     assert_eq!(sizes::read_csv(&doc, &csv)?.rows[0].name, "М4");
     Ok(())
 }
+
+#[test]
+fn size_files_start_with_one_utf8_signature_and_read_with_or_without_it() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let path = root.path().join("plate.fcad");
+    let mut doc = plate(&path)?;
+    let expected = install(&mut doc, "Size,depth\r\nД1,40.5\r\nД2,20\r\n")?;
+    doc.close()?;
+    let doc = Document::open_read_only(&path)?;
+    for semicolon in [false, true] {
+        let file = root.path().join(format!("sizes-{semicolon}.csv"));
+        sizes::export_csv(&path, &file, semicolon, &OperationContext::default())?;
+        let bytes = fs::read(&file)?;
+        assert!(bytes.starts_with(b"\xef\xbb\xbfSize"));
+        let plain = expected.to_csv(&doc.objects()?, semicolon)?;
+        assert_eq!(&bytes[3..], plain.as_bytes());
+        let read = sizes::read_csv(&doc, &file)?;
+        assert_eq!(read.columns, expected.columns);
+        assert_eq!(read.rows, expected.rows);
+        assert_eq!(read.active, expected.active);
+        fs::write(&file, &bytes[3..])?;
+        let plain = sizes::read_csv(&doc, &file)?;
+        assert_eq!(plain.columns, read.columns);
+        assert_eq!(plain.rows, read.rows);
+        assert_eq!(plain.active, read.active);
+    }
+    Ok(())
+}

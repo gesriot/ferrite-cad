@@ -3,7 +3,7 @@
 use super::{Editor, Point2 as P, SketchCurve, Tool};
 use ferritecad_document::SketchGeometry as G;
 use ferritecad_eval::ProfileMark;
-use ferritecad_jobs::outline::{JOIN_MM, Outline, Placement, Report};
+use ferritecad_jobs::outline::{JOIN_MM, LinePolicy, Outline, Placement, Report};
 use ferritecad_kernel::CancelToken;
 use ferritecad_types::{CadError, Result};
 use std::path::PathBuf;
@@ -45,17 +45,35 @@ impl<T: Send + 'static> Work<T> {
 
 #[derive(Debug)]
 struct Checked {
+    policy: LinePolicy,
+    names: Vec<String>,
     scale: f64,
     strokes: Vec<Vec<P>>,
     report: Report,
 }
 impl Checked {
-    fn build(drawing: &Outline, scale: f64, gap: f64, cancel: &CancelToken) -> Result<Self> {
+    fn build(
+        drawing: &Outline,
+        scale: f64,
+        gap: f64,
+        policy: LinePolicy,
+        cancel: &CancelToken,
+    ) -> Result<Self> {
         let pose = Placement {
             scale,
             ..Default::default()
         };
-        let (curves, mut report) = drawing.place_with_join(pose, gap, cancel)?;
+        let (curves, mut report) = drawing.place_reviewed(pose, gap, policy, cancel)?;
+        let names = if report.branches.is_empty() && report.repeated.is_empty() {
+            Vec::new()
+        } else {
+            let labels =
+                ferritecad_document::SketchLabels::from_parts(&curves, &[], Default::default());
+            curves
+                .iter()
+                .map(|c| labels.curve(c.id).to_owned())
+                .collect()
+        };
         // Cache in drawing coordinates. Moving or rotating the pointer
         // does not change any distances or require another join search.
         let unscale = |q: &mut P| {
@@ -72,6 +90,8 @@ impl Checked {
             strokes.push(path);
         }
         Ok(Self {
+            names,
+            policy,
             scale,
             strokes,
             report,
@@ -81,6 +101,8 @@ impl Checked {
 
 #[derive(Debug)]
 struct Preview {
+    policy: LinePolicy,
+    branch: usize,
     drawing: Arc<Outline>,
     checked: Checked,
     checking: Option<Work<Checked>>,
@@ -93,8 +115,16 @@ struct Preview {
 impl Preview {
     fn read(path: PathBuf, cancel: &CancelToken) -> Result<Self> {
         let drawing = Arc::new(Outline::read(&path, None, cancel)?);
-        let checked = Checked::build(&drawing, 1., drawing.default_join_mm(1.), cancel)?;
+        let checked = Checked::build(
+            &drawing,
+            1.,
+            drawing.default_join_mm(1.),
+            LinePolicy::Review,
+            cancel,
+        )?;
         let mut preview = Self {
+            policy: LinePolicy::Review,
+            branch: 0,
             drawing,
             checked,
             checking: None,
@@ -112,7 +142,9 @@ impl Preview {
             .unwrap_or_else(|| self.drawing.default_join_mm(self.pose.scale))
     }
     fn current(&self) -> bool {
-        self.checked.scale == self.pose.scale && self.checked.report.join_mm == self.join_mm()
+        self.policy == self.checked.policy
+            && self.checked.scale == self.pose.scale
+            && self.checked.report.join_mm == self.join_mm()
     }
     fn refresh(&mut self) -> Result<()> {
         if let Some(work) = &self.checking {
@@ -121,13 +153,15 @@ impl Preview {
             };
             self.checking = None;
             self.checked = result?;
+            self.branch = 0;
         }
         if !self.current() {
             let drawing = Arc::clone(&self.drawing);
             let scale = self.pose.scale;
             let gap = self.join_mm();
+            let policy = self.policy;
             self.checking = Some(Work::start(move |cancel| {
-                Checked::build(&drawing, scale, gap, cancel)
+                Checked::build(&drawing, scale, gap, policy, cancel)
             })?);
         }
         Ok(())
@@ -139,6 +173,7 @@ impl Preview {
             if ui
                 .add(
                     egui::DragValue::new(&mut gap)
+                        .update_while_editing(false)
                         .range(JOIN_MM..=f64::MAX)
                         .speed(0.001)
                         .suffix(" mm")
@@ -161,6 +196,27 @@ impl Preview {
             let report = &self.checked.report;
             ui.label(report.contents(self.checked.strokes.len()));
             ui.label(report.join_summary());
+            if let Some(group) = report.branches.get(self.branch) {
+                let names = group
+                    .iter()
+                    .take(6)
+                    .map(|&i| self.checked.names[i].as_str())
+                    .collect::<Vec<_>>();
+                ui.label(format!("Branch · {}", names.join(", ")));
+                if report.branches.len() > 1 && ui.link("Next branch").clicked() {
+                    self.branch = (self.branch + 1) % report.branches.len();
+                }
+            }
+            if !report.repeated.is_empty() {
+                ui.label("Overlapping lines are highlighted.");
+                if ui.button("Remove duplicates").on_hover_text("Keep one copy of each shared length. Separate branches may still need trimming.").clicked() {
+                    self.policy = LinePolicy::RemoveOverlaps;
+                }
+            } else if self.policy == LinePolicy::RemoveOverlaps
+                && ui.button("Restore original lines").clicked()
+            {
+                self.policy = LinePolicy::Review;
+            }
             let ends = &report.open_ends;
             if ends.is_empty() {
                 ui.label("0 open ends");
@@ -217,7 +273,9 @@ impl Preview {
         }
     }
     fn controls(&mut self, ui: &mut egui::Ui, zoom: &mut Option<ProfileMark>) -> bool {
-        self.report(ui, zoom);
+        // A recheck temporarily replaces several labels and links with
+        // one status line. Keep their auto ids out of the dimension grid.
+        ui.push_id("outline report", |ui| self.report(ui, zoom));
         ui.separator();
         ui.label("Anchor");
         ui.horizontal(|ui| {
@@ -236,6 +294,7 @@ impl Preview {
                         .add_enabled(
                             size > 0.,
                             egui::DragValue::new(&mut value)
+                                .update_while_editing(false)
                                 .speed(0.1)
                                 .suffix(" mm")
                                 .max_decimals(6),
@@ -250,7 +309,12 @@ impl Preview {
                 ui.label("Rotation");
                 let mut degrees = self.pose.radians.to_degrees();
                 if ui
-                    .add(egui::DragValue::new(&mut degrees).speed(0.5).suffix("°"))
+                    .add(
+                        egui::DragValue::new(&mut degrees)
+                            .update_while_editing(false)
+                            .speed(0.5)
+                            .suffix("°"),
+                    )
                     .changed()
                 {
                     self.pose.radians = degrees.to_radians();
@@ -259,7 +323,12 @@ impl Preview {
                 ui.end_row();
                 for (name, v) in [("X", &mut self.pose.at.x), ("Y", &mut self.pose.at.y)] {
                     ui.label(name);
-                    ui.add(egui::DragValue::new(v).speed(0.1).suffix(" mm"));
+                    ui.add(
+                        egui::DragValue::new(v)
+                            .update_while_editing(false)
+                            .speed(0.1)
+                            .suffix(" mm"),
+                    );
                     ui.end_row();
                 }
             });
@@ -304,6 +373,29 @@ impl Preview {
             egui::Shape::line(points.iter().filter_map(position).collect(), line)
         }));
         if self.current() {
+            let report = &self.checked.report;
+            for &i in &report.repeated {
+                let points = self.checked.strokes[i]
+                    .iter()
+                    .filter_map(position)
+                    .collect();
+                painter.add(egui::Shape::line(
+                    points,
+                    (4., egui::Color32::from_rgb(236, 137, 15)),
+                ));
+            }
+            if let Some(group) = report.branches.get(self.branch) {
+                super::repairs::highlight(
+                    painter,
+                    group.iter().take(6).map(|&i| {
+                        let points = self.checked.strokes[i]
+                            .iter()
+                            .filter_map(position)
+                            .collect();
+                        (points, self.checked.names[i].as_str())
+                    }),
+                );
+            }
             for q in self.checked.report.open_ends.iter().filter_map(position) {
                 if painter.clip_rect().expand(7.).contains(q) {
                     painter.circle_stroke(q, 6., (3.5, egui::Color32::from_gray(38)));
@@ -320,7 +412,7 @@ impl Preview {
     }
 }
 
-fn stroke(g: &G, steps: usize) -> Vec<P> {
+pub(super) fn stroke(g: &G, steps: usize) -> Vec<P> {
     let sample = |f: &dyn Fn(f64) -> P| (0..=steps).map(|i| f(i as f64 / steps as f64)).collect();
     let circle = |o: P, r: f64, a: f64, b: f64| {
         sample(&|t| {
@@ -422,10 +514,12 @@ impl Import {
             && let Some(Stage::Move(preview)) = self.stage.take()
         {
             self.stage = Some(Stage::Insert(Work::start(move |cancel| {
-                let (curves, report) =
-                    preview
-                        .drawing
-                        .place_with_join(preview.pose, preview.join_mm(), cancel)?;
+                let (curves, report) = preview.drawing.place_reviewed(
+                    preview.pose,
+                    preview.join_mm(),
+                    preview.policy,
+                    cancel,
+                )?;
                 let summary = report.summary(curves.len());
                 Ok((curves, summary))
             })?));

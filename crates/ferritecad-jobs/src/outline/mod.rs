@@ -17,6 +17,9 @@ pub const JOIN_MM: f64 = 1e-7;
 
 #[derive(Debug, Default, Clone)]
 pub struct Report {
+    /// Indices into the placed drawing, before insertion into a sketch.
+    pub branches: Vec<Vec<usize>>,
+    pub repeated: std::collections::BTreeSet<usize>,
     pub join_mm: f64,
     pub joined_ends: usize,
     pub largest_gap_mm: f64,
@@ -63,6 +66,15 @@ impl Report {
         s
     }
 }
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum LinePolicy {
+    /// Preserve the original import behaviour for non-interactive callers.
+    #[default]
+    Exact,
+    Review,
+    RemoveOverlaps,
+}
+
 #[derive(Debug, Clone)]
 pub struct Outline {
     curves: Vec<SketchCurve>,
@@ -262,6 +274,17 @@ impl Outline {
         join_mm: f64,
         cancel: &CancelToken,
     ) -> Result<(Vec<SketchCurve>, Report)> {
+        self.place_reviewed(placement, join_mm, LinePolicy::Exact, cancel)
+    }
+
+    /// Review and insertion use the same line policy at the final scale.
+    pub fn place_reviewed(
+        &self,
+        placement: Placement,
+        join_mm: f64,
+        policy: LinePolicy,
+        cancel: &CancelToken,
+    ) -> Result<(Vec<SketchCurve>, Report)> {
         if !join_mm.is_finite() || join_mm < 0. {
             return Err(CadError::input("use a finite, nonnegative join gap in mm"));
         }
@@ -278,7 +301,7 @@ impl Outline {
             curve.geometry.validate()?;
             bounds(&curve.geometry)?;
         }
-        welding::check(&mut curves, &mut report, cancel)?;
+        welding::check(&mut curves, &mut report, policy, cancel)?;
         if curves.is_empty() {
             return Err(CadError::input(report.summary(0)));
         }

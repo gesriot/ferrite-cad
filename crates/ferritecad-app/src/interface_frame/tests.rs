@@ -3,6 +3,7 @@
 use std::cell::Cell;
 
 mod first_parts;
+pub(crate) mod number_entry;
 
 #[cfg(all(fcad_memory_stress, target_os = "macos", not(debug_assertions)))]
 pub(crate) mod stress;

@@ -121,6 +121,7 @@ enum Input {
 pub(crate) struct Target {
     tool: Tool,
     input: Option<Input>,
+    refused_sketch: Option<ObjectId>,
     problem: Option<String>,
 }
 
@@ -129,6 +130,7 @@ impl Target {
         Self {
             tool,
             input: None,
+            refused_sketch: None,
             problem,
         }
     }
@@ -152,6 +154,7 @@ impl Target {
         if let Some(id) = id {
             self.row((id, None, None));
         } else {
+            self.refused_sketch = None;
             self.problem = Some(self.tool.hint().into());
         }
     }
@@ -209,6 +212,14 @@ impl Target {
             return;
         }
         if !running && let Some(input) = target.input.take() {
+            target.refused_sketch = match &input {
+                Input::Row(row)
+                    if matches!(target.tool, Extrude | Revolve | Sweep | Loft | Helix) =>
+                {
+                    Some(row.0)
+                }
+                _ => None,
+            };
             match Press(target.resolve(scene, input, lang), target.tool, lang).open(scene, editor) {
                 Ok(()) => {
                     ui.ctx().request_repaint();
@@ -258,6 +269,9 @@ impl Target {
                 ui.visuals().error_fg_color,
                 phrases::translate_refusal(lang, reason).as_ref(),
             );
+            if let Some(id) = target.refused_sketch {
+                crate::references::repair_link(ui, scene, id);
+            }
         }
         if ui
             .add_enabled(!running, egui::Button::new(tr!(lang, "Cancel")))

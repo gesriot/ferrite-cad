@@ -17,6 +17,7 @@ mod driver;
 mod features;
 mod input;
 mod invariants;
+mod numbers;
 mod routes;
 
 /// A window that does not answer for this long is frozen. Hosted runners draw

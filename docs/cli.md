@@ -526,7 +526,7 @@ List and CSV export read stored data without a kernel.
 | `create M3 -o family.fcad` | Start with one row and a column for each parameter. |
 | `list` | Read the active name and CSV. JSON includes the stored table. |
 | `import sizes.csv [--active M4] -o family.fcad` | Replace the table. Keep the active name if present, otherwise use the first row. |
-| `csv -o sizes.csv [--semicolon]` | Write UTF-8 CSV with a header. Semicolon output uses decimal commas. |
+| `csv -o sizes.csv [--semicolon]` | Write UTF-8 CSV with a byte order mark and a header. Semicolon output uses decimal commas. |
 | `select M5 -o M5.fcad` | Rebuild one size as a single edit. |
 | `remove -o plain.fcad` | Remove the table, keeping the active expressions and feature states. |
 | `check` | Report each size, volume in mm³ and bounds in mm, or the failure. Exit 1 if any size failed. |

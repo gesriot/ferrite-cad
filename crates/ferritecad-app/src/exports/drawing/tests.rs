@@ -281,3 +281,9 @@ fn spring_preview_keeps_all_four_views_and_the_wire_diameter() -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn numeric_fields_keep_focus_in_drawing_scale() {
+    let mut sheet = form(Path::new("plate.fcad"));
+    crate::interface_frame::tests::number_entry::single("drawing scale", |ui| sheet.show(ui.ctx()));
+}

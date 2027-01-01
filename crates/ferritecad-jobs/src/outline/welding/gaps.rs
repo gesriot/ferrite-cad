@@ -91,7 +91,11 @@ pub(super) fn join(
             for (k, mut q) in pair.into_iter().enumerate() {
                 let end = 2 * i + k;
                 points[end] = q;
-                members[joints.snap(&mut q)].push(end);
+                let joint = joints.snap(&mut q);
+                if joint == members.len() {
+                    members.push(Vec::new());
+                }
+                members[joint].push(end);
             }
         }
     }
@@ -102,7 +106,10 @@ pub(super) fn join(
             [i] => free.push(*i),
             [a, b] if a / 2 != b / 2 => {}
             [a, b] => free.extend([*a, *b]),
-            _ => report.note("branches with more than two ends"),
+            _ => {
+                report.branches.push(group.iter().map(|i| i / 2).collect());
+                report.note("branches with more than two ends");
+            }
         }
     }
     let mut peers = vec![None; points.len()];

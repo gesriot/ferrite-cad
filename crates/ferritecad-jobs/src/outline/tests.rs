@@ -205,3 +205,42 @@ fn circular_dxf_arc_crosses_zero() -> Result<()> {
 }
 
 mod joins;
+
+#[test]
+fn outline_review_and_cleanup_preserve_unique_lengths_and_true_branches() -> Result<()> {
+    let o = svg(r#"<path d="M0 5H12 M12 5H0 M3 5H9 M18 5H8 M12 5V8 M16 6H20"/>"#)?;
+    let placed =
+        |policy| o.place_reviewed(Default::default(), JOIN_MM, policy, &Default::default());
+    let (before, review) = placed(LinePolicy::Review)?;
+    assert_eq!(before.len(), 5);
+    assert_eq!(review.notices["duplicate lines skipped"], 1);
+    assert_eq!(review.repeated, [0, 1, 2].into_iter().collect());
+    assert!(review.branches.is_empty());
+    let (after, cleaned) = placed(LinePolicy::RemoveOverlaps)?;
+    assert!(cleaned.repeated.is_empty());
+    assert_eq!(after.len(), 4);
+    assert_eq!(after[0], before[0]);
+    assert_eq!(after[1].id, before[2].id);
+    assert_eq!(after[2..], before[3..]);
+    let G::Line { start, end } = after[1].geometry else {
+        unreachable!()
+    };
+    assert_eq!((start.x, end.x), (18., 12.));
+    assert_eq!(cleaned.branches, [vec![0, 1, 2]]);
+    assert_eq!(placed(LinePolicy::Review)?.0, before);
+    Ok(())
+}
+
+#[test]
+fn outline_cleanup_never_uses_the_gap_setting_to_erase_nearby_lines() -> Result<()> {
+    let o = svg(r#"<path d="M0 5H12 M3 5.001H10 M7 2V12"/>"#)?;
+    let (curves, report) = o.place_reviewed(
+        Default::default(),
+        0.02,
+        LinePolicy::RemoveOverlaps,
+        &Default::default(),
+    )?;
+    assert_eq!(curves.len(), 3);
+    assert!(report.repeated.is_empty());
+    Ok(())
+}
