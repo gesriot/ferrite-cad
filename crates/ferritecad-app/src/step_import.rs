@@ -221,14 +221,15 @@ impl Editor {
         self.form.is_some()
     }
 
-    pub(crate) fn chosen(&mut self, path: PathBuf) {
+    pub(crate) fn chosen(&mut self, path: PathBuf, lang: ferritecad_ui::Language) {
         if let Some(f) = &mut self.form {
             f.forget();
             if let Some(s) = path.to_str() {
                 f.file = s.into();
                 f.start = true;
             } else {
-                f.problem = Some("Choose a file with a UTF-8 path.".into());
+                f.problem =
+                    Some(crate::language::tr!(lang, "Choose a file with a UTF-8 path.").into());
             }
         }
     }
@@ -358,7 +359,9 @@ impl crate::App {
         };
         f.opening = None;
         let result = result.and_then(|candidate| {
-            self.tabs.room().map_err(CadError::input)?;
+            self.tabs
+                .room()
+                .map_err(|why| CadError::input(why.to_string()))?;
             let crate::creates::Candidate { scene, session } = candidate;
             let path = session.current().path().to_owned();
             self.creates.sketch.dismiss();

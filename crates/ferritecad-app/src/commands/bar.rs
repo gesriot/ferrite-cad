@@ -183,7 +183,8 @@ enum Start<'a> {
     Combine(Option<ObjectId>),
     Place(ObjectId, Option<ferritecad_document::CopySource>),
     Split(ObjectId),
-    Repeat(ObjectId, ModelEdit),
+    /// The body and the row selected in its history, if any.
+    Repeat(ObjectId, ModelEdit, Option<ObjectId>),
     Table,
     Keep,
     Choose(Tool, Option<String>),
@@ -490,6 +491,7 @@ impl<'frame, 'a> Context<'frame, 'a> {
                         } else {
                             ModelEdit::Pattern
                         },
+                        self.row.map(|key| key.0),
                     )),
                 }
             }
@@ -625,7 +627,7 @@ impl<'frame, 'a> Context<'frame, 'a> {
                 | Start::Place(id, _)
                 | Start::Combine(Some(id))
                 | Start::Split(id)
-                | Start::Repeat(id, _),
+                | Start::Repeat(id, ..),
             ) => Some(*id),
             _ => None,
         };
@@ -752,7 +754,9 @@ impl Press<'_> {
                 edit,
             ),
             Start::Cut(body) => editor.cuts.begin(path, source, body),
-            Start::Repeat(body, edit) => editor.patterns.begin(path, source, body, edit),
+            Start::Repeat(body, edit, row) => editor
+                .patterns
+                .begin_selected(path, source, body, edit, row),
             Start::Choose(tool, problem) => {
                 editor.target = Some(Target::new(tool, problem));
                 true

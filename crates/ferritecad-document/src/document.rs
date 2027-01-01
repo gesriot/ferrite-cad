@@ -18,9 +18,11 @@ use crate::model::{
 use crate::schema::{self, CACHE_EXTENSION, DOCUMENT_APPLICATION_ID};
 use crate::validate::ValidationReport;
 
+mod assembly;
 mod checkpoint;
 pub mod drawing;
 pub(crate) mod sizes;
+pub use assembly::{EmbeddedPartDocument, open_bytes_read_only};
 pub use checkpoint::{
     CheckpointEntry, MAX_CHECKPOINT_BYTES, MAX_CHECKPOINT_NAME_CHARS, MAX_CHECKPOINTS,
     checkpoint_name,
@@ -366,6 +368,11 @@ impl Document {
         if let Some(table) = document.sizes()? {
             table.check_model(&objects)?;
         }
+        let assembly = document.assembly()?;
+        if let Some(assembly) = &assembly {
+            assembly.validate(&objects)?;
+        }
+        document.check_assembly_sources(assembly.as_ref())?;
         Ok(document)
     }
 
@@ -666,8 +673,12 @@ impl Document {
         // change that would contradict the accepted row before committing.
         self.write_reading(|document, writer| {
             let result = edit(writer)?;
+            let objects = document.objects()?;
             if let Some(table) = document.sizes()? {
-                table.check_model(&document.objects()?)?;
+                table.check_model(&objects)?;
+            }
+            if let Some(assembly) = document.assembly()? {
+                assembly.validate(&objects)?;
             }
             Ok(result)
         })
@@ -1405,8 +1416,29 @@ impl DocumentWriter<'_> {
     }
 }
 
+/// The spelling SQLite can open. On Windows it hands the name to the system as
+/// it is, and a name over 260 characters needs the extended form. The standard
+/// library adds that form by itself, so every other access already works.
+pub(crate) fn reachable(path: &Path) -> std::borrow::Cow<'_, Path> {
+    // Room for the journal names SQLite appends.
+    const PLAIN: usize = 240;
+    if cfg!(windows)
+        && std::path::absolute(path).is_ok_and(|full| full.as_os_str().len() > PLAIN)
+        && let Some(parent) = path.parent()
+        && let Some(name) = path.file_name()
+        && let Ok(folder) = std::fs::canonicalize(if parent.as_os_str().is_empty() {
+            Path::new(".")
+        } else {
+            parent
+        })
+    {
+        return folder.join(name).into();
+    }
+    path.into()
+}
+
 fn open_connection(path: &Path, flags: OpenFlags) -> Result<Connection> {
-    Connection::open_with_flags(path, flags)
+    Connection::open_with_flags(reachable(path), flags)
         .map_err(|e| CadError::io(format!("opening {}", path.display()), e))
 }
 

@@ -203,6 +203,72 @@ fn a_replaced_missing_or_foreign_file_is_a_typed_conflict_not_an_overwrite() {
 }
 
 #[test]
+fn a_confirmed_replacement_takes_the_place_of_that_file_only() {
+    let f = fixture();
+    let mut session = open(&f);
+    apply(&mut session, f.feature, 22.0);
+    let untouched = bytes(&f.file);
+    let replace = |session: &DocumentSession, path: &std::path::Path| {
+        session
+            .begin_save(SaveTarget::Replace(path.to_path_buf()))
+            .run(&OperationContext::default())
+    };
+
+    // A folder and a read-only file stay, whatever was confirmed.
+    let folder = f.root.path().join("folder.fcad");
+    std::fs::create_dir(&folder).expect("folder");
+    replace(&session, &folder).expect_err("folder");
+    let theirs = f.root.path().join("theirs.fcad");
+    std::fs::write(&theirs, b"theirs").expect("write");
+    let mut rights = std::fs::metadata(&theirs).expect("rights").permissions();
+    let writable = rights.clone();
+    rights.set_readonly(true);
+    std::fs::set_permissions(&theirs, rights).expect("read-only");
+    let failure = replace(&session, &theirs).expect_err("read-only");
+    assert_eq!(failure.kind, SaveFailureKind::Unwritable);
+    assert!(
+        failure.error.to_string().contains("theirs.fcad"),
+        "{failure:?}"
+    );
+    assert_eq!(bytes(&theirs), b"theirs");
+    assert_eq!(session.logical_path(), Some(f.file.as_path()));
+    std::fs::set_permissions(&theirs, writable).expect("writable");
+
+    // The same path through a link replaces the file and keeps the link.
+    #[cfg(unix)]
+    {
+        let link = f.root.path().join("link.fcad");
+        std::os::unix::fs::symlink(&theirs, &link).expect("link");
+        replace(&session, &link).expect("through the link");
+        assert!(std::fs::symlink_metadata(&link).expect("link").is_symlink());
+        std::fs::remove_file(&link).expect("tidy");
+    }
+    let saved = replace(&session, &theirs).expect("replaces");
+    assert_eq!(
+        (saved.kind, saved.path.as_path()),
+        (SaveKind::As, theirs.as_path())
+    );
+    session.record_saved(&saved);
+    assert_eq!(height_of(&theirs), 22.0);
+    assert_eq!(session.logical_path(), Some(theirs.as_path()));
+    assert_eq!(bytes(&f.file), untouched, "the original changed");
+
+    // Its own file, and one that disappeared after the question.
+    apply(&mut session, f.feature, 23.0);
+    let saved = replace(&session, &theirs).expect("its own file");
+    session.record_saved(&saved);
+    assert!(!session.is_dirty());
+    assert_eq!(height_of(&theirs), 23.0);
+    let gone = f.root.path().join("gone.fcad");
+    replace(&session, &gone).expect("a free path");
+    assert_eq!(height_of(&gone), 23.0);
+    only(
+        &f,
+        &["folder.fcad", "gone.fcad", "plate.fcad", "theirs.fcad"],
+    );
+}
+
+#[test]
 fn save_as_refuses_an_occupied_path_and_succeeds_on_a_free_one() {
     let f = fixture();
     let mut session = open(&f);

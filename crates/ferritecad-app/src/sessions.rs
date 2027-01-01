@@ -1064,7 +1064,7 @@ impl Sessions {
         let session = self.session.as_ref()?;
         let kind = match target {
             SaveTarget::InPlace => Kind::Save,
-            SaveTarget::As(_) => Kind::SaveAs,
+            SaveTarget::As(_) | SaveTarget::Replace(_) => Kind::SaveAs,
         };
         let plan = session.begin_save(target);
         self.issued += 1;
@@ -1198,16 +1198,66 @@ impl Sessions {
 
 /// The sentence a person reads for a save that did not publish.
 fn describe_failure(failure: &SaveFailure) -> crate::language::Localized {
-    match failure.kind {
-        SaveFailureKind::Cancelled => {
-            crate::language::text!("Save cancelled; the file was not changed.").into()
+    use crate::language::{Localized, text};
+    use ferritecad_jobs::Conflict;
+    if failure.kind == SaveFailureKind::Cancelled {
+        return text!("Save cancelled; the file was not changed.").into();
+    }
+    let mut cause: Option<&(dyn std::error::Error + 'static)> = Some(&failure.error);
+    while let Some(error) = cause {
+        if let Some(io) = error.downcast_ref::<std::io::Error>() {
+            return refused_write(io);
         }
-        _ => crate::language::Localized::pair(
-            format!("Not saved: {}", failure.error),
-            format!("Не сохранено: {}", failure.error),
+        cause = error.source();
+    }
+    let reason = match failure.kind {
+        SaveFailureKind::Conflict(Conflict::Modified) => {
+            "Файл изменён в другой программе. Выберите «Сохранить как» и укажите другое имя."
+        }
+        SaveFailureKind::Conflict(Conflict::Replaced) => {
+            "Файл заменён другим. Выберите «Сохранить как» и укажите другое имя."
+        }
+        SaveFailureKind::Conflict(Conflict::Missing) => {
+            "Файл перемещён или удалён. Выберите «Сохранить как»."
+        }
+        SaveFailureKind::Busy => "Файл сейчас сохраняется в другом окне. Повторите попытку позже.",
+        SaveFailureKind::Occupied => "Файл уже существует. Выберите другое имя.",
+        SaveFailureKind::Unwritable => {
+            "Файл доступен только для чтения или имеет несколько жёстких ссылок. Выберите «Сохранить как» и укажите другое имя."
+        }
+        SaveFailureKind::Failed => "Не удалось записать файл. Проверьте путь и права на запись.",
+        SaveFailureKind::Cancelled => unreachable!(),
+    };
+    Localized::pair(
+        format!("Not saved: {}", failure.error),
+        format!("Не сохранено. {reason}"),
+    )
+}
+
+fn refused_write(error: &std::io::Error) -> crate::language::Localized {
+    use crate::language::{Localized, text};
+    // A sharing or lock violation has no portable kind.
+    let shared = cfg!(windows) && matches!(error.raw_os_error(), Some(32 | 33));
+    match error.kind() {
+        _ if shared => LOCKED.into(),
+        std::io::ErrorKind::PermissionDenied => LOCKED.into(),
+        std::io::ErrorKind::StorageFull => text!("Not saved: the disk is full.").into(),
+        _ => Localized::pair(
+            format!("Not saved: {error}"),
+            match error.kind() {
+                std::io::ErrorKind::TimedOut => {
+                    "Не сохранено. Время ожидания истекло. Повторите попытку."
+                }
+                std::io::ErrorKind::NotFound => "Не сохранено. Проверьте, существует ли папка.",
+                _ => "Не удалось записать файл. Проверьте путь и права на запись.",
+            },
         ),
     }
 }
+
+const LOCKED: ferritecad_ui::Text = crate::language::text!(
+    "Not saved: another program is using the file, or it is protected. Close it there or use Save As."
+);
 
 // --- workers -----------------------------------------------------------------
 
@@ -1818,6 +1868,61 @@ pub(crate) mod tests {
             })
             .expect("started");
         sessions.finish_save(generation, rx.recv().expect("answer"))
+    }
+
+    #[test]
+    fn a_refused_save_says_why_and_what_to_do() {
+        use std::io::{Error, ErrorKind};
+        let words = |kind: ErrorKind| {
+            describe_failure(&SaveFailure {
+                kind: SaveFailureKind::Failed,
+                error: CadError::io("replacing part.fcad", Error::from(kind)),
+            })
+        };
+        assert_eq!(words(ErrorKind::PermissionDenied), LOCKED.en);
+        assert_eq!(
+            words(ErrorKind::StorageFull),
+            "Not saved: the disk is full."
+        );
+        let other = words(ErrorKind::TimedOut);
+        assert!(
+            other.starts_with("Not saved: ") && !other.contains("replacing"),
+            "{other}"
+        );
+        for kind in [
+            ErrorKind::PermissionDenied,
+            ErrorKind::StorageFull,
+            ErrorKind::TimedOut,
+        ] {
+            let message = words(kind);
+            let russian = message.as_str(ferritecad_ui::Language::Russian);
+            assert!(
+                !russian.contains(|c: char| c.is_ascii_alphabetic()),
+                "{russian}"
+            );
+        }
+    }
+
+    /// A reader that shares the file for reading only, like many viewers.
+    #[cfg(windows)]
+    #[test]
+    fn a_file_held_by_another_program_is_named_as_the_reason() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let f = fixture();
+        let mut sessions = open(&f);
+        accept(&mut sessions, f.feature, 25.0);
+        const FILE_SHARE_READ: u32 = 1;
+        let held = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(FILE_SHARE_READ)
+            .open(&f.file)
+            .expect("held");
+        save(&mut sessions, SaveTarget::InPlace, None);
+        assert_eq!(sessions.status, LOCKED.en);
+        assert!(sessions.can_save());
+        drop(held);
+        save(&mut sessions, SaveTarget::InPlace, None);
+        assert!(!sessions.can_save(), "{}", sessions.status);
     }
 
     #[test]

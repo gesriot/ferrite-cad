@@ -126,6 +126,15 @@ impl Recent {
         }
     }
 
+    /// The folder of the newest entry that still exists.
+    pub(crate) fn folder(&self) -> Option<PathBuf> {
+        self.entries
+            .iter()
+            .filter_map(|entry| entry.path.parent())
+            .find(|folder| folder.is_dir())
+            .map(Path::to_owned)
+    }
+
     pub(crate) fn remember(&mut self, path: Option<&Path>) {
         if let Some(path) = path.and_then(|path| std::path::absolute(path).ok()) {
             let used_ms = SystemTime::now()
@@ -197,6 +206,22 @@ mod tests {
         let expected = recent.entries.clone();
         drop(recent);
         assert_eq!(load(&folder).expect("reload"), expected);
+    }
+
+    #[test]
+    fn dialogs_start_where_the_newest_reachable_document_is() {
+        let root = tempfile::tempdir().expect("folder");
+        let mut recent = Recent::new(None);
+        assert_eq!(recent.folder(), None);
+        let parts = root.path().join("parts");
+        let gone = root.path().join("gone");
+        for folder in [&parts, &gone] {
+            std::fs::create_dir(folder).expect("folder");
+            recent.remember(Some(&folder.join("part.fcad")));
+        }
+        assert_eq!(recent.folder().as_deref(), Some(gone.as_path()));
+        std::fs::remove_dir(&gone).expect("remove");
+        assert_eq!(recent.folder().as_deref(), Some(parts.as_path()));
     }
 
     #[test]

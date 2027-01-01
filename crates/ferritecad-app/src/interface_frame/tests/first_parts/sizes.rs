@@ -28,7 +28,12 @@ impl Lesson {
         let editor = &mut w.creates.sketch.parameters;
         let picker = editor.take_picker().expect("file chooser");
         assert_eq!(picker.action, action);
-        editor.chosen_file(picker, path.to_owned(), &w.sessions);
+        editor.chosen_file(
+            picker,
+            path.to_owned(),
+            &w.sessions,
+            ferritecad_ui::Language::English,
+        );
         self.settle();
     }
 

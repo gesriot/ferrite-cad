@@ -120,7 +120,9 @@ impl Window {
         content: NewDocument,
         upload: Result<()>,
     ) -> Result<()> {
-        self.tabs.room().map_err(CadError::input)?;
+        self.tabs
+            .room()
+            .map_err(|why| CadError::input(why.to_string()))?;
         let (_, candidate) = crate::creates::tests::run_to_completion(
             &mut self.creates,
             &mut self.input,
@@ -715,7 +717,7 @@ fn new_over_unfinished_forms_sets_them_aside_and_gives_them_back_exactly() {
     let refusal = w.create_from_new(content, Ok(())).expect_err("full");
     assert_eq!(
         refusal.to_string(),
-        CadError::input(crate::tabs::full()).to_string()
+        CadError::input(crate::tabs::full().to_string()).to_string()
     );
     let (_, candidate) = crate::creates::tests::run_to_completion(
         &mut w.creates,

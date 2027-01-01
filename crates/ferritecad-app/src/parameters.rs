@@ -97,11 +97,12 @@ impl Editor {
         picker: Picker,
         path: std::path::PathBuf,
         sessions: &sessions::Sessions,
+        lang: ferritecad_ui::Language,
     ) {
         if self.active() {
             self.sizes
                 .files
-                .chosen(picker, path, sessions, &mut self.sizes.message);
+                .chosen(picker, path, sessions, &mut self.sizes.message, lang);
         }
     }
 

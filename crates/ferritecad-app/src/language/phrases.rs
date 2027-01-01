@@ -325,6 +325,15 @@ pub(crate) fn model_tree_name<'a>(lang: Language, name: &'a str) -> Cow<'a, str>
     if let Some(base) = name.strip_suffix(" · not shown") {
         return Cow::Owned(format!("{base} · скрыто"));
     }
+    if let Some(base) = name.strip_suffix(" · source changed") {
+        return Cow::Owned(format!(
+            "{} · исходник изменился",
+            model_tree_name(lang, base)
+        ));
+    }
+    if let Some(base) = name.strip_suffix(" · hidden") {
+        return Cow::Owned(format!("{} · скрыт", model_tree_name(lang, base)));
+    }
     Cow::Borrowed(name)
 }
 
@@ -398,6 +407,51 @@ pub(crate) fn model_tree_note<'a>(lang: Language, note: &'a str) -> Cow<'a, str>
             return Cow::Borrowed("Ветвление истории; проверьте другие объекты и зависимости");
         }
         _ => {}
+    }
+    if let Some((left, right)) = note.split_once(", ")
+        && let Some((inst_str, inst_word)) = left.split_once(' ')
+        && (inst_word == "instance" || inst_word == "instances")
+        && let Some((mate_str, mate_word)) = right.split_once(' ')
+        && (mate_word == "mate" || mate_word == "mates")
+        && let (Ok(insts), Ok(mates)) = (inst_str.parse::<u64>(), mate_str.parse::<u64>())
+    {
+        let inst_label = match plural_ru(insts) {
+            PluralRu::One => format!("{insts} экземпляр"),
+            PluralRu::Few => format!("{insts} экземпляра"),
+            PluralRu::Many => format!("{insts} экземпляров"),
+        };
+        let mate_label = match plural_ru(mates) {
+            PluralRu::One => format!("{mates} сопряжение"),
+            PluralRu::Few => format!("{mates} сопряжения"),
+            PluralRu::Many => format!("{mates} сопряжений"),
+        };
+        return Cow::Owned(format!("{inst_label}, {mate_label}"));
+    }
+    if let Some((comp, rest)) = note.rsplit_once(" · ") {
+        if rest == "6 DOF (ungrounded)" {
+            return Cow::Owned(format!("{comp} · 6 ст. своб. (не закреплён)"));
+        }
+        if matches!(rest, "Grounded" | "Grounded (0 DOF)") {
+            return Cow::Owned(format!("{comp} · Закреплён (0 ст. своб.)"));
+        }
+        if let Some(dof_str) = rest.strip_suffix(" DOF")
+            && dof_str.parse::<u8>().is_ok()
+        {
+            return Cow::Owned(format!("{comp} · {dof_str} ст. своб."));
+        }
+    }
+    if let Some((comp, rest)) = note.split_once(" · ") {
+        let ru_kind = match comp {
+            "Rigid" => Some("Жёсткое"),
+            "Revolute" => Some("Вращательное"),
+            "Slider" => Some("Поступательное"),
+            "Cylindrical" => Some("Цилиндрическое"),
+            "Planar" => Some("Плоское"),
+            _ => None,
+        };
+        if let Some(ru_kind) = ru_kind {
+            return Cow::Owned(format!("{ru_kind} · {rest}"));
+        }
     }
     if let Some(rest) = note.strip_prefix("Missing history reference ") {
         return Cow::Owned(format!("Отсутствует ссылка истории {rest}"));
@@ -1264,6 +1318,26 @@ mod tests {
         assert_eq!(
             model_tree_name(Language::Russian, "Body 1 · rolled back"),
             "Body 1 · откат"
+        );
+        assert_eq!(
+            model_tree_name(Language::Russian, "Screw 1 · hidden · source changed"),
+            "Screw 1 · скрыт · исходник изменился"
+        );
+        assert_eq!(
+            model_tree_note(Language::Russian, "2 instances, 1 mate"),
+            "2 экземпляра, 1 сопряжение"
+        );
+        assert_eq!(
+            model_tree_note(Language::Russian, "Box · Grounded (0 DOF)"),
+            "Box · Закреплён (0 ст. своб.)"
+        );
+        assert_eq!(
+            model_tree_note(Language::Russian, "Lid · 1 DOF"),
+            "Lid · 1 ст. своб."
+        );
+        assert_eq!(
+            model_tree_note(Language::Russian, "Revolute · Frame – Door"),
+            "Вращательное · Frame – Door"
         );
     }
 }

@@ -67,7 +67,7 @@ impl Window {
                 None
             }
             Opening::Refused(reason) => {
-                self.sessions.status = reason.into();
+                self.sessions.status = reason;
                 None
             }
         }

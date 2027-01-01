@@ -66,6 +66,23 @@ impl Lesson {
         answers
     }
 
+    fn capture_variants(&mut self, dir: &Path, name: &str) {
+        for (theme, suffix) in [(egui::Theme::Light, "light"), (egui::Theme::Dark, "dark")] {
+            self.frame.ctx.set_theme(theme);
+            for width in [988, 1280, 1792] {
+                for scale in [1, 2] {
+                    self.save_raw_bgra(
+                        dir,
+                        &format!("ru-{name}-{width}-{suffix}-{scale}x"),
+                        (width, 768),
+                        scale as f32,
+                    );
+                }
+            }
+        }
+        self.frame.ctx.set_theme(egui::Theme::Light);
+    }
+
     fn save_raw_bgra(&mut self, dir: &Path, name: &str, logical: (u32, u32), scale: f32) {
         let width = (logical.0 as f32 * scale).round() as u32;
         let height = (logical.1 as f32 * scale).round() as u32;
@@ -371,7 +388,7 @@ fn russian_first_parts_match_english_stl_volumes_and_sqlite_structure() {
         };
         ru.play_russian(part);
 
-        // 1. Check exported STL volumes in Russian match exact English expectations.
+        // Compare the two actual exports as well as checking the analytic target.
         let expected_volumes = geometry::expected(part, true);
         let stl_names: Vec<&str> = match part {
             "box" => vec!["Plate", "Блок"],
@@ -380,6 +397,12 @@ fn russian_first_parts_match_english_stl_volumes_and_sqlite_structure() {
         for (stem, want) in stl_names.into_iter().zip(expected_volumes.iter().copied()) {
             let stl_path = ru.files.path().join(format!("{stem}.stl"));
             let mesh_volume = geometry::closed(&stl_path);
+            let en_stem = if stem == "Блок" { "Box" } else { stem };
+            let english = geometry::closed(&en.files.path().join(format!("{en_stem}.stl")));
+            assert!(
+                (mesh_volume - english).abs() <= english * 1e-7,
+                "{stem}: {mesh_volume} vs {english}"
+            );
             assert!(
                 (mesh_volume - want).abs() < want * 0.005,
                 "{part} Russian STL {stem}.stl volume {mesh_volume} vs expected {want}"
@@ -470,17 +493,9 @@ fn capture_russian_interface_screenshots() {
     creates::finish_shown(&mut w.creates, &mut w.input, Ok(()));
     lesson.frame.viewport_ready = false;
 
-    // 3. Model ribbon at 988, 1280, 1792 (Light 1x), plus 1280 Dark 1x, 1280 Light 2x, 988 Dark 2x.
-    lesson.save_raw_bgra(&dir, "ru-model-988-light", (988, 720), 1.0);
-    lesson.save_raw_bgra(&dir, "ru-model-1280-light", (1280, 800), 1.0);
-    lesson.save_raw_bgra(&dir, "ru-model-1792-light", (1792, 900), 1.0);
-    lesson.frame.ctx.set_theme(egui::Theme::Dark);
-    lesson.save_raw_bgra(&dir, "ru-model-1280-dark", (1280, 800), 1.0);
-    lesson.save_raw_bgra(&dir, "ru-model-988-dark-2x", (988, 720), 2.0);
-    lesson.frame.ctx.set_theme(egui::Theme::Light);
-    lesson.save_raw_bgra(&dir, "ru-model-1280-light-2x", (1280, 800), 2.0);
+    lesson.capture_variants(&dir, "model");
 
-    // 4. Form 1 (988pt Light & 1280pt Dark): Sketch mode + Patterns/Offset panel
+    // Sketch mode + Patterns/Offset panel
     {
         let w = &mut lesson.frame.window;
         let path_now = w.sessions.export_path().expect("path");
@@ -498,14 +513,11 @@ fn capture_russian_interface_screenshots() {
             sketch_id,
             Language::Russian,
         ));
-        lesson.frame.ctx.set_theme(egui::Theme::Light);
-        lesson.save_raw_bgra(&dir, "ru-form-sketch-988-light", (988, 720), 1.0);
-        lesson.frame.ctx.set_theme(egui::Theme::Dark);
-        lesson.save_raw_bgra(&dir, "ru-form-sketch-1280-dark", (1280, 800), 1.0);
+        lesson.capture_variants(&dir, "form-sketch");
         lesson.frame.window.creates.sketch.dismiss();
     }
 
-    // 5. Form 2 (988pt Light & 988pt Light 2x): Thread form on Washer
+    // Thread form on Washer
     {
         let w = &mut lesson.frame.window;
         let path_now = w.sessions.export_path().expect("path");
@@ -523,13 +535,11 @@ fn capture_russian_interface_screenshots() {
             None,
             ferritecad_ui::ModelEdit::Thread,
         ));
-        lesson.frame.ctx.set_theme(egui::Theme::Light);
-        lesson.save_raw_bgra(&dir, "ru-form-thread-988-light", (988, 720), 1.0);
-        lesson.save_raw_bgra(&dir, "ru-form-thread-988-light-2x", (988, 720), 2.0);
+        lesson.capture_variants(&dir, "form-thread");
         lesson.frame.window.creates.sketch.dismiss();
     }
 
-    // 6. Form 3 (988pt Light & 988pt Dark): Snap form (longest dimensional labels + strain note)
+    // Snap form (longest dimensional labels + strain note)
     {
         let w = &mut lesson.frame.window;
         let path_now = w.sessions.export_path().expect("path");
@@ -547,24 +557,20 @@ fn capture_russian_interface_screenshots() {
             None,
             ferritecad_ui::ModelEdit::Snap,
         ));
-        lesson.frame.ctx.set_theme(egui::Theme::Light);
-        lesson.save_raw_bgra(&dir, "ru-form-snap-988-light", (988, 720), 1.0);
-        lesson.frame.ctx.set_theme(egui::Theme::Dark);
-        lesson.save_raw_bgra(&dir, "ru-form-snap-988-dark", (988, 720), 1.0);
+        lesson.capture_variants(&dir, "form-snap");
         lesson.frame.window.creates.sketch.dismiss();
     }
 
-    // 7. Form 4 (988pt Light): Parameters dialog
+    // Parameters dialog
     {
         let w = &mut lesson.frame.window;
         let source = w.scene.edit_source.as_ref().expect("source");
         assert!(w.creates.sketch.parameters.begin(source));
-        lesson.frame.ctx.set_theme(egui::Theme::Light);
-        lesson.save_raw_bgra(&dir, "ru-form-params-988-light", (988, 720), 1.0);
+        lesson.capture_variants(&dir, "form-params");
         lesson.frame.window.creates.sketch.dismiss();
     }
 
-    // 8. Form 5 (988pt Light & 1280pt Light): Hole form on Plate with point sketch
+    // Hole form on Plate with point sketch
     {
         let Some(mut hole_lesson) = Lesson::new() else {
             return;
@@ -588,7 +594,6 @@ fn capture_russian_interface_screenshots() {
             hole_lesson.step_ru("plate", step);
             hole_lesson.settle();
         }
-        hole_lesson.save_raw_bgra(&dir, "ru-form-hole-988-light", (988, 720), 1.0);
-        hole_lesson.save_raw_bgra(&dir, "ru-form-hole-1280-light", (1280, 800), 1.0);
+        hole_lesson.capture_variants(&dir, "form-hole");
     }
 }

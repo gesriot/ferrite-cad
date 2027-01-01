@@ -35,48 +35,47 @@ at (8, 28) and (28, 8). Closing a triangle would give it the wrong input.
 
 ## Fill the corner
 
-8. Choose **Rib…** in Create. The panel shows **1 line** and a thickness of 3 mm.
-9. Click **Negative**. The rib will grow from the end face into the width of the bracket.
-10. Press **Enter** to apply. A triangle fills the inside corner.
+8. Choose **Rib…** in Create. The panel shows **1 line** and a thickness of 3 mm. The sketch lies on the end face, so **Negative** is already selected and the rib grows into the width of the bracket.
+9. Press **Enter** to apply. A triangle fills the inside corner.
 
 ![A triangular rib spanning the two inner walls](../images/bracket-rib.png)
 
-11. Switch to **View**. The orientation buttons appear.
-12. Choose **Iso**. The front of the long leg faces you.
-13. Switch to **Model**. The modelling tools return.
+10. Switch to **View**. The orientation buttons appear.
+11. Choose **Iso**. The front of the long leg faces you.
+12. Switch to **Model**. The modelling tools return.
 
 ## Drill a pair of holes
 
-14. Pick the **front face** of the long leg near its free end. The 50 × 24 rectangle lights up.
-15. Choose **New sketch…**. The rectangle faces you with the origin at its lower left.
-16. Choose **Point**. The point tool lights up.
-17. Place the first point on the front at `38, 6`. One centre appears near the lower right.
-18. Place the second point on the front at `38, 18`. Two centres line up 12 mm apart.
-19. Press **H** to finish the sketch and open Hole. The panel counts two holes. You can also choose Finish and then Hole.
-20. Click **Custom**. The list offers clearance and tapped holes.
-21. Click **Clearance for M5**. Check **Normal**, diameter 5.5 mm, **Through all** and **Simple**. The direction reads **Into part**.
-22. Click **Apply**. Two circles open through the front face.
-23. Switch to **View**. The orientation buttons return.
-24. Choose **Iso**. Both openings and the rib are visible.
-25. Switch to **Model**. The feature tree remains on the left.
+13. Pick the **front face** of the long leg near its free end. The 50 × 24 rectangle lights up.
+14. Choose **New sketch…**. The rectangle faces you with the origin at its lower left.
+15. Choose **Point**. The point tool lights up.
+16. Place the first point on the front at `38, 6`. One centre appears near the lower right.
+17. Place the second point on the front at `38, 18`. Two centres line up 12 mm apart.
+18. Press **H** to finish the sketch and open Hole. The panel counts two holes. You can also choose Finish and then Hole.
+19. Click **Custom**. The list offers clearance and tapped holes.
+20. Click **Clearance for M5**. Check **Normal**, diameter 5.5 mm, **Through all** and **Simple**. The direction reads **Into part**.
+21. Click **Apply**. Two circles open through the front face.
+22. Switch to **View**. The orientation buttons return.
+23. Choose **Iso**. Both openings and the rib are visible.
+24. Switch to **Model**. The feature tree remains on the left.
 
 ## Thicken the rib
 
-26. Select **Rib 1 · Rib** in the tree. Its row lights up.
-27. Press **Enter**. The rib settings open.
-28. Type `4` over the selected thickness. The field shows the new width.
-29. Press **Enter** to apply. The rib is thicker and both holes remain open.
+25. Select **Rib 1 · Rib** in the tree. Its row lights up.
+26. Press **Enter**. The rib settings open.
+27. Type `4` over the selected thickness. The field shows the new width.
+28. Press **Enter** to apply. The rib is thicker and both holes remain open.
 
 ![A 4 mm rib and two through holes in the long leg](../images/bracket.png)
 
 ## Save and print
 
-30. Click **Save**. A file dialog opens.
-31. Save as `bracket.fcad`. The tab loses its asterisk.
-32. Click **File**. The export commands appear.
-33. Click **Export STL…**. The only body is checked.
-34. Click **Save STL…**. A file dialog opens.
-35. Write `bracket.stl`. The file appears in the chosen folder.
+29. Click **Save**. A file dialog opens.
+30. Save as `bracket.fcad`. The tab loses its asterisk.
+31. Click **File**. The export commands appear.
+32. Click **Export STL…**. The only body is checked.
+33. Click **Save STL…**. A file dialog opens.
+34. Write `bracket.stl`. The file appears in the chosen folder.
 
 In your slicer, put the L-shaped end with the rib flat on the bed.
 Check the first layer for the triangle and the layer preview for two

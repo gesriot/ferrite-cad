@@ -163,7 +163,10 @@ impl LiveModel {
     pub fn exchange(&mut self) {
         let mut next = self.candidate.take().expect("prepared revision");
         if let Some(mut old) = self.accepted.take() {
-            let needed: BTreeSet<_> = next.shapes.values().copied().collect();
+            let mut needed: BTreeSet<_> = next.shapes.values().copied().collect();
+            if let Some(asm) = &next.assembly {
+                needed.extend(asm.components.values().filter_map(|c| c.shape));
+            }
             let (shared, obsolete): (Vec<_>, Vec<_>) =
                 old.owned.into_iter().partition(|h| needed.contains(h));
             old.owned = obsolete;

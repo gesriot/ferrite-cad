@@ -163,6 +163,9 @@ else):
 
 | English | Russian | Notes |
 | --- | --- | --- |
+| Assembly / Instance / Mate | Сборка / Экземпляр / Сопряжение | Read-only assembly rows |
+| Grounded / Ungrounded | Закреплён / Не закреплён | Instance mobility |
+| Rigid / Revolute / Slider / Cylindrical / Planar | Жёсткое / Вращательное / Поступательное / Цилиндрическое / Плоское | Mate types |
 | Body | Тело (tree kind: тело) | |
 | solid | твёрдое тело | |
 | Sketch | Эскиз (tree kind: эскиз) | |
@@ -193,14 +196,14 @@ else):
 | Blind / Symmetric / Through all / Up to next | На глубину / Симметрично / Насквозь / До ближайшей | Extrude and hole extents |
 | Up to face / Up to vertex | До грани / До вершины | Referenced end conditions |
 | New body / Add / Cut / Intersect | Новое тело / Добавить / Вырезать / Пересечение | Solid operations |
-| Flip direction / Into part / Out of part | Сменить сторону / В деталь / Из детали | Direction controls |
+| Flip direction / Into part / Out of part | Сменить сторону / Внутрь детали / Из детали | Direction controls |
 | Along normal / Against normal | По нормали / Против нормали | Datum-plane directions |
 | Inward / Outward / Both sides / Whole part | Внутрь / Наружу / Обе стороны / Вся деталь | Shell, offset and rib modes |
 | Custom / Clearance for M… / Tapped M… | Свой / Под винт M… / Резьбовое M… | Hole presets (ISO designations stay M…) |
 | Simple / Counterbore / Countersink | Простое / Цековка / Зенковка | Hole head types |
 | Flat / Drill | Плоское / Сверло | Blind hole bottom |
-| Shaft / Hole / Modeled / Designation only | Вал / Отверстие / В модели / Только обозначение | Thread options |
-| Left-handed / Other end / Gap per side | Левая / С другой стороны / Зазор на сторону | Thread options |
+| Shaft / Hole / Modeled / Designation only | Вал / Отверстие / Модельная / Условная | Thread options |
+| Left-handed / Other end / Gap per side | Левая / С другого конца / Зазор на сторону | Thread options |
 | Linear / Circular / Along curve / Mirror | Линейный / Круговой / По кривой / Зеркало | Pattern types |
 | Translate / Rotate / Align / Compensate for shrinkage | Перенос / Поворот / Совместить / Учёт усадки | Move / Copy / Scale options |
 | Parameters / Expression / Value / Consumers / Sizes | Параметры / Выражение / Значение / Используется в / Размеры | Parameter and size-table dialog |

@@ -101,9 +101,10 @@ impl App {
                         crate::language::text!("Finish the open form before dropping a STEP file.")
                             .into();
                 } else {
+                    let lang = self.language();
                     let step = &mut self.creates.sketch.step;
                     step.import(source.map(|s| s.version));
-                    step.chosen(path);
+                    step.chosen(path, lang);
                 }
             }
             None => return,

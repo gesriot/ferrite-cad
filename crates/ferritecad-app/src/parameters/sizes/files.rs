@@ -180,6 +180,7 @@ impl Files {
         path: PathBuf,
         sessions: &Sessions,
         message: &mut String,
+        lang: ferritecad_ui::Language,
     ) {
         if sessions.tab().key() != picker.tab
             || sessions
@@ -197,7 +198,8 @@ impl Files {
                     .extension()
                     .is_some_and(|s| s.eq_ignore_ascii_case("csv"))
                 {
-                    *message = "Choose a filename ending in .csv.".into();
+                    *message =
+                        crate::language::tr!(lang, "Choose a filename ending in .csv.").into();
                     return;
                 }
                 match ferritecad_jobs::path_entry_exists(&path) {

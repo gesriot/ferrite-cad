@@ -190,7 +190,9 @@ impl Window {
 
     /// A new document (`App::create_new` after its room check): no file.
     fn create(&mut self, content: ferritecad_jobs::NewDocument) -> Result<()> {
-        self.tabs.room().map_err(CadError::input)?;
+        self.tabs
+            .room()
+            .map_err(|why| CadError::input(why.to_string()))?;
         let (scene, tab) = match self.drawn {
             Drawn::Native => {
                 create_for_view(self.private.path(), content, &OperationContext::default())?

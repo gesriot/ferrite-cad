@@ -492,6 +492,15 @@ where
     // back in one place whatever the outcome.
     let output = (|| -> Result<S::Output> {
         let objects = document.objects()?;
+        let assembly = document.assembly()?;
+        let claimed_bodies = assembly
+            .as_ref()
+            .map(ferritecad_document::Assembly::claimed_bodies)
+            .unwrap_or_default();
+        let claimed_steps = assembly
+            .as_ref()
+            .map(ferritecad_document::Assembly::claimed_step_imports)
+            .unwrap_or_default();
         let consumed = ferritecad_document::consumed_bodies(&objects);
         let usage = ferritecad_document::StepUse::of(&objects, |id| built.shape(id).is_some())?;
         sink.opened(document, &objects, built, kernel)?;
@@ -500,20 +509,43 @@ where
         let mut registry = Registry::default();
         let mut nodes = 0usize;
 
+        let used_assembly_components: BTreeSet<ObjectId> = built
+            .assembly()
+            .map(|eval_asm| {
+                eval_asm
+                    .instance_order
+                    .iter()
+                    .filter_map(|id| eval_asm.instances.get(id))
+                    .filter(|inst| inst.visible)
+                    .map(|inst| inst.component)
+                    .collect()
+            })
+            .unwrap_or_default();
+
         // Counted before anything is described, so each one can say what
         // fraction of the work it is. An object that holds nothing is not part
         // of the count: the bar would stall on it and then jump.
-        let holds_geometry = objects.iter().filter(|object| draws(object)).count();
+        let holds_geometry = objects
+            .iter()
+            .filter(|object| {
+                !claimed_bodies.contains(&object.id)
+                    && !claimed_steps.contains(&object.id)
+                    && draws(object)
+            })
+            .count()
+            + used_assembly_components.len();
         let mut done = 0usize;
 
         for object in &objects {
             context.check_cancelled()?;
+            let unclaimed =
+                !claimed_bodies.contains(&object.id) && !claimed_steps.contains(&object.id);
             let scoped = phase(
                 describing,
                 done as f64 / holds_geometry.max(1) as f64,
                 (done + 1) as f64 / holds_geometry.max(1) as f64,
             );
-            if draws(object) {
+            if unclaimed && draws(object) {
                 done += 1;
             }
 
@@ -522,7 +554,9 @@ where
                     // A body with no tip feature is empty by definition rather
                     // than broken: nothing has been built into it yet.
                     // One used by a Combine has no result of its own to miss.
-                    if body.shown_feature().is_none()
+                    // One claimed by an assembly is emitted through its instances below.
+                    if claimed_bodies.contains(&object.id)
+                        || body.shown_feature().is_none()
                         || consumed.contains(&object.id)
                         || (matches!(
                             built.status(object.id),
@@ -631,6 +665,9 @@ where
                 }
 
                 ObjectPayload::ImportedStep(stored) => {
+                    if claimed_steps.contains(&object.id) {
+                        continue;
+                    }
                     let remaining = usage.remaining(object.id, stored);
                     let visible = remaining.as_ref().unwrap_or(&stored.scene);
                     if remaining.is_some() && visible.instances.is_empty() {
@@ -758,6 +795,200 @@ where
                 }
 
                 _ => continue,
+            }
+        }
+
+        if let (Some(asm), Some(eval_asm)) = (&assembly, built.assembly()) {
+            let step_by_id: BTreeMap<ObjectId, &ferritecad_document::ImportedStep> = objects
+                .iter()
+                .filter_map(|o| match &o.payload {
+                    ObjectPayload::ImportedStep(step) => Some((o.id, step)),
+                    _ => None,
+                })
+                .collect();
+            let mut comp_defs: BTreeMap<ObjectId, usize> = BTreeMap::new();
+            for comp in &asm.components {
+                if !used_assembly_components.contains(&comp.id) {
+                    continue;
+                }
+                context.check_cancelled()?;
+                let scoped = phase(
+                    describing,
+                    done as f64 / holds_geometry.max(1) as f64,
+                    (done + 1) as f64 / holds_geometry.max(1) as f64,
+                );
+                done += 1;
+
+                let eval_comp = eval_asm.components.get(&comp.id).ok_or_else(|| {
+                    CadError::topology(format!(
+                        "assembly component '{}' ({}) was not evaluated",
+                        comp.name, comp.id
+                    ))
+                })?;
+                let cached = sink.cached_body(comp.id, eval_comp.key);
+                let solids = match &cached {
+                    Some(drawing) => Some(drawing.solids),
+                    None => eval_comp
+                        .shape
+                        .map(|shape| kernel.solid_count(shape))
+                        .transpose()?
+                        .map(u32::try_from)
+                        .transpose()
+                        .map_err(|_| CadError::kernel("solid count exceeds scene capacity"))?,
+                };
+                let (item, seen) = match &comp.source {
+                    ferritecad_document::ComponentSource::LocalBody { body } => (
+                        SceneItem::Body(*body),
+                        Seen {
+                            name: Some(comp.name.clone()),
+                            solids,
+                            ..Seen::default()
+                        },
+                    ),
+                    ferritecad_document::ComponentSource::StepDefinition {
+                        import,
+                        definition_key,
+                        ..
+                    } => {
+                        let step = step_by_id.get(import).ok_or_else(|| {
+                            CadError::topology(format!(
+                                "assembly component '{}' references missing STEP import {import}",
+                                comp.name
+                            ))
+                        })?;
+                        (
+                            SceneItem::Imported(ImportedDefinitionRef::new(
+                                step.source,
+                                definition_key.clone(),
+                            )?),
+                            Seen {
+                                name: Some(comp.name.clone()),
+                                source_file: file_name_of(step.source_name.as_deref()),
+                                solids,
+                                source_unit: Some(step.scene.source_unit.clone()),
+                                schema: Some(step.scene.schema.clone()),
+                            },
+                        )
+                    }
+                    ferritecad_document::ComponentSource::ExternalPart {
+                        source,
+                        source_name,
+                        body,
+                        ..
+                    } => (
+                        SceneItem::Imported(ImportedDefinitionRef::new(
+                            *source,
+                            format!("fcad.body.{body}"),
+                        )?),
+                        Seen {
+                            name: Some(comp.name.clone()),
+                            source_file: file_name_of(source_name.as_deref()),
+                            solids,
+                            ..Seen::default()
+                        },
+                    ),
+                };
+                let (definition, first) = registry.register(item, seen)?;
+                comp_defs.insert(comp.id, definition);
+
+                if first {
+                    let degraded = match comp.source {
+                        ferritecad_document::ComponentSource::LocalBody { body } => built
+                            .report()
+                            .degraded_bodies
+                            .into_iter()
+                            .find(|b| b.id == body),
+                        _ => None,
+                    };
+                    if eval_comp.error.is_some()
+                        || (sink.exports_geometry() && degraded.is_some())
+                        || eval_comp.shape.is_none()
+                    {
+                        let reason = eval_comp.error.clone().unwrap_or_else(|| {
+                            format!(
+                                "component {} ({}) has no built solid{}",
+                                comp.name,
+                                comp.id,
+                                degraded
+                                    .map(|b| format!("; caused by {}", b.cause))
+                                    .unwrap_or_default()
+                            )
+                        });
+                        registry.omit(
+                            definition,
+                            GeometryOmission {
+                                diagnostic: Diagnostic {
+                                    stage: Stage::Validation,
+                                    severity: Severity::Fail,
+                                    entity: comp.id.to_string(),
+                                    message: reason.clone(),
+                                },
+                                reason,
+                            },
+                        )?;
+                        sink.definition(
+                            definition,
+                            Geometry::Omitted(TessellationRefusal::UnbuiltBody),
+                        )?;
+                    } else if let Some(shape) = eval_comp.shape {
+                        let mesh = match cached {
+                            Some(drawing) => BodyMesh::Reused(drawing),
+                            None if !sink.exports_geometry() => {
+                                BodyMesh::New(kernel.tessellate_for_view(shape, params, &scoped)?)
+                            }
+                            None => BodyMesh::New(kernel.tessellate(shape, params, &scoped)?),
+                        };
+                        registry.meshed(definition)?;
+                        sink.draw_body(
+                            definition,
+                            comp.id,
+                            eval_comp.key,
+                            solids.expect("counted component shape"),
+                            mesh,
+                        )?;
+                    }
+                }
+            }
+
+            for inst_id in &eval_asm.instance_order {
+                let Some(inst) = eval_asm.instances.get(inst_id) else {
+                    continue;
+                };
+                if !inst.visible {
+                    continue;
+                }
+                let definition = *comp_defs.get(&inst.component).ok_or_else(|| {
+                    CadError::topology(format!(
+                        "assembly instance '{}' references unregistered component {}",
+                        inst.name, inst.component
+                    ))
+                })?;
+                let comp = asm.component(inst.component).ok_or_else(|| {
+                    CadError::topology(format!(
+                        "assembly instance '{}' references unknown component {}",
+                        inst.name, inst.component
+                    ))
+                })?;
+                let eval_comp = &eval_asm.components[&inst.component];
+                let colour = match comp.source {
+                    ferritecad_document::ComponentSource::LocalBody { body } => usage.colour(body),
+                    _ => eval_comp.colour,
+                };
+                sink.node(&PreparedNode {
+                    definition,
+                    parent: None,
+                    local: inst.world,
+                    world: inst.world,
+                    structural: false,
+                    name: Some(inst.name.clone()),
+                    identity: NodeIdentity::Occurrence(inst.id),
+                    colour_source: if colour.is_some() {
+                        ColourSource::Definition
+                    } else {
+                        ColourSource::None
+                    },
+                    colour: colour.unwrap_or_default(),
+                })?;
             }
         }
 

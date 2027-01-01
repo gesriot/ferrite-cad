@@ -23,9 +23,9 @@ pub(crate) enum Outcome {
     /// A tab already names that file (by any name): nothing was read again.
     AlreadyOpen,
     /// Read and refused: the file, its document or its picture.
-    Failed(String),
+    Failed(crate::language::Localized),
     /// Not read: the window was full, or the person cancelled.
-    NotOpened(String),
+    NotOpened(crate::language::Localized),
 }
 
 /// A Reopen in progress: the list as it was offered, how far it got, and the
@@ -158,7 +158,9 @@ impl Restores {
                 true
             }
             None => {
-                run.outcomes[index] = Some(Outcome::Failed("the reading did not start".to_owned()));
+                run.outcomes[index] = Some(Outcome::Failed(
+                    crate::language::text!("the reading did not start").into(),
+                ));
                 false
             }
         }
@@ -198,9 +200,9 @@ impl Restores {
         };
         match shown {
             Some(Ok(())) => run.outcomes[index] = Some(Outcome::Opened),
-            Some(Err(message)) => run.outcomes[index] = Some(Outcome::Failed(message)),
+            Some(Err(message)) => run.outcomes[index] = Some(Outcome::Failed(message.into())),
             None => {
-                self.stop("the reading was cancelled");
+                self.stop(crate::language::text!("the reading was cancelled"));
                 return false;
             }
         }
@@ -211,15 +213,15 @@ impl Restores {
     /// the file being read and the rest are not opened; nothing more is shown.
     pub(crate) fn cancel(&mut self) {
         if self.run.is_some() {
-            self.stop("cancelled");
+            self.stop(crate::language::text!("cancelled"));
         }
     }
 
-    fn stop(&mut self, why: &str) {
+    fn stop(&mut self, why: ferritecad_ui::Text) {
         if let Some(run) = &mut self.run {
             run.waiting = None;
             for outcome in run.outcomes.iter_mut().filter(|outcome| outcome.is_none()) {
-                *outcome = Some(Outcome::NotOpened(why.to_owned()));
+                *outcome = Some(Outcome::NotOpened(why.into()));
             }
         }
         self.end();
@@ -295,16 +297,7 @@ impl Restores {
             ));
             for (path, outcome) in set.paths.iter().zip(outcomes) {
                 if let Some(Outcome::Failed(why) | Outcome::NotOpened(why)) = outcome {
-                    let why = match why.as_str() {
-                        "cancelled" => crate::language::tr!(lang, "cancelled"),
-                        "the reading did not start" => {
-                            crate::language::tr!(lang, "the reading did not start")
-                        }
-                        "the reading was cancelled" => {
-                            crate::language::tr!(lang, "the reading was cancelled")
-                        }
-                        other => other,
-                    };
+                    let why = why.as_str(lang);
                     lines.push(crate::language::phrases::reopen_not_opened(
                         lang,
                         &display_name(path),

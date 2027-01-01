@@ -365,8 +365,16 @@ pub(crate) const CATALOG: &[(&str, &str)] = &[
         "Выберите грань исходного тела.",
     ),
     (
+        "Choose a file with a UTF-8 path.",
+        "Выберите файл с путём в кодировке UTF-8.",
+    ),
+    (
         "Choose a filename ending in .3mf.",
         "Выберите имя файла с расширением .3mf.",
+    ),
+    (
+        "Choose a filename ending in .csv.",
+        "Укажите имя файла с расширением .csv.",
     ),
     ("Choose a font", "Выберите шрифт"),
     ("Choose a font.", "Выберите шрифт."),
@@ -424,6 +432,7 @@ pub(crate) const CATALOG: &[(&str, &str)] = &[
     ),
     ("Choose at least one body.", "Выберите хотя бы одно тело."),
     ("Choose at least one face.", "Выберите хотя бы одну грань."),
+    ("Choose at least one view.", "Выберите хотя бы один вид."),
     (
         "Choose at least two sketches.",
         "Выберите не менее двух эскизов.",
@@ -514,10 +523,7 @@ pub(crate) const CATALOG: &[(&str, &str)] = &[
         "Щёлкните цилиндрический вал или стенку отверстия.",
     ),
     ("Click a face for a profile", "Щёлкните грань для контура"),
-    (
-        "Click a face in the viewport",
-        "Нажмите на грань в области модели",
-    ),
+    ("Click a face in the viewport", "Щёлкните грань"),
     (
         "Click a face on an unconverted STEP part first.",
         "Сначала выберите грань на непреобразованной детали STEP.",
@@ -552,10 +558,7 @@ pub(crate) const CATALOG: &[(&str, &str)] = &[
         "Click a vertex, circle centre or sketch point. Enter offsets for linked points.",
         "Щёлкните вершину, центр окружности или точку эскиза. Смещение задайте в таблице.",
     ),
-    (
-        "Click an edge in the viewport",
-        "Нажмите на ребро в области модели",
-    ),
+    ("Click an edge in the viewport", "Щёлкните ребро"),
     (
         "Click an edge or its start vertex.",
         "Выберите ребро или его начальную вершину.",
@@ -602,7 +605,7 @@ pub(crate) const CATALOG: &[(&str, &str)] = &[
     ),
     (
         "Click the model to choose geometry.",
-        "Нажмите на модель, чтобы выбрать геометрию.",
+        "Щёлкните модель, чтобы выбрать геометрию.",
     ),
     (
         "Click the mounting face for the hook.",
@@ -610,7 +613,7 @@ pub(crate) const CATALOG: &[(&str, &str)] = &[
     ),
     (
         "Click the start vertex in the viewport",
-        "Нажмите на начальную вершину в области модели",
+        "Щёлкните начальную вершину",
     ),
     (
         "Click the wall again or drag Slide to move the hook.",
@@ -1492,6 +1495,14 @@ pub(crate) const CATALOG: &[(&str, &str)] = &[
     ("None", "Нет"),
     ("Normal", "Нормальная"),
     ("Normal (fit)", "Средняя"),
+    (
+        "Not saved: another program is using the file, or it is protected. Close it there or use Save As.",
+        "Не сохранено. Файл занят другой программой или защищён. Закройте его там или выберите «Сохранить как».",
+    ),
+    (
+        "Not saved: the disk is full.",
+        "Не сохранено. На диске нет места.",
+    ),
     ("Note text", "Текст выноски"),
     ("Number or formula", "Число или формула"),
     ("Numbers only", "Только числа"),

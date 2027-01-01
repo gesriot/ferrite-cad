@@ -58,11 +58,24 @@ pub(crate) struct Form {
     fixed_scale: bool,
     work: Option<Work>,
     ready: Option<(Arc<Drawing>, egui::TextureHandle)>,
-    message: String,
+    message: crate::language::Localized,
     save: bool,
     create: bool,
     allow_sheet: bool,
     close: bool,
+}
+
+pub(crate) fn drawing_error(error: &CadError) -> crate::language::Localized {
+    let ru = match error {
+        CadError::Unsupported { message }
+            if message
+                == "A drawing of an assembly is not available yet. Choose the bodies to draw." =>
+        {
+            "Чертёж всей сборки пока недоступен. Выберите тела для чертежа."
+        }
+        _ => "Не удалось построить чертёж. Проверьте выбранные тела и виды.",
+    };
+    crate::language::Localized::pair(error.to_string(), ru)
 }
 
 impl Form {
@@ -76,7 +89,7 @@ impl Form {
             fixed_scale: false,
             work: None,
             ready: None,
-            message: String::new(),
+            message: Default::default(),
             save: false,
             create: false,
             allow_sheet: false,
@@ -92,12 +105,15 @@ impl Form {
         let scale = match drawing::scale(&self.scale) {
             Ok(scale) => scale,
             Err(error) => {
-                self.message = error.to_string();
+                self.message = crate::language::Localized::pair(
+                    error.to_string(),
+                    "Укажите положительный масштаб, например 1:2.",
+                );
                 return;
             }
         };
         if self.options.views.is_empty() {
-            self.message = "Choose at least one view.".into();
+            self.message = crate::language::text!("Choose at least one view.").into();
             return;
         }
         self.options.scale = scale;
@@ -147,8 +163,10 @@ impl Form {
                     ctx.load_texture("drawing", image, egui::TextureOptions::LINEAR),
                 ));
             }
-            Ok(Err(error)) => self.message = error.to_string(),
-            Err(_) => self.message = "Could not calculate the drawing.".into(),
+            Ok(Err(error)) => self.message = drawing_error(&error),
+            Err(_) => {
+                self.message = crate::language::text!("Could not calculate the drawing.").into()
+            }
         }
     }
 
@@ -341,7 +359,7 @@ impl Form {
                             self.options.scale = scale;
                             self.create = true;
                         }
-                        Err(e) => self.message = e.to_string(),
+                        Err(e) => self.message = drawing_error(&e),
                     }
                 }
                 if ui.button(crate::language::tr!(lang, "Cancel")).clicked() {
@@ -377,7 +395,7 @@ impl Form {
                             );
                     }
                 } else if !self.message.is_empty() {
-                    ui.colored_label(ui.visuals().error_fg_color, &self.message);
+                    ui.colored_label(ui.visuals().error_fg_color, self.message.as_str(lang));
                 }
             });
         });

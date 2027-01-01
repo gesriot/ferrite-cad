@@ -742,8 +742,12 @@ fn cancel_late_answers_and_a_full_window_never_revive_or_mix_a_reopen() {
         restores.outcomes(),
         [
             Some(Outcome::Opened),
-            Some(Outcome::NotOpened("cancelled".to_owned())),
-            Some(Outcome::NotOpened("cancelled".to_owned())),
+            Some(Outcome::NotOpened(
+                crate::language::text!("cancelled").into()
+            )),
+            Some(Outcome::NotOpened(
+                crate::language::text!("cancelled").into()
+            )),
         ]
     );
     assert_eq!(w.tabs.order(), [a], "A stays open");

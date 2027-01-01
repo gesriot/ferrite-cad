@@ -344,6 +344,104 @@ impl ModelTree {
             unbuilt_features: 0,
         }
     }
+
+    /// Appends read-only Assembly -> Instances and Mates rows to the model tree.
+    pub fn append_assembly(
+        &mut self,
+        assembly: &crate::Assembly,
+        statuses: &BTreeMap<ObjectId, crate::ExternalSourceStatus>,
+    ) {
+        let root: ModelRowId = (assembly.id, None, None);
+        let summary = format!(
+            "{} {}, {} {}",
+            assembly.instances.len(),
+            if assembly.instances.len() == 1 {
+                "instance"
+            } else {
+                "instances"
+            },
+            assembly.mates.len(),
+            if assembly.mates.len() == 1 {
+                "mate"
+            } else {
+                "mates"
+            },
+        );
+        self.rows.push(ModelTreeRow {
+            id: root,
+            parent: None,
+            depth: 0,
+            name: assembly.name.clone(),
+            kind: "Assembly".to_owned(),
+            note: summary,
+            input_hint: None,
+            solid_count: None,
+        });
+
+        let analysis = assembly.analyze_tree().ok();
+        let comp_names: BTreeMap<ObjectId, &str> = assembly
+            .components
+            .iter()
+            .map(|c| (c.id, c.name.as_str()))
+            .collect();
+        let inst_names: BTreeMap<ferritecad_types::OccurrenceId, &str> = assembly
+            .instances
+            .iter()
+            .map(|i| (i.id, i.name.as_str()))
+            .collect();
+
+        for inst in &assembly.instances {
+            let inst_obj =
+                ObjectId::from_bytes(inst.id.to_bytes()).expect("OccurrenceId is UUIDv7");
+            let mut name = inst.name.clone();
+            if !inst.visible {
+                name.push_str(" · not shown");
+            }
+            if statuses.get(&inst.component) == Some(&crate::ExternalSourceStatus::ChangedOnDisk) {
+                name.push_str(" · source changed");
+            }
+            let comp = comp_names.get(&inst.component).copied().unwrap_or("Part");
+            let dof_note = if inst.grounded {
+                "Grounded".to_owned()
+            } else if let Some(node) = analysis.as_ref().and_then(|a| a.node(inst.id)) {
+                if node.grounded_tree {
+                    format!("{} DOF", node.structural_dof)
+                } else {
+                    "6 DOF (ungrounded)".to_owned()
+                }
+            } else {
+                "6 DOF".to_owned()
+            };
+            self.rows.push(ModelTreeRow {
+                id: (inst_obj, Some(assembly.id), None),
+                parent: Some(root),
+                depth: 1,
+                name,
+                kind: "Instance".to_owned(),
+                note: format!("{comp} · {dof_note}"),
+                input_hint: None,
+                solid_count: None,
+            });
+        }
+
+        for mate in &assembly.mates {
+            let a = inst_names.get(&mate.first.instance).copied().unwrap_or("?");
+            let b = inst_names
+                .get(&mate.second.instance)
+                .copied()
+                .unwrap_or("?");
+            self.rows.push(ModelTreeRow {
+                id: (mate.id, Some(assembly.id), None),
+                parent: Some(root),
+                depth: 1,
+                name: mate.name.clone(),
+                kind: "Mate".to_owned(),
+                note: format!("{} · {a} – {b}", mate.kind.label()),
+                input_hint: None,
+                solid_count: None,
+            });
+        }
+    }
 }
 
 impl ObjectLabels {

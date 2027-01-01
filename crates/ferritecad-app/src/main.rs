@@ -1166,10 +1166,14 @@ fn end_new(
 /// §30T: why a file cannot be opened while New is unfinished, if it cannot: the
 /// window is full, or the shown tab already is that file. A file a hidden tab names
 /// is no refusal: showing it leaves New, so it is asked about like any other.
-fn open_refusal(tabs: &tabs::Tabs, sessions: &sessions::Sessions, path: &Path) -> Option<String> {
+fn open_refusal(
+    tabs: &tabs::Tabs,
+    sessions: &sessions::Sessions,
+    path: &Path,
+) -> Option<language::Localized> {
     match tabs.opening(sessions, path) {
         tabs::Opening::Refused(reason) => Some(reason),
-        tabs::Opening::Shown => Some("That document is already open here.".to_owned()),
+        tabs::Opening::Shown => Some(language::text!("That document is already open here.").into()),
         tabs::Opening::Load | tabs::Opening::Show(_) => None,
     }
 }
@@ -1194,7 +1198,7 @@ fn choose_open(
         return Some(path);
     }
     match open_refusal(tabs, sessions, &path) {
-        Some(reason) => sessions.status = reason.into(),
+        Some(reason) => sessions.status = reason,
         None => {
             creates.ask_open(path, input);
         }
@@ -1226,7 +1230,7 @@ fn stop_new_for_open(
         return None;
     }
     if let Some(reason) = open_refusal(tabs, sessions, &path) {
-        sessions.status = reason.into();
+        sessions.status = reason;
         creates.keep_new(input);
         return None;
     }
@@ -4311,8 +4315,7 @@ impl App {
             .as_deref()
             .and_then(Path::parent)
             .filter(|parent| !parent.as_os_str().is_empty())
-            .unwrap_or(Path::new("."))
-            .to_owned();
+            .map_or_else(|| self.documents_folder(), Path::to_owned);
         self.ask_file(dialogs::Task::Open, &dir, None);
     }
 
@@ -4512,7 +4515,7 @@ impl App {
         // §30O: the new document is a new tab; the open one stays and is not asked
         // about. A full window refuses before anything is made; the form stays.
         if let Err(reason) = self.tabs.room() {
-            self.sessions.status = reason.into();
+            self.sessions.status = reason;
             self.input.request_redraw();
             return;
         }
@@ -4626,7 +4629,7 @@ impl App {
         // §30O: the recovered copy opens as a new tab beside the open documents,
         // which are not asked about. A full window refuses; the copy is kept.
         if let Err(reason) = self.tabs.room() {
-            self.sessions.status = reason.into();
+            self.sessions.status = reason;
             self.input.request_redraw();
             return;
         }
@@ -5184,10 +5187,11 @@ impl App {
         // §30O: one file, one writer. Another tab's file (by any name, existing or
         // not) is not a Save As destination; the existing no-clobber and version
         // guards still apply to everything else.
-        if let ferritecad_jobs::SaveTarget::As(path) = &target
+        if let ferritecad_jobs::SaveTarget::As(path) | ferritecad_jobs::SaveTarget::Replace(path) =
+            &target
             && let Some(refusal) = self.tabs.save_as_refusal(&self.sessions, path)
         {
-            self.sessions.status = refusal.into();
+            self.sessions.status = refusal;
             self.input.request_redraw();
             return false;
         }
@@ -5220,8 +5224,7 @@ impl App {
     }
 
     /// Asks where to write the accepted model under a new name. A cancelled dialog
-    /// does nothing; an occupied name is refused by the save, keeping the accepted
-    /// scene and any draft.
+    /// does nothing. The system dialog asks before it returns an occupied name.
     fn ask_where_to_save_as(&mut self) {
         if self.tabs.closing_form()
             || self.tabs.quitting()
@@ -5230,6 +5233,12 @@ impl App {
             return;
         }
         self.choose_save_as_path(None);
+    }
+
+    /// Where the last document was. The system would offer the folder of its
+    /// last dialog, which may have been an export.
+    fn documents_folder(&self) -> PathBuf {
+        self.recent.folder().unwrap_or_else(|| PathBuf::from("."))
     }
 
     /// Keep the close continuation while an untitled document waits for a path.
@@ -5248,8 +5257,8 @@ impl App {
         let dir = suggestion
             .parent()
             .filter(|parent| !parent.as_os_str().is_empty())
-            .unwrap_or(Path::new("."));
-        self.ask_file(dialogs::Task::SaveAs(after), dir, Some(name))
+            .map_or_else(|| self.documents_folder(), Path::to_owned);
+        self.ask_file(dialogs::Task::SaveAs(after), &dir, Some(name))
     }
 
     /// One accepted change back or forward. The version becomes current only when
@@ -5524,7 +5533,7 @@ impl App {
                 return;
             }
             tabs::Opening::Refused(reason) => {
-                self.sessions.status = reason.into();
+                self.sessions.status = reason;
                 self.input.request_redraw();
                 return;
             }

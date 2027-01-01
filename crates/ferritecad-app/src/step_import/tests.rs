@@ -56,7 +56,10 @@ fn wait(w: &mut Window, ui: &Ui) {
 fn read(w: &mut Window, ui: &mut Ui, path: &Path) {
     ui.press(w, "Import STEP…", false);
     assert!(w.creates.sketch.step.active());
-    w.creates.sketch.step.chosen(path.to_path_buf());
+    w.creates
+        .sketch
+        .step
+        .chosen(path.to_path_buf(), ferritecad_ui::Language::English);
     wait(w, ui);
 }
 
@@ -318,7 +321,10 @@ fn make_plate(w: &mut Window, ui: &mut Ui) -> Result<(ObjectId, ObjectId)> {
 fn replace(w: &mut Window, ui: &mut Ui, path: &Path) {
     select(w);
     ui.press(w, "Replace source…", false);
-    w.creates.sketch.step.chosen(path.to_owned());
+    w.creates
+        .sketch
+        .step
+        .chosen(path.to_owned(), ferritecad_ui::Language::English);
     wait(w, ui);
 }
 
@@ -558,7 +564,10 @@ fn repair_round(click: bool) -> Result<()> {
 // Start the real read, then cancel before the next poll can accept its reply.
 fn cancel_read(w: &mut Window, ui: &mut Ui) {
     let step = &mut w.creates.sketch.step;
-    step.chosen(file("canonical/02-flat-assembly.step"));
+    step.chosen(
+        file("canonical/02-flat-assembly.step"),
+        ferritecad_ui::Language::English,
+    );
     step.inspect(&w.sessions, &ui.ctx);
     let token = step
         .form

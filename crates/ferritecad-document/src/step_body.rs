@@ -91,6 +91,18 @@ impl ImportedStep {
         }
         Ok((leaf, world))
     }
+
+    /// Colour recorded on any instance of `definition_key`, if present.
+    pub fn definition_colour(&self, definition_key: &str) -> Option<[f64; 3]> {
+        self.scene
+            .instances
+            .iter()
+            .find(|i| {
+                i.definition == definition_key
+                    && i.colour_source != ferritecad_exchange::ColourSource::None
+            })
+            .map(|i| i.colour)
+    }
 }
 
 pub(crate) fn check<'a>(

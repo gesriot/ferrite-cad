@@ -7,7 +7,8 @@
 //! different operation with its own, narrower permission: it may replace *one*
 //! file, the session's logical path, and only if that file still holds exactly the
 //! version the session last read from it or wrote to it. Save As may write one new
-//! file and refuses an occupied one.
+//! file and refuses an occupied one, unless the person has just agreed to replace
+//! exactly that file in the system dialog.
 //!
 //! # What is guaranteed, and what is not
 //!
@@ -53,6 +54,10 @@ pub enum SaveTarget {
     InPlace,
     /// A new file. An occupied path is refused.
     As(PathBuf),
+    /// As [`Self::As`], over a file whose replacement was confirmed. Its content
+    /// is not compared with anything, but it still has to be a plain writable
+    /// file without other hard links.
+    Replace(PathBuf),
 }
 
 /// What kind of save succeeded.
@@ -211,7 +216,12 @@ impl SavePlan {
                 ),
             )),
             SaveTarget::InPlace => self.in_place(context, hooks),
-            SaveTarget::As(destination) => self.as_new(&destination, context, hooks),
+            SaveTarget::As(destination) => {
+                self.as_new(&self.destination(&destination)?, context, hooks)
+            }
+            SaveTarget::Replace(destination) => {
+                self.replacing(&self.destination(&destination)?, context, hooks)
+            }
         }
     }
 
@@ -276,7 +286,7 @@ impl SavePlan {
     /// metadata. Asked early (before the copy is made) and asked again under the
     /// lock: a file made read-only, hard-linked or turned into something else in
     /// between is found by the second asking, not published over.
-    fn replaceable(&self, target: &Path) -> Result<std::fs::Metadata, SaveFailure> {
+    fn replaceable(&self, target: &Path, name: &str) -> Result<std::fs::Metadata, SaveFailure> {
         let metadata = std::fs::metadata(target).map_err(|error| {
             if error.kind() == std::io::ErrorKind::NotFound {
                 self.conflict(Conflict::Missing)
@@ -291,8 +301,7 @@ impl SavePlan {
             return Err(SaveFailure::new(
                 SaveFailureKind::Unwritable,
                 format!(
-                    "{} is read-only; Save was not done. Use Save As to keep your changes under another name.",
-                    self.name()
+                    "{name} is read-only; Save was not done. Use Save As to keep your changes under another name."
                 ),
             ));
         }
@@ -303,8 +312,7 @@ impl SavePlan {
                 return Err(SaveFailure::new(
                     SaveFailureKind::Unwritable,
                     format!(
-                        "{} has other hard links, and replacing it would detach them from your changes; Save was not done. Use Save As.",
-                        self.name()
+                        "{name} has other hard links, and replacing it would detach them from your changes; Save was not done. Use Save As."
                     ),
                 ));
             }
@@ -318,7 +326,7 @@ impl SavePlan {
         hooks: &mut dyn SaveHooks,
     ) -> Result<Saved, SaveFailure> {
         let target = self.resolve()?;
-        let metadata = self.replaceable(&target)?;
+        let metadata = self.replaceable(&target, &self.name())?;
         // Cheap and early: a file that is already not ours is found before the
         // copy is made.
         self.compare(&target)?;
@@ -340,7 +348,7 @@ impl SavePlan {
         if self.resolve()? != target {
             return Err(self.conflict(Conflict::Replaced));
         }
-        let late = self.replaceable(&target)?;
+        let late = self.replaceable(&target, &self.name())?;
         self.compare(&target)?;
         if late.permissions() != metadata.permissions() {
             std::fs::set_permissions(scratch.path(), late.permissions()).map_err(|e| {
@@ -359,27 +367,14 @@ impl SavePlan {
         Ok(self.saved(self.logical()?.to_path_buf(), SaveKind::InPlace))
     }
 
-    fn as_new(
-        &self,
-        destination: &Path,
-        context: &OperationContext,
-        hooks: &mut dyn SaveHooks,
-    ) -> Result<Saved, SaveFailure> {
+    /// Where Save As may write at all.
+    fn destination(&self, destination: &Path) -> Result<PathBuf, SaveFailure> {
         let destination = std::path::absolute(destination).map_err(|e| {
             SaveFailure::failed(CadError::io(
                 format!("resolving {}", destination.display()),
                 e,
             ))
         })?;
-        let occupied = || {
-            SaveFailure::new(
-                SaveFailureKind::Occupied,
-                format!(
-                    "{} already exists; Save As does not replace a file. Choose a different name.",
-                    destination.display()
-                ),
-            )
-        };
         // The session's private directory goes with the session: a document saved
         // there would be deleted when the window moves on.
         if crate::session::is_inside(&self.private, &destination) {
@@ -395,16 +390,77 @@ impl SavePlan {
                 ),
             ));
         }
-        if path_entry_exists(&destination).map_err(SaveFailure::failed)? {
+        Ok(destination)
+    }
+
+    fn replacing(
+        &self,
+        destination: &Path,
+        context: &OperationContext,
+        hooks: &mut dyn SaveHooks,
+    ) -> Result<Saved, SaveFailure> {
+        // Through a link to the file it points at, like Save.
+        let target = match std::fs::canonicalize(destination) {
+            Ok(target) => target,
+            // Gone since the question. A link to nothing is refused there.
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                return self.as_new(destination, context, hooks);
+            }
+            Err(error) => {
+                return Err(SaveFailure::failed(CadError::io(
+                    format!("resolving {}", destination.display()),
+                    error,
+                )));
+            }
+        };
+        let name = destination
+            .file_name()
+            .unwrap_or(destination.as_os_str())
+            .to_string_lossy();
+        self.replaceable(&target, &name)?;
+        let scratch = Temporary::beside(&target).map_err(SaveFailure::failed)?;
+        self.copy_to(scratch.path())?;
+        hooks.after_copy();
+        context.check_cancelled().map_err(SaveFailure::failed)?;
+        let lock = SaveLock::acquire(&target, &name)?;
+        let metadata = self.replaceable(&target, &name)?;
+        std::fs::set_permissions(scratch.path(), metadata.permissions())
+            .map_err(|e| SaveFailure::failed(CadError::io("copying the file's permissions", e)))?;
+        hooks.inside_lock();
+        context.check_cancelled().map_err(SaveFailure::failed)?;
+        scratch
+            .publish(&target, Existing::Replace)
+            .map_err(SaveFailure::failed)?;
+        drop(lock);
+        hooks.after_publish();
+        Ok(self.saved(destination.to_path_buf(), SaveKind::As))
+    }
+
+    fn as_new(
+        &self,
+        destination: &Path,
+        context: &OperationContext,
+        hooks: &mut dyn SaveHooks,
+    ) -> Result<Saved, SaveFailure> {
+        let occupied = || {
+            SaveFailure::new(
+                SaveFailureKind::Occupied,
+                format!(
+                    "{} already exists; Save As does not replace a file. Choose a different name.",
+                    destination.display()
+                ),
+            )
+        };
+        if path_entry_exists(destination).map_err(SaveFailure::failed)? {
             return Err(occupied());
         }
-        let scratch = Temporary::beside(&destination).map_err(SaveFailure::failed)?;
+        let scratch = Temporary::beside(destination).map_err(SaveFailure::failed)?;
         self.copy_to(scratch.path())?;
         hooks.after_copy();
         context.check_cancelled().map_err(SaveFailure::failed)?;
         scratch
             .publish(
-                &destination,
+                destination,
                 Existing::Keep {
                     advice: "choose a different name",
                 },
@@ -419,7 +475,7 @@ impl SavePlan {
                 }
             })?;
         hooks.after_publish();
-        Ok(self.saved(destination, SaveKind::As))
+        Ok(self.saved(destination.to_path_buf(), SaveKind::As))
     }
 
     /// Whether the file at `target` still holds the version the session expects.

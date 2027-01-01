@@ -5,6 +5,7 @@ use super::*;
 use egui::{Event, Key, Modifiers, Rect};
 use std::fs;
 
+mod assembly;
 mod capture;
 mod drawing;
 mod geometry;

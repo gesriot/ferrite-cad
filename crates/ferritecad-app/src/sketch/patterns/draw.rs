@@ -26,6 +26,27 @@ impl Form {
         }
     }
 
+    /// Whether the feature can be a source of this pattern.
+    pub(super) fn check(
+        &self,
+        source: &Source,
+        id: ObjectId,
+    ) -> std::result::Result<(), crate::language::Localized> {
+        let find = |key| source.objects.iter().find(|o| o.id == key);
+        if find(id).is_some_and(|o| o.suppressed) {
+            return Err(crate::language::text!("Unsuppress the source feature first.").into());
+        }
+        ferritecad_document::Pattern::check_source(self.previous, id, |key| {
+            find(key).map(|o| &o.payload)
+        })
+        .map_err(|error| {
+            error
+                .to_string()
+                .replace(&id.to_string(), source.object_name(id))
+                .into()
+        })
+    }
+
     fn sources(&mut self, ui: &mut egui::Ui, source: &Source, selected: Option<ModelKey>) {
         use crate::language::tr;
         let lang = ferritecad_ui::Language::from_ui(ui);
@@ -37,25 +58,13 @@ impl Form {
                     Some((id, ..)) if self.features.contains(&id) => {
                         Some(tr!(lang, "this feature is already a source").into())
                     }
-                    Some((id, ..)) => {
-                        let find = |key| source.objects.iter().find(|o| o.id == key);
-                        if find(id).is_some_and(|o| o.suppressed) {
-                            Some(tr!(lang, "Unsuppress the source feature first.").into())
-                        } else if let Err(error) =
-                            ferritecad_document::Pattern::check_source(self.previous, id, |key| {
-                                find(key).map(|o| &o.payload)
-                            })
-                        {
-                            Some(
-                                error
-                                    .to_string()
-                                    .replace(&id.to_string(), source.object_name(id)),
-                            )
-                        } else {
+                    Some((id, ..)) => match self.check(source, id) {
+                        Ok(()) => {
                             self.features.push(id);
                             None
                         }
-                    }
+                        Err(reason) => Some(reason.as_str(lang).to_owned()),
+                    },
                 };
             }
             let mut remove = None;

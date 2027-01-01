@@ -709,7 +709,8 @@ fn gate(name: &str) {
             | ferritecad_document::EditChange::SetCurveGeometry { .. }
             | ferritecad_document::EditChange::AddConstraint { .. }
             | ferritecad_document::EditChange::SetReference { .. }
-            | ferritecad_document::EditChange::RemoveConstraint { .. } => None,
+            | ferritecad_document::EditChange::RemoveConstraint { .. }
+            | ferritecad_document::EditChange::Assembly(_) => None,
         })
         .expect("new Cut identity");
     assert!(repeated.contains(&duplicate.to_string()), "{repeated}");
