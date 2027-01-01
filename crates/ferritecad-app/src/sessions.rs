@@ -693,8 +693,7 @@ impl Sessions {
             Err(error) => {
                 self.resolve(address, false);
                 self.operation = None;
-                let (status, details) =
-                    Outcome::failure_localized(kind, &error, self.session.as_ref());
+                let (status, details) = Outcome::failure(kind, &error, self.session.as_ref());
                 self.refusal = details.map(|details| Outcome {
                     text: status.as_str(ferritecad_ui::Language::English).to_owned(),
                     details: Some(details),
@@ -1039,7 +1038,7 @@ impl Sessions {
                 let text = error.to_string();
                 crate::language::Localized::pair(
                     format!("Could not show the change; nothing was changed: {text}"),
-                    format!("Не удалось показать изменение; ничего не изменилось: {text}"),
+                    format!("Не удалось показать изменение. Модель осталась прежней. {}",crate::language::messages::diagnostic(ferritecad_ui::Language::Russian,&text)),
                 )
             }
             (Ok(()), _) => crate::language::Localized::Empty,

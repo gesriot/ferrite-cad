@@ -377,7 +377,7 @@ impl crate::App {
             if let Some(f) = &mut self.creates.sketch.step.form {
                 f.problem = Some(error.to_string());
             } else {
-                self.sessions.status = error.to_string().into();
+                self.sessions.status = crate::language::messages::localized(&error);
             }
         }
         self.input.request_redraw();

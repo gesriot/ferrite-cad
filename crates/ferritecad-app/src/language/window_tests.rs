@@ -366,6 +366,15 @@ pub(crate) fn unexpected_latin_words(
         .collect();
     let mut bad = Vec::new();
     for s in strings {
+        // The reserved formula identifiers are generated in corners and offset.
+        // Only exempt an actual numbered parameter in one of the two captions.
+        let parameter = s
+            .strip_suffix(" · Править в параметрах")
+            .and_then(|s| s.strip_prefix("Fillet"))
+            .or_else(|| s.strip_prefix("Создаст Offset"));
+        if parameter.is_some_and(|n| n.parse::<u32>().is_ok()) {
+            continue;
+        }
         let mut word = String::new();
         for ch in s.chars().chain(std::iter::once(' ')) {
             if ch.is_ascii_alphabetic() {
@@ -876,25 +885,6 @@ fn audit_russian_form_frame(
     let mut bag = Vec::new();
     collect_output_strings(output, &mut bag);
     collect_accesskit_strings(output, &mut bag);
-    // Keep checking the Russian prefix of preview refusal lines; upstream `CadError`
-    // messages (`invalid input: ...`) are translated at the boundary in PR #3.
-    // Parameter names (`Fillet1`, `Offset1`, etc.) stay ASCII by design.
-    let bag: Vec<String> = bag
-        .into_iter()
-        .filter(|s| !s.starts_with("invalid input: "))
-        .map(|s| {
-            if s.starts_with("Предпросмотр недоступен: ") {
-                "Предпросмотр недоступен:".to_owned()
-            } else if let Some((_, tail)) = s.split_once(" · Править в параметрах")
-            {
-                format!("· Править в параметрах{tail}")
-            } else if s.starts_with("Создаст ") {
-                "Создаст".to_owned()
-            } else {
-                s
-            }
-        })
-        .collect();
     let bad = unexpected_latin_words(&bag, extra_allowed);
     assert!(
         bad.is_empty(),

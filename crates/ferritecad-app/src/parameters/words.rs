@@ -46,7 +46,10 @@ pub(super) fn slot(
                 && let ObjectPayload::Sketch(sketch) = &row.payload
             {
                 let labels = ferritecad_document::SketchLabels::new(sketch, source.sketch_units);
-                return format!("{} {field}", labels.curve(curve));
+                return format!(
+                    "{} {field}",
+                    crate::language::messages::sketch(lang, labels.curve(curve))
+                );
             }
             return format!("{} {field}", tr!(lang, "Text"));
         }
@@ -151,7 +154,10 @@ pub(super) fn slot(
     {
         let labels =
             ferritecad_document::SketchLabels::from_parts(&sketch.curves, &[], source.sketch_units);
-        return format!("{label} · {}", labels.rule(&constraint.rule));
+        return format!(
+            "{label} · {}",
+            crate::language::messages::sketch(lang, &labels.rule(&constraint.rule))
+        );
     }
     let missing = Text::new("missing constraint", "отсутствующее ограничение").get(lang);
     format!("{label} – {missing}")

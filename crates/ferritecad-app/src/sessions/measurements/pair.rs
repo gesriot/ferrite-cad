@@ -179,7 +179,10 @@ impl Tool {
                     .to_owned(),
                     _ => match lang {
                         ferritecad_ui::Language::English => format!("Cannot measure: {e}"),
-                        ferritecad_ui::Language::Russian => format!("Не удалось измерить: {e}"),
+                        ferritecad_ui::Language::Russian => format!(
+                            "Не удалось измерить: {}",
+                            crate::language::messages::error(lang, e)
+                        ),
                     },
                 };
                 nav.measurement_status = Some(text.as_str().into());

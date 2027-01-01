@@ -81,7 +81,10 @@ fn format_answer(
         Ok(m) => lines(m, lang),
         Err(reason) => match lang {
             ferritecad_ui::Language::English => format!("Cannot measure: {reason}"),
-            ferritecad_ui::Language::Russian => format!("Не удалось измерить: {reason}"),
+            ferritecad_ui::Language::Russian => format!(
+                "Не удалось измерить: {}",
+                crate::language::messages::diagnostic(lang, reason)
+            ),
         },
     }
 }

@@ -682,7 +682,19 @@ pub fn selection_with_row(ui: &mut egui::Ui, selected: Selected<'_>, row: Option
     for (label, value) in &rows {
         if !private(label) {
             let shown_label = translate_row_key(lang, label);
-            let shown_value = translate_row_value(lang, label, value);
+            let validation = (lang == Language::Russian && *label == "Validation")
+                .then(|| crate::i18n::step_validation(value))
+                .flatten();
+            let shown_value = match (lang, *label) {
+                (Language::Russian, "Validation") => validation
+                    .as_deref()
+                    .unwrap_or("В импортированной детали есть повреждённые тела."),
+                // The scene only omits definitions for an incomplete face mesh.
+                (Language::Russian, "Tessellation") => {
+                    "Не удалось построить сетку для одной или нескольких граней."
+                }
+                _ => translate_row_value(lang, label, value),
+            };
             ui.label(format!("{shown_label}  {shown_value}"));
         }
     }

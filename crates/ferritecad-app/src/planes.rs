@@ -369,21 +369,23 @@ pub(crate) fn reference_label(
         Ref::Axis { object } | Ref::DatumPoint { object } | Ref::Plane { object } => {
             names.get(object).into()
         }
-        Ref::Model { entity, .. } => names.reference(entity),
+        Ref::Model { entity, .. } => {
+            crate::language::messages::geometry(lang, &names.reference(entity)).into_owned()
+        }
         Ref::Curve { sketch, curve } => format!(
             "{} · {}",
             names.get(sketch),
-            sketches
-                .get(&sketch)
-                .map_or(crate::language::tr!(lang, "missing curve"), |s| s
-                    .curve(curve))
+            sketches.get(&sketch).map_or_else(
+                || crate::language::tr!(lang, "missing curve").to_owned(),
+                |s| crate::language::messages::sketch(lang, s.curve(curve))
+            )
         ),
         Ref::Point { sketch, point } => format!(
             "{} · {}",
             names.get(sketch),
             sketches.get(&sketch).map_or_else(
                 || crate::language::tr!(lang, "missing point").into(),
-                |s| s.point(point)
+                |s| crate::language::messages::sketch(lang, &s.point(point))
             )
         ),
     }

@@ -241,7 +241,7 @@ impl Selection {
                         Pair::Joint => tr!(lang, "Fingers"),
                         Pair::Lip => tr!(lang, "Lip"),
                     },
-                    labels.describe(item)
+                    crate::language::messages::geometry(lang, &labels.describe(item))
                 ),
             );
         }
@@ -256,7 +256,7 @@ impl Selection {
                         Pair::Joint => tr!(lang, "Sockets"),
                         Pair::Lip => tr!(lang, "Groove"),
                     },
-                    labels.describe(item)
+                    crate::language::messages::geometry(lang, &labels.describe(item))
                 ),
             );
         }

@@ -436,7 +436,11 @@ impl Editor {
                     if draft.variable.complete() && !draft.typed.trim().is_empty() {
                         ui.colored_label(
                             ui.visuals().error_fg_color,
-                            draft.inputs.units.error(error),
+                            crate::language::messages::diagnostic(
+                                ferritecad_ui::Language::from_ui(ui),
+                                &draft.inputs.units.error(error),
+                            )
+                            .as_ref(),
                         );
                     }
                 } else if !differs {
@@ -533,7 +537,14 @@ impl Editor {
                     && draft.typed.variable.complete()
                     && let Err(error) = &valid
                 {
-                    ui.colored_label(ui.visuals().error_fg_color, draft.inputs.units.error(error));
+                    ui.colored_label(
+                        ui.visuals().error_fg_color,
+                        crate::language::messages::diagnostic(
+                            ferritecad_ui::Language::from_ui(ui),
+                            &draft.inputs.units.error(error),
+                        )
+                        .as_ref(),
+                    );
                 }
                 message(
                     ui,

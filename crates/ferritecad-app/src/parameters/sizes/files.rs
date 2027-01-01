@@ -668,7 +668,10 @@ impl Files {
                         for (name, reason) in &report.failures {
                             ui.colored_label(
                                 ui.visuals().error_fg_color,
-                                format!("{name} · {reason}"),
+                                format!(
+                                    "{name} · {}",
+                                    crate::language::messages::diagnostic(lang, reason)
+                                ),
                             );
                         }
                     });
@@ -683,7 +686,7 @@ impl Files {
                             format!("Could not show the folder: {e}")
                         }
                         ferritecad_ui::Language::Russian => {
-                            format!("Не удалось открыть папку: {e}")
+                            "Не удалось открыть папку. Проверьте путь и права доступа.".into()
                         }
                     };
                 }

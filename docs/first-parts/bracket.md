@@ -1,6 +1,6 @@
 # Bracket with a rib and screw holes
 
-[Box](box.md) · Bracket · [Shaft](shaft.md)
+[Box](box.md) · Bracket · [Shaft](shaft.md) · [Русский](ru/bracket.md)
 
 Reinforce a right angle with a triangular web. Two 5.5 mm holes through
 the long leg give normal clearance for M5 screws. The bracket is 24 mm wide

@@ -119,8 +119,16 @@ impl Reading {
             };
             ui.label(text);
             for r in &self.batch.remaining {
-                ui.label(format!("{} – {}", r.name, r.reason))
-                    .on_hover_text(r.occurrence.to_string());
+                ui.label(format!(
+                    "{} – {}",
+                    r.name,
+                    crate::language::messages::diagnostic(
+                        ferritecad_ui::Language::from_ui(ui),
+                        &r.reason
+                    )
+                    .as_ref()
+                ))
+                .on_hover_text(r.occurrence.to_string());
             }
         } else if self.batch.changes.is_empty() {
             ui.label(crate::language::tr!(lang, "No more parts to convert."));

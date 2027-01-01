@@ -293,7 +293,10 @@ impl Editor {
                                 Method::Align => f.planes_pair.contains(&None),
                             } => {}
                     Err(e) => {
-                        ui.label(e.to_string());
+                        ui.label(crate::language::messages::error(
+                            ferritecad_ui::Language::from_ui(ui),
+                            e,
+                        ));
                     }
                     Ok(c) if c.is_empty() => {
                         ui.small(tr!(lang, "No changes."));

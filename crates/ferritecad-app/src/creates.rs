@@ -135,8 +135,9 @@ impl CreateStatus {
             )
             .to_owned(),
             Self::Failed { message } => format!(
-                "{}: {message}",
-                crate::language::tr!(lang, "Could not create the new document")
+                "{}: {}",
+                crate::language::tr!(lang, "Could not create the new document"),
+                crate::language::messages::diagnostic(lang, message).as_ref()
             ),
         }
     }

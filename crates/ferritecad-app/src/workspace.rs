@@ -648,45 +648,48 @@ fn display_tree_row<'a>(
     } else {
         phrases::model_tree_name(lang, &row.name)
     };
-    let note = if let Some(hint) = row.input_hint.as_deref() {
-        if lang == Language::English {
-            std::borrow::Cow::Borrowed(hint)
-        } else {
-            let mut out = Vec::new();
-            let mut rest = hint;
-            if let Some(en_warn) = source.cut_warning(row.id.0, Language::English)
-                && let Some(after) = rest.strip_prefix(&en_warn)
-            {
-                out.push(
-                    source
-                        .cut_warning(row.id.0, lang)
-                        .expect("closed cut warning"),
-                );
-                rest = after.strip_prefix('\n').unwrap_or(after);
-            }
-            if let Some(after) = rest.strip_prefix(&row.note) {
-                out.push(phrases::model_tree_note(lang, &row.note).into_owned());
-                let tail = after.strip_prefix('\n').unwrap_or(after);
-                if !tail.is_empty() {
-                    out.push(tail.to_owned());
+    let note =
+        if let Some(hint) = row.input_hint.as_deref() {
+            if lang == Language::English {
+                std::borrow::Cow::Borrowed(hint)
+            } else {
+                let mut out = Vec::new();
+                let mut rest = hint;
+                if let Some(en_warn) = source.cut_warning(row.id.0, Language::English)
+                    && let Some(after) = rest.strip_prefix(&en_warn)
+                {
+                    out.push(
+                        source
+                            .cut_warning(row.id.0, lang)
+                            .expect("closed cut warning"),
+                    );
+                    rest = after.strip_prefix('\n').unwrap_or(after);
                 }
-            } else if !rest.is_empty() {
-                out.push(phrases::model_tree_note(lang, rest).into_owned());
+                if let Some(after) = rest.strip_prefix(&row.note) {
+                    out.push(phrases::model_tree_note(lang, &row.note).into_owned());
+                    let tail = after.strip_prefix('\n').unwrap_or(after);
+                    if !tail.is_empty() {
+                        out.extend(tail.lines().map(|line| {
+                            crate::language::messages::geometry(lang, line).into_owned()
+                        }));
+                    }
+                } else if !rest.is_empty() {
+                    out.push(phrases::model_tree_note(lang, rest).into_owned());
+                }
+                std::borrow::Cow::Owned(out.join("\n"))
             }
-            std::borrow::Cow::Owned(out.join("\n"))
-        }
-    } else if !links.is_empty() {
-        let names = links
-            .iter()
-            .map(|&(_, id)| source.model_tree.labels.get(id))
-            .collect::<Vec<_>>()
-            .join(", ");
-        phrases::consumed_in_tree_note(lang, &names).into()
-    } else if let Some(conflict) = source.conflicts.iter().find(|c| c.sketch == row.id.0) {
-        phrases::constraint_conflict_note(lang, &conflict.summary).into()
-    } else {
-        phrases::model_tree_note(lang, &row.note)
-    };
+        } else if !links.is_empty() {
+            let names = links
+                .iter()
+                .map(|&(_, id)| source.model_tree.labels.get(id))
+                .collect::<Vec<_>>()
+                .join(", ");
+            phrases::consumed_in_tree_note(lang, &names).into()
+        } else if let Some(conflict) = source.conflicts.iter().find(|c| c.sketch == row.id.0) {
+            phrases::constraint_conflict_note(lang, &conflict.summary).into()
+        } else {
+            phrases::model_tree_note(lang, &row.note)
+        };
     (name, note)
 }
 

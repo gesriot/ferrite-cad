@@ -477,7 +477,14 @@ impl Editor {
         self.status.clear();
         match Work::start(move |cancel| Preview::read(path, cancel)) {
             Ok(work) => self.outline.stage = Some(Stage::Read(work)),
-            Err(e) => self.status = e.to_string(),
+            Err(e) => {
+                self.status = crate::language::messages::error(
+                    self.draft
+                        .as_ref()
+                        .map_or(ferritecad_ui::Language::English, |d| d.lang),
+                    &e,
+                )
+            }
         }
         true
     }
@@ -492,7 +499,7 @@ impl Editor {
             }
             preview.pointer(p);
             if click && let Err(e) = self.outline.place(lang) {
-                self.status = e.to_string();
+                self.status = crate::language::messages::error(lang, &e);
             }
         }
     }
@@ -576,7 +583,7 @@ impl Editor {
             };
             if let Err(e) = result {
                 self.outline.stage = None;
-                self.status = e.to_string();
+                self.status = crate::language::messages::error(lang, &e);
             }
         }
         if cancel || insert || !self.outline.active() {

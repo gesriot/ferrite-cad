@@ -397,7 +397,10 @@ impl Input {
                             format!("Cannot prepare the preceding model. {detail}")
                         }
                         ferritecad_ui::Language::Russian => {
-                            format!("Не удалось подготовить предыдущее состояние модели. {detail}")
+                            format!(
+                                "Не удалось подготовить предыдущее состояние модели. {}",
+                                crate::language::messages::diagnostic(lang, &detail)
+                            )
                         }
                     }
                 }),

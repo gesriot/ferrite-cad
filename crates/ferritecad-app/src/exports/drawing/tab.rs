@@ -420,7 +420,14 @@ impl Editor {
                 if self.message.is_empty() {
                     ui.label("Building drawing…");
                 } else {
-                    ui.colored_label(ui.visuals().error_fg_color, &self.message);
+                    ui.colored_label(
+                        ui.visuals().error_fg_color,
+                        crate::language::messages::diagnostic(
+                            ferritecad_ui::Language::from_ui(ui),
+                            &self.message,
+                        )
+                        .as_ref(),
+                    );
                 }
             });
             return;
@@ -577,9 +584,22 @@ impl Editor {
             } else if updating {
                 ui.label(crate::language::tr!(lang, "Building drawing…"));
             } else if let Some(error) = source.refusal.as_ref() {
-                ui.label(error);
+                ui.label(
+                    crate::language::messages::diagnostic(
+                        ferritecad_ui::Language::from_ui(ui),
+                        error,
+                    )
+                    .as_ref(),
+                );
             } else if !self.message.is_empty() {
-                ui.colored_label(ui.visuals().error_fg_color, &self.message);
+                ui.colored_label(
+                    ui.visuals().error_fg_color,
+                    crate::language::messages::diagnostic(
+                        ferritecad_ui::Language::from_ui(ui),
+                        &self.message,
+                    )
+                    .as_ref(),
+                );
             } else {
                 ui.label(if creating {
                     crate::language::tr!(lang, "Save this sheet to start dimensioning.")

@@ -1,6 +1,6 @@
 # Box with a slip-on lid
 
-Box · [Bracket](bracket.md) · [Shaft](shaft.md)
+Box · [Bracket](bracket.md) · [Shaft](shaft.md) · [Русский](ru/box.md)
 
 Make a tray for small parts and a shallow cover. The tray measures
 60 × 40 × 22 mm. The lid fits over the rim with 0.5 mm of space on each

@@ -4,52 +4,6 @@ use super::*;
 use crate::language::{Language, LanguagePreference};
 use std::collections::{BTreeMap, BTreeSet};
 
-fn lookup_ru_label(en: &str) -> Option<String> {
-    if let Ok(i) = crate::language::ru::CATALOG.binary_search_by_key(&en, |&(k, _)| k) {
-        return Some(crate::language::ru::CATALOG[i].1.to_owned());
-    }
-    if let Some(ru) = ferritecad_ui::i18n::try_lookup(en) {
-        return Some(ru.to_owned());
-    }
-    if let Some(size) = en.strip_prefix("Clearance for ") {
-        return Some(format!("Под винт {size}"));
-    }
-    for suffix in [" (mm):", " (mm)", " (deg):", " (deg)", ":"] {
-        if let Some(base) = en.strip_suffix(suffix)
-            && let Some(ru) = lookup_ru_label(base)
-        {
-            return Some(format!("{ru}{suffix}"));
-        }
-    }
-    None
-}
-
-fn translate_tree_row_step(en_row: &str) -> Vec<String> {
-    let mut out = vec![en_row.to_owned()];
-    if let Some((name, kind)) = en_row.split_once(" · ") {
-        let ru_kind = ferritecad_ui::i18n::model_kind(kind, Language::Russian);
-        // Stored example names stay English (e.g. `Extrude1 · Вытягивание`).
-        out.push(format!("{name} · {ru_kind}"));
-        // Newly created objects use Russian prefixes (e.g. `Rib 1` -> `Ребро 1`).
-        if let Some((prefix, num)) = name.rsplit_once(' ')
-            && num.bytes().all(|b| b.is_ascii_digit())
-        {
-            let ru_prefix = crate::language::phrases::object_prefix(Language::Russian, prefix);
-            if ru_prefix != prefix {
-                out.push(format!("{ru_prefix} {num} · {ru_kind}"));
-            }
-        }
-        // Duplicate unnamed features get `#N` suffix (`Extrude #2 · Cut` -> `Вытягивание #2 · Вырез`).
-        if let Some((prefix, num)) = name.split_once(" #") {
-            let ru_prefix = crate::language::phrases::object_prefix(Language::Russian, prefix);
-            if ru_prefix != prefix {
-                out.push(format!("{ru_prefix} #{num} · {ru_kind}"));
-            }
-        }
-    }
-    out
-}
-
 impl Lesson {
     fn compose_scaled(
         &mut self,
@@ -134,108 +88,28 @@ impl Lesson {
             .expect("save screenshot");
     }
 
-    fn rect_ru(&self, en_label: &str) -> Rect {
-        let items = self.visible();
-        if let Some(ru) = lookup_ru_label(en_label)
-            && let Some((_, r)) = items.iter().rev().find(|(t, _)| *t == ru)
-        {
-            return *r;
-        }
-        // Stored object names from English examples (e.g. "Plate" in Export STL list) stay verbatim.
-        if let Some((_, r)) = items.iter().rev().find(|(t, _)| *t == en_label) {
-            return *r;
-        }
-        panic!("missing Russian control for {en_label:?} in {items:?}");
-    }
-
-    fn step_ru(&mut self, name: &str, step: &str) {
-        let label = || step.split("**").nth(1).expect("control in bold");
-        let value = || step.split('`').nth(1).expect("literal value");
-        let action = step.split_once(' ').expect("action").0;
-        match action {
-            "Choose" => {
-                let en = label();
-                let id = egui::Id::new(("top button", en));
-                self.frame.ctx.data_mut(|d| d.remove::<Rect>(id));
-                self.send(vec![]);
-                let rect = self
-                    .frame
-                    .ctx
-                    .data(|d| d.get_temp::<Rect>(id))
-                    .unwrap_or_else(|| panic!("missing Russian ribbon command {en:?}"));
-                // Confirm the button displays Cyrillic caption text in Russian mode.
-                let inside: Vec<&str> = self
-                    .visible()
-                    .into_iter()
-                    .filter(|(_, r)| rect.contains(r.center()))
-                    .map(|(t, _)| t)
-                    .collect();
-                assert!(
-                    inside
-                        .iter()
-                        .any(|t| t.chars().any(|c| ('\u{0400}'..='\u{04FF}').contains(&c))),
-                    "expected Russian caption inside ribbon button {en:?}, got {inside:?}"
-                );
-                self.click(rect);
-            }
-            "Click" => {
-                let rect = self.rect_ru(label());
-                self.click(rect);
-            }
-            "Select" => {
-                geometry::before(
-                    &self.frame.window.sessions.export_path().expect("model"),
-                    name,
-                );
-                let candidates = translate_tree_row_step(label());
-                let items = self.visible();
-                let rect = candidates
-                    .iter()
-                    .rev()
-                    .find_map(|cand| {
-                        items
-                            .iter()
-                            .find(|(t, r)| *t == cand.as_str() && r.left() < 260. && r.top() > 80.)
-                            .map(|(_, r)| *r)
-                    })
-                    .unwrap_or_else(|| {
-                        panic!("missing Russian tree row for {:?} in {items:?}", label())
-                    });
-                self.click(rect);
-            }
-            "Switch" => {
-                let ru = lookup_ru_label(label()).unwrap_or_else(|| label().to_owned());
-                let rect = self
-                    .visible()
-                    .into_iter()
-                    .find(|(t, r)| *t == ru && r.top() < 80.)
-                    .unwrap_or_else(|| panic!("missing Russian tab {ru:?}"))
-                    .1;
-                self.click(rect);
-            }
-            "Set" => {
-                let field = self.rect_ru(label());
-                let old = self
-                    .visible()
-                    .into_iter()
-                    .filter(|(t, r)| *t == value() && r.left() > field.left())
-                    .min_by_key(|(_, r)| (field.center().y - r.center().y).abs() as u32)
-                    .expect("old value on the labelled row")
-                    .1;
-                assert!(
-                    (field.center().y - old.center().y).abs() < 32.,
-                    "value for {}",
-                    label()
-                );
-                let new = step.split('`').nth(3).expect("replacement number");
-                self.click(old);
-                self.send(vec![Event::Text(new.into())]);
-                self.keys += new.chars().count();
-                self.settle();
-                self.rect(new);
-            }
-            _ => self.step(name, step),
-        }
+    // Only ribbon ids and model-space picks use English keys. Controls and
+    // values must come from the published Russian steps, including tree rows.
+    fn russian_command(&mut self, en: &str, caption: &str) {
+        let id = egui::Id::new(("top button", en));
+        self.frame.ctx.data_mut(|d| d.remove::<Rect>(id));
+        self.send(vec![]);
+        let rect = self
+            .frame
+            .ctx
+            .data(|d| d.get_temp::<Rect>(id))
+            .unwrap_or_else(|| panic!("missing Russian ribbon command {en:?}"));
+        let inside: Vec<_> = self
+            .visible()
+            .into_iter()
+            .filter(|(_, r)| rect.contains(r.center()))
+            .map(|(t, _)| t)
+            .collect();
+        assert!(
+            inside.contains(&caption),
+            "expected {caption:?} for {en:?}, got {inside:?}"
+        );
+        self.click(rect);
     }
 
     fn play_russian(&mut self, name: &str) {
@@ -245,21 +119,36 @@ impl Lesson {
             Language::Russian,
         );
         let docs = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/first-parts");
-        let page = fs::read_to_string(docs.join(format!("{name}.md"))).expect("lesson");
+        let read_steps = |path: &Path| {
+            fs::read_to_string(path.join(format!("{name}.md")))
+                .expect("lesson")
+                .lines()
+                .filter_map(|line| {
+                    let (n, step) = line.split_once(". ")?;
+                    Some((n.parse::<usize>().ok()?, step.to_owned()))
+                })
+                .collect::<Vec<_>>()
+        };
+        let en = read_steps(&docs);
+        let ru = read_steps(&docs.join("ru"));
+        assert_eq!(en.len(), ru.len());
         self.settle();
         self.rect("Документ не открыт.");
-        let mut number = 0;
-        for line in page.lines() {
-            if let Some((n, step)) = line.split_once(". ")
-                && let Ok(n) = n.parse::<usize>()
-            {
-                number += 1;
-                assert_eq!(number, n);
-                self.step_ru(name, step);
-                self.settle();
-                if step.starts_with("Press **H**") {
-                    assert!(self.frame.window.creates.sketch.holes.active());
-                }
+        for (index, ((n, step), (number, russian))) in en.iter().zip(ru).enumerate() {
+            assert_eq!(index + 1, number);
+            assert_eq!(*n, number);
+            let action = step.split_once(' ').expect("English action").0;
+            match action {
+                "Choose" => self.russian_command(
+                    step.split("**").nth(1).expect("ribbon key"),
+                    russian.split("**").nth(1).expect("Russian caption"),
+                ),
+                "Pick" => self.step(name, step),
+                _ => self.step(name, &format!("{action} {russian}")),
+            }
+            self.settle();
+            if step.starts_with("Press **H**") {
+                assert!(self.frame.window.creates.sketch.holes.active());
             }
         }
     }
@@ -298,6 +187,42 @@ fn canonicalize_uuids(text: &str, map: &mut BTreeMap<String, String>) -> String 
     out
 }
 
+// CBOR envelopes encode each UUIDv7 as a 16-byte byte string (0x50).
+// Compare all other bytes, including coordinates and operation parameters.
+fn binary(bytes: &[u8], map: &mut BTreeMap<String, String>) -> String {
+    let mut result = String::new();
+    let mut start = 0;
+    let mut i = 0;
+    while i + 16 <= bytes.len() {
+        if (bytes.len() == 16 || (i > 0 && bytes[i - 1] == 0x50))
+            && let Ok(id) = ferritecad_types::ObjectId::from_slice(&bytes[i..i + 16])
+        {
+            result.push_str(&format!("{:x?}", &bytes[start..i]));
+            result.push_str(&canonicalize_uuids(&id.to_string(), map));
+            // ReferenceMeaning is a tuple (producer, kind, digest, selection).
+            // Its digest is derived from the random producer and curve ids.
+            // Compare the kind, selection and repeated use of the same digest.
+            let meaning = i >= 2 && bytes[i - 2] == 0x84;
+            i += 16;
+            if meaning && i + 35 <= bytes.len() && bytes[i + 1..i + 3] == [0x58, 0x20] {
+                let key = format!("digest:{:x?}", &bytes[i + 3..i + 35]);
+                let token = format!("digest#{}", map.len());
+                result.push_str(&format!(
+                    "kind={} {}",
+                    bytes[i],
+                    map.entry(key).or_insert(token)
+                ));
+                i += 35;
+            }
+            start = i;
+        } else {
+            i += 1
+        }
+    }
+    result.push_str(&format!("{:x?}", &bytes[start..]));
+    result
+}
+
 fn read_normalized_sqlite(path: &Path) -> (BTreeMap<String, Vec<String>>, Vec<Option<String>>) {
     let db =
         rusqlite::Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
@@ -311,6 +236,16 @@ fn read_normalized_sqlite(path: &Path) -> (BTreeMap<String, Vec<String>>, Vec<Op
         .expect("table names");
 
     let mut uuid_map = BTreeMap::new();
+    // Dependency rows are keyed by random identifiers. Seed their mapping
+    // from creation order before reading any table in key order.
+    for id in db
+        .prepare("SELECT id FROM objects ORDER BY rowid")
+        .expect("object id query")
+        .query_map([], |row| row.get::<_, Vec<u8>>(0))
+        .expect("object id rows")
+    {
+        binary(&id.expect("object id"), &mut uuid_map);
+    }
     let mut object_names = Vec::new();
     let mut result = BTreeMap::new();
 
@@ -320,7 +255,7 @@ fn read_normalized_sqlite(path: &Path) -> (BTreeMap<String, Vec<String>>, Vec<Op
             .prepare(&format!("SELECT * FROM \"{quoted}\""))
             .expect("select table");
         let cols: Vec<String> = stmt.column_names().map(str::to_owned).collect();
-        let rows: Vec<String> = stmt
+        let mut rows: Vec<String> = stmt
             .query_map([], |row| {
                 let mut cells = Vec::new();
                 for (idx, col) in cols.iter().enumerate() {
@@ -350,18 +285,12 @@ fn read_normalized_sqlite(path: &Path) -> (BTreeMap<String, Vec<String>>, Vec<Op
                     let repr = match val {
                         rusqlite::types::ValueRef::Null => "NULL".to_owned(),
                         rusqlite::types::ValueRef::Integer(n) => n.to_string(),
-                        rusqlite::types::ValueRef::Real(f) => format!("{f:.9}"),
+                        rusqlite::types::ValueRef::Real(f) => format!("{:x}", f.to_bits()),
                         rusqlite::types::ValueRef::Text(t) => {
                             let s = String::from_utf8_lossy(t);
                             canonicalize_uuids(&s, &mut uuid_map)
                         }
-                        rusqlite::types::ValueRef::Blob(b) => {
-                            if let Ok(s) = std::str::from_utf8(b) {
-                                canonicalize_uuids(s, &mut uuid_map)
-                            } else {
-                                format!("BLOB({})", b.len())
-                            }
-                        }
+                        rusqlite::types::ValueRef::Blob(b) => binary(b, &mut uuid_map),
                     };
                     cells.push(format!("{col}={repr}"));
                 }
@@ -370,6 +299,9 @@ fn read_normalized_sqlite(path: &Path) -> (BTreeMap<String, Vec<String>>, Vec<Op
             .expect("query rows")
             .collect::<std::result::Result<_, _>>()
             .expect("collect rows");
+        if table == "deps" {
+            rows.sort();
+        }
         result.insert(table, rows);
     }
     (result, object_names)
@@ -582,18 +514,20 @@ fn capture_russian_interface_screenshots() {
         );
         hole_lesson.frame.ctx.set_theme(egui::Theme::Light);
         hole_lesson.settle();
-        for step in [
-            "Click **Plate**",
-            "Pick **top face**",
-            "Choose **New sketch…**",
-            "Choose **Point**",
-            "Place at `30, 20`",
-            "Choose **Finish**",
-            "Choose **Hole…**",
-        ] {
-            hole_lesson.step_ru("plate", step);
-            hole_lesson.settle();
-        }
+        hole_lesson.step("plate", "Click **Пластина**");
+        hole_lesson.settle();
+        hole_lesson.step("plate", "Pick **top face**");
+        hole_lesson.settle();
+        hole_lesson.russian_command("New sketch…", "Эскиз");
+        hole_lesson.settle();
+        hole_lesson.russian_command("Point", "Точка");
+        hole_lesson.settle();
+        hole_lesson.step("plate", "Place at `30, 20`");
+        hole_lesson.settle();
+        hole_lesson.russian_command("Finish", "Готово");
+        hole_lesson.settle();
+        hole_lesson.russian_command("Hole…", "Отверстие");
+        hole_lesson.settle();
         hole_lesson.capture_variants(&dir, "form-hole");
     }
 }

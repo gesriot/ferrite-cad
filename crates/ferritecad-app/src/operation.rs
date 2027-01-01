@@ -165,7 +165,11 @@ pub(crate) fn message(
     outcome: Option<&Outcome<impl AsRef<str>>>,
 ) {
     if let Some(reason) = refusal {
-        ui.colored_label(ui.visuals().error_fg_color, reason);
+        ui.colored_label(
+            ui.visuals().error_fg_color,
+            crate::language::messages::diagnostic(ferritecad_ui::Language::from_ui(ui), reason)
+                .as_ref(),
+        );
     }
     if let Some(outcome) = outcome
         && !outcome.text.as_ref().is_empty()

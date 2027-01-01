@@ -427,6 +427,18 @@ fn native_reference_index_distinguishes_the_back_of_the_box_and_a_stale_picture(
         let label = labels.reference(face);
         assert!(label.starts_with(prefix), "{label}");
         assert_eq!(label, cold.reference(face));
+        let ru = crate::language::messages::geometry(ferritecad_ui::Language::Russian, &label);
+        let expected = if face == f.top {
+            "Верхняя грань"
+        } else if face == f.bottom {
+            "Нижняя грань"
+        } else {
+            "Боковая грань"
+        };
+        assert!(
+            ru.starts_with(expected) && !ru.contains(" from ") && !ru.contains("Line "),
+            "{label} -> {ru}"
+        );
         assert_eq!(
             index.get(snapshot, face.meaning),
             Some(Marked::Face(face_in(&scene, face)))

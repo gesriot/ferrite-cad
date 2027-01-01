@@ -636,7 +636,11 @@ impl Editor {
                     ui.label(format!(
                         "{}: {}",
                         tr!(lang, "Preview unavailable"),
-                        form.draft.inputs.units.error(error)
+                        crate::language::messages::diagnostic(
+                            ferritecad_ui::Language::from_ui(ui),
+                            &form.draft.inputs.units.error(error)
+                        )
+                        .as_ref()
                     ));
                 }
                 message(

@@ -17,9 +17,9 @@ pub(crate) struct Review {
     pub(crate) picture: Option<Picture>,
     pub(crate) picker: Option<Picker>,
     active: (usize, usize),
-    issue: Option<String>,
+    issue: Option<crate::language::Localized>,
     pub(super) lost: Vec<Lost>,
-    pub(super) other: Vec<String>,
+    pub(super) other: Vec<crate::language::Localized>,
 }
 
 /// Only the packed picture and its names survive the private rebuild.
@@ -43,13 +43,21 @@ pub(super) struct Lost {
     pub(super) options: Vec<(String, EntityReference)>,
 }
 
+fn picture_issue(error: &CadError) -> crate::language::Localized {
+    crate::language::Localized::pair(
+        format!("Use the edge list. Cannot show the revised input: {error}"),
+        format!(
+            "Выберите ребро из списка. Не удалось показать новый источник: {}",
+            crate::language::messages::error(ferritecad_ui::Language::Russian, error)
+        ),
+    )
+}
+
 impl Review {
     pub(crate) fn no_picture(&mut self, error: CadError) {
         self.picture = None;
         self.picker = None;
-        self.issue = Some(format!(
-            "Use the edge list. Cannot show the revised input: {error}"
-        ));
+        self.issue = Some(picture_issue(&error));
     }
 
     pub(crate) fn bind(&mut self, source: &crate::sketch_facts::Source) {
@@ -73,7 +81,7 @@ impl Review {
         let lost = &mut self.lost[row];
         for click in picker.input(ui, Kind::Edge) {
             match click {
-                Err(reason) => self.issue = Some(reason),
+                Err(reason) => self.issue = Some(reason.into()),
                 Ok(item) => {
                     let key = item.reference.meaning;
                     let Some(i) = lost
@@ -81,7 +89,10 @@ impl Review {
                         .iter()
                         .position(|(_, edge)| edge.meaning == key)
                     else {
-                        self.issue = Some("Choose an edge of the revised input.".into());
+                        self.issue = Some(crate::language::Localized::pair(
+                            "Choose an edge of the revised input.",
+                            "Выберите ребро на новой детали.",
+                        ));
                         continue;
                     };
                     lost.missing[slot].1 = Some(i);
@@ -126,10 +137,10 @@ impl Review {
             self.replacement(ui);
         }
         if let Some(issue) = &self.issue {
-            ui.label(issue);
+            ui.label(issue.as_str(lang));
         }
         for text in &self.other {
-            ui.label(text);
+            ui.label(text.as_str(lang));
         }
     }
 
@@ -184,15 +195,22 @@ impl Review {
         );
         let filter = lost.search.to_lowercase();
         let select_edge = ferritecad_ui::Text::new("Select edge…", "Выбрать ребро…").get(lang);
+        let edge_label = |label: &str| match lang {
+            ferritecad_ui::Language::English => label.to_owned(),
+            ferritecad_ui::Language::Russian => label
+                .replacen("Edge ", "Ребро ", 1)
+                .replace(") to (", ") – ("),
+        };
         let selected = choice
             .and_then(|i| lost.options.get(i))
-            .map_or(select_edge, |(s, _)| s.as_str());
+            .map_or_else(|| select_edge.to_owned(), |(s, _)| edge_label(s));
         egui::ComboBox::from_id_salt((lost.object, *index))
             .width(ui.available_width())
             .truncate()
             .selected_text(selected)
             .show_ui(ui, |ui| {
                 for (i, (label, _)) in lost.options.iter().enumerate() {
+                    let label = edge_label(label);
                     if (filter.is_empty() || label.to_lowercase().contains(&filter))
                         && ui.selectable_value(choice, Some(i), label).changed()
                     {
@@ -318,7 +336,15 @@ fn losses(
             _ => false,
         };
         if !repairable {
-            review.other.push(format!("{} – {}", name, failure.message));
+            review
+                .other
+                .push(crate::language::Localized::from_phrase(|lang| {
+                    format!(
+                        "{} – {}",
+                        name,
+                        crate::language::messages::diagnostic(lang, &failure.message)
+                    )
+                }));
         }
     }
     if !review.lost.is_empty() {
@@ -347,11 +373,7 @@ fn losses(
                     keys: s.mesh_keys,
                 })
             }
-            Err(e) => {
-                review.issue = Some(format!(
-                    "Use the edge list. Cannot show the revised input: {e}"
-                ))
-            }
+            Err(e) => review.issue = Some(picture_issue(&e)),
         }
     }
     Ok(review)

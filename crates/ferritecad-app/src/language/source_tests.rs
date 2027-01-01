@@ -675,6 +675,10 @@ fn material_presets_and_outline_notices_are_translated_from_real_producers() {
         &ferritecad_kernel::CancelToken::default(),
     )
     .expect("read outline");
+    let Err(gap) = outline.place_with_join(Default::default(), -1., &Default::default()) else {
+        unreachable!("negative gap")
+    };
+    assert!(messages::error(Language::Russian, &gap).contains("зазор для соединения"));
     assert!(
         outline
             .report
@@ -692,6 +696,28 @@ fn material_presets_and_outline_notices_are_translated_from_real_producers() {
         !ru.contains("other unsupported items"),
         "English notice leaked into {ru:?}"
     );
+}
+
+#[test]
+fn fixed_arc_notice_is_translated_when_join_would_break_an_existing_joint() {
+    // The first arc is already attached to a line. Joining the second arc
+    // across the narrow gap would displace that attachment.
+    let data = format!(
+        "0\nSECTION\n2\nHEADER\n9\n$INSUNITS\n70\n1\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n\
+         0\nARC\n10\n0\n20\n0\n40\n1\n50\n350\n51\n360\n\
+         0\nARC\n10\n0\n20\n0\n40\n1.0004\n50\n0\n51\n10\n\
+         0\nLINE\n10\n{:.16}\n20\n{:.16}\n11\n2\n21\n-1\n0\nENDSEC\n0\nEOF\n",
+        10_f64.to_radians().cos(),
+        -10_f64.to_radians().sin()
+    );
+    let outline =
+        ferritecad_jobs::outline::Outline::parse("DXF", data.as_bytes(), None, &Default::default())
+            .expect("arc outline");
+    let (curves, report) = outline
+        .place_with_join(Default::default(), 0.02, &Default::default())
+        .expect("place outline");
+    let ru = phrases::outline_contents(Language::Russian, &report, curves.len());
+    assert!(ru.contains("оставлено разомкнутых стыков: 1"), "{ru}");
 }
 
 #[test]
@@ -715,6 +741,13 @@ fn direction_refusal_matches_every_real_eval_and_occt_producer() {
             let report = built.report();
             assert!(!report.failed.is_empty(), "expected real eval failure");
             let reason = report.summary(&objects, units);
+            let ru = messages::diagnostic(Language::Russian, &reason);
+            assert!(
+                !ru.contains("Проверьте исходные данные")
+                    && !ru.contains("invalid input")
+                    && !ru.contains("geometry kernel failure"),
+                "{reason} -> {ru}"
+            );
             built.release_all(&mut kernel);
             reason
         };

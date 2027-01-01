@@ -520,7 +520,7 @@ fn preview_fillet_refusal_recovers_then_cancel_and_apply() -> ferritecad_types::
             .sessions
             .outcome(ferritecad_ui::Language::English)
             .saved(),
-        **refusal
+        refusal.shown(ferritecad_ui::Language::English).saved()
     );
     assert!(w.sessions.shown_preview().is_none());
     ui.type_value(&mut w, "12", "3");

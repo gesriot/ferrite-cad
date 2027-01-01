@@ -27,36 +27,25 @@ impl Outcome<String> {
         kind: super::Kind,
         error: &ferritecad_types::CadError,
         session: Option<&ferritecad_jobs::DocumentSession>,
-    ) -> Self {
-        let localized = Self::failure_localized(kind, error, session);
-        Self {
-            text: localized.0.as_str(Language::English).to_owned(),
-            details: localized.1,
-        }
-    }
-
-    pub(super) fn failure_localized(
-        kind: super::Kind,
-        error: &ferritecad_types::CadError,
-        session: Option<&ferritecad_jobs::DocumentSession>,
     ) -> (Localized, Option<String>) {
         use super::{CheckpointKind, Kind};
         use ferritecad_eval::RebuildRefusal;
+        let detail = crate::language::messages::error(Language::Russian, error);
         let text = match kind {
             _ if error.kind() == ferritecad_types::ErrorKind::Cancellation => {
                 text!("Cancelled; nothing was changed.").into()
             }
             Kind::Checkpoint(CheckpointKind::Create) => Localized::pair(
                 format!("The checkpoint was not created: {error}"),
-                format!("Не удалось создать контрольную точку: {error}"),
+                format!("Не удалось создать контрольную точку: {detail}"),
             ),
             Kind::Checkpoint(CheckpointKind::Restore) => Localized::pair(
                 format!("The checkpoint was not restored: {error}"),
-                format!("Не удалось восстановить контрольную точку: {error}"),
+                format!("Не удалось восстановить контрольную точку: {detail}"),
             ),
             Kind::Checkpoint(CheckpointKind::Delete) => Localized::pair(
                 format!("The checkpoint was not deleted: {error}"),
-                format!("Не удалось удалить контрольную точку: {error}"),
+                format!("Не удалось удалить контрольную точку: {detail}"),
             ),
             _ => {
                 let refusal = RebuildRefusal::window(
@@ -65,11 +54,23 @@ impl Outcome<String> {
                 );
                 Localized::pair(
                     format!("Could not apply the change: {refusal}"),
-                    format!("Не удалось применить изменение: {refusal}"),
+                    format!(
+                        "Не удалось применить изменение: {}",
+                        crate::language::messages::diagnostic(Language::Russian, &refusal)
+                    ),
                 )
             }
         };
         (text, RebuildRefusal::details(error))
+    }
+}
+
+impl Outcome<Localized> {
+    pub(crate) fn shown(&self, lang: Language) -> Outcome<&str> {
+        Outcome {
+            text: self.text.as_str(lang),
+            details: self.details.as_deref(),
+        }
     }
 }
 
@@ -99,7 +100,11 @@ impl<T: AsRef<str>> Outcome<T> {
             egui::CollapsingHeader::new(tr!(lang, "Identifiers"))
                 .id_salt(("edit refusal", details.as_ref()))
                 .show(ui, |ui| {
-                    let details = egui::RichText::new(details.as_ref()).monospace();
+                    let details = egui::RichText::new(crate::language::messages::identifiers(
+                        lang,
+                        details.as_ref(),
+                    ))
+                    .monospace();
                     ui.add(egui::Label::new(details).wrap().selectable(true));
                 });
         }
