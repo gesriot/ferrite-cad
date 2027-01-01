@@ -84,9 +84,11 @@ impl Form {
     }
 
     fn refresh(&mut self, d: &Draft) -> Result<()> {
+        use crate::language::tr;
+        let lang = d.lang;
         let mut at = self
             .anchor
-            .ok_or_else(|| CadError::input("Select a face with visible bounds."))?;
+            .ok_or_else(|| CadError::input(tr!(lang, "Select a face with visible bounds.")))?;
         let data = self.font.data.as_ref();
         let font = data.map(|data| data.face.clone());
         let f = &self.fields;
@@ -115,7 +117,7 @@ impl Form {
         } else {
             SketchText::new(
                 &f.string,
-                data.ok_or_else(|| CadError::input("Choose a font."))?,
+                data.ok_or_else(|| CadError::input(tr!(lang, "Choose a font.")))?,
                 height,
                 angle,
             )?
@@ -125,7 +127,10 @@ impl Form {
         let mut lines = value.strokes(self.id, at)?;
         if self.quick.is_some() {
             if lines.is_empty() {
-                return Err(CadError::input("Enter text with a visible outline."));
+                return Err(CadError::input(tr!(
+                    lang,
+                    "Enter text with a visible outline."
+                )));
             }
             // Include descenders, blank advances, multiple lines and rotation.
             let (mut lo, mut hi) = (lines[0][0], lines[0][0]);
@@ -155,7 +160,10 @@ impl Form {
     fn distance(&self, d: &Draft) -> Result<Expression> {
         let distance = d.inputs.value(&self.depth, d.inputs.length(), None)?;
         if distance.value() <= 0. {
-            return Err(CadError::input("Enter a positive depth."));
+            return Err(CadError::input(crate::language::tr!(
+                d.lang,
+                "Enter a positive depth."
+            )));
         }
         Ok(distance)
     }
@@ -188,7 +196,13 @@ impl Form {
             changes.push(EditChange::AddFeature {
                 object: ObjectId::new(),
                 body,
-                name: Some(if self.engrave { "Engrave" } else { "Emboss" }.into()),
+                name: Some(
+                    crate::language::phrases::object_prefix(
+                        d.lang,
+                        if self.engrave { "Engrave" } else { "Emboss" },
+                    )
+                    .into(),
+                ),
                 feature: FeatureAddition::Extrude {
                     profile: d.sketch,
                     regions: vec![],
@@ -208,14 +222,16 @@ impl Form {
     }
 
     fn fields(&mut self, ui: &mut egui::Ui, d: &Draft) {
-        ui.heading("Text");
+        use crate::language::tr;
+        let lang = ferritecad_ui::Language::from_ui(ui);
+        ui.heading(tr!(lang, "Text"));
         if self.quick.is_some() {
             ui.horizontal(|ui| {
-                ui.selectable_value(&mut self.engrave, false, "Emboss");
-                ui.selectable_value(&mut self.engrave, true, "Engrave");
+                ui.selectable_value(&mut self.engrave, false, tr!(lang, "Emboss"));
+                ui.selectable_value(&mut self.engrave, true, tr!(lang, "Engrave"));
             });
         }
-        ui.label("Font");
+        ui.label(tr!(lang, "Font"));
         self.font.show(ui);
         let u = d.inputs.length();
         egui::Grid::new("text dimensions")
@@ -228,23 +244,23 @@ impl Form {
                     ));
                     ui.end_row();
                 };
-                line("Height", u, &mut self.fields.height);
-                line("Angle", d.inputs.angle(), &mut self.fields.angle);
-                line("Spacing", u, &mut self.fields.spacing);
+                line(tr!(lang, "Height"), u, &mut self.fields.height);
+                line(tr!(lang, "Angle"), d.inputs.angle(), &mut self.fields.angle);
+                line(tr!(lang, "Spacing"), u, &mut self.fields.spacing);
                 if self.quick.is_some() {
-                    line("Depth", u, &mut self.depth);
+                    line(tr!(lang, "Depth"), u, &mut self.depth);
                 }
             });
         ui.horizontal(|ui| {
             for (align, label) in [
-                (TextAlign::Left, "Left"),
-                (TextAlign::Center, "Center"),
-                (TextAlign::Right, "Right"),
+                (TextAlign::Left, tr!(lang, "Left")),
+                (TextAlign::Center, tr!(lang, "Center")),
+                (TextAlign::Right, tr!(lang, "Right")),
             ] {
                 ui.selectable_value(&mut self.fields.align, align, label);
             }
         });
-        ui.label("Type on the sketch. Drag the arrow to rotate.");
+        ui.label(tr!(lang, "Type on the sketch. Drag the arrow to rotate."));
     }
 }
 
@@ -266,7 +282,10 @@ impl Editor {
         running: bool,
         outcome: crate::sessions::Outcome<&str>,
     ) {
+        use crate::language::tr;
+        let lang = ferritecad_ui::Language::from_ui(ui);
         let d = self.draft.as_mut().expect("text in an open sketch");
+        d.lang = lang;
         let form = self.lettering.as_mut().expect("open form");
         if let Some(row) = row.as_deref_mut() {
             strip::commands(
@@ -274,7 +293,7 @@ impl Editor {
                 d,
                 !self.hide_icons,
                 false,
-                Some("Finish editing text first."),
+                Some(tr!(lang, "Finish editing text first.")),
             );
         }
         let quick = form.quick.is_some();
@@ -292,19 +311,19 @@ impl Editor {
         if let Some(e) = &error {
             ui.label(e);
         }
-        let blocked = running.then_some("Wait for the current operation to finish.");
-        let incomplete = error
-            .as_deref()
-            .or_else(|| (!self.can_apply).then_some("Finish the current operation first."));
+        let blocked = running.then_some(tr!(lang, "Wait for the current operation to finish."));
+        let incomplete = error.as_deref().or_else(|| {
+            (!self.can_apply).then_some(tr!(lang, "Finish the current operation first."))
+        });
         let (finish, cancel) = row.map_or((false, false), |row| {
             strip::completion(row, false, blocked, incomplete)
         });
         let (accept, discard) = ui
             .horizontal(|ui| {
                 let label = if quick || form.original.is_some() {
-                    "Apply text"
+                    tr!(lang, "Apply text")
                 } else {
-                    "Place text"
+                    tr!(lang, "Place text")
                 };
                 let submit = ui
                     .add_enabled(
@@ -314,7 +333,7 @@ impl Editor {
                     .clicked();
                 (
                     submit,
-                    ui.add_enabled(!running, egui::Button::new("Cancel text"))
+                    ui.add_enabled(!running, egui::Button::new(tr!(lang, "Cancel text")))
                         .clicked(),
                 )
             })
@@ -466,7 +485,8 @@ pub(super) fn canvas(
                         form.fields.angle =
                             shown((p.y - anchor.y).atan2(p.x - anchor.x), d.inputs.angle());
                     }
-                    response.on_hover_text("Drag to rotate text");
+                    let lang = ferritecad_ui::Language::from_ui(ui);
+                    response.on_hover_text(crate::language::tr!(lang, "Drag to rotate text"));
                 });
         }
     }
@@ -481,10 +501,11 @@ pub(super) fn canvas(
         .fixed_pos(egui::pos2(x, bottom + 20.))
         .constrain_to(clip)
         .show(ctx, |ui| {
+            let lang = ferritecad_ui::Language::from_ui(ui);
             egui::Frame::popup(ui.style()).show(ui, |ui| {
                 let field = ui.add(
                     egui::TextEdit::multiline(&mut form.fields.string)
-                        .hint_text("Type text")
+                        .hint_text(crate::language::tr!(lang, "Type text"))
                         .desired_rows(1)
                         .desired_width(188.),
                 );

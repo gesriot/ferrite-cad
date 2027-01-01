@@ -6,16 +6,24 @@ use ferritecad_viewport::RenderSnapshot;
 
 impl Form {
     pub(super) fn label(&self, input: Ref) -> String {
-        crate::planes::reference_label(&self.names, &self.sketches, input)
+        crate::planes::reference_label(&self.names, &self.sketches, input, self.lang)
     }
 
     fn independent(&self, id: ObjectId) -> std::result::Result<(), String> {
         if self.history.blocked(id) || (self.link.is_some() && id == self.body) {
-            return Err(format!(
-                "{} depends on this {}. Choose an earlier input.",
-                self.names.get(id),
-                self.command()
-            ));
+            let name = self.names.get(id);
+            return Err(match self.lang {
+                ferritecad_ui::Language::English => {
+                    format!(
+                        "{name} depends on this {}. Choose an earlier input.",
+                        self.command()
+                    )
+                }
+                ferritecad_ui::Language::Russian => {
+                    let op = crate::language::phrases::object_prefix(self.lang, self.command());
+                    format!("«{name}» зависит от операции «{op}». Выберите более ранний объект.")
+                }
+            });
         }
         Ok(())
     }
@@ -29,7 +37,9 @@ impl Form {
                 self.resize.center = ScaleCenter::Point { point: r };
                 self.problem = None;
             } else {
-                self.problem = Some("Pick a point or vertex as the centre.".into());
+                self.problem = Some(
+                    crate::language::tr!(self.lang, "Pick a point or vertex as the centre.").into(),
+                );
             }
             return;
         }
@@ -61,11 +71,12 @@ impl Form {
         snapshot: &RenderSnapshot,
         hit: Hovered,
     ) -> std::result::Result<(Kind, &'a ferritecad_scene::EntityMeaning), String> {
+        use crate::language::tr;
         if scene.edit_source.as_ref().map(|s| s.version) != Some(self.version) {
-            return Err("Wait for the current document.".into());
+            return Err(tr!(self.lang, "Wait for the current document.").into());
         }
         if self.method == Method::Scale && !matches!(hit, Hovered::Vertex(_)) {
-            return Err("Pick a vertex or a datum point.".into());
+            return Err(tr!(self.lang, "Pick a vertex or a datum point.").into());
         }
         let (kind, names) = match hit {
             Hovered::Vertex(id) if self.method == Method::Scale => {
@@ -79,15 +90,17 @@ impl Form {
             }
             _ => {
                 return Err(match self.method {
-                    Method::Scale => "Pick a vertex or point.",
-                    Method::Rotate => "Pick a straight edge or a sketch line.",
-                    Method::Align => "Pick a plane or planar face.",
-                    Method::Translate => "Pick a face or straight edge, or drag an arrow.",
+                    Method::Scale => tr!(self.lang, "Pick a vertex or point."),
+                    Method::Rotate => tr!(self.lang, "Pick a straight edge or a sketch line."),
+                    Method::Align => tr!(self.lang, "Pick a plane or planar face."),
+                    Method::Translate => {
+                        tr!(self.lang, "Pick a face or straight edge, or drag an arrow.")
+                    }
                 }
                 .into());
             }
         };
-        let name = kind.unique(names)?;
+        let name = kind.unique(names, self.lang)?;
         self.independent(name.feature)?;
         self.independent(name.producer)?;
         Ok((kind, name))
@@ -114,7 +127,10 @@ impl Editor {
             f.link = Some(*link);
             f.problem = None;
         } else {
-            f.problem = Some("Pick a plane in the tree or geometry in the view.".into())
+            f.problem = Some(
+                crate::language::tr!(f.lang, "Pick a plane in the tree or geometry in the view.")
+                    .into(),
+            )
         }
     }
 
@@ -184,16 +200,20 @@ use std::sync::{Arc, OnceLock};
 
 #[derive(Debug)]
 pub(super) struct Check {
-    inputs: Vec<(&'static str, Ref)>,
+    inputs: Vec<(ferritecad_ui::Text, Ref)>,
     pub(super) answer: Arc<OnceLock<Option<String>>>,
 }
 
 impl Form {
-    fn references(&self) -> Vec<(&'static str, Ref)> {
+    fn references(&self) -> Vec<(ferritecad_ui::Text, Ref)> {
+        use crate::language::text;
         let mut refs = vec![];
         match self.method {
             Method::Align => {
-                for (name, r) in ["From", "To"].into_iter().zip(self.planes_pair) {
+                for (name, r) in [text!("From"), text!("To")]
+                    .into_iter()
+                    .zip(self.planes_pair)
+                {
                     if let Some(input) = r {
                         refs.push((name, input))
                     }
@@ -201,12 +221,12 @@ impl Form {
             }
             Method::Rotate => {
                 if let Some(axis) = self.axis {
-                    refs.push(("Axis", axis))
+                    refs.push((text!("Axis"), axis))
                 }
             }
             Method::Scale => {
                 if let ScaleCenter::Point { point } = self.resize.center {
-                    refs.push(("Centre", point));
+                    refs.push((text!("Centre"), point));
                 }
             }
             Method::Translate => {}
@@ -241,6 +261,7 @@ impl Editor {
             return;
         };
         let object = f.object;
+        let lang = f.lang;
         let names: Vec<_> = inputs.iter().map(|(_, r)| f.label(*r)).collect();
         let answer = Arc::new(OnceLock::new());
         let reply = Arc::downgrade(&answer);
@@ -259,9 +280,15 @@ impl Editor {
                             .resolve(entity.meaning.kind, object, result, &[entity])
                             .is_err()
                     {
-                        return Err(CadError::input(format!(
-                            "{field} · {name}. Pick a replacement."
-                        )));
+                        let field = field.get(lang);
+                        return Err(CadError::input(match lang {
+                            ferritecad_ui::Language::English => {
+                                format!("{field} · {name}. Pick a replacement.")
+                            }
+                            ferritecad_ui::Language::Russian => {
+                                format!("{field} · {name}. Выберите замену.")
+                            }
+                        }));
                     }
                 }
                 Ok(())

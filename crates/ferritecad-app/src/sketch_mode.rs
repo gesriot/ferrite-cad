@@ -27,7 +27,7 @@ mod rules;
 mod strip;
 pub(crate) use geometry::{curve_distance, point_on_plane, projected, screen, trace};
 pub(crate) use rules::handles;
-pub(crate) use strip::{has_key, shortcuts_in};
+pub(crate) use strip::{has_key, shortcuts};
 mod profiles;
 mod shapes;
 mod snapping;
@@ -104,9 +104,15 @@ impl Editor {
     }
 
     /// Only a new sketch has an identity absent from the previous scene.
-    pub(crate) fn follow(&self) -> Option<(ObjectId, crate::commands::bar::Tool)> {
+    pub(crate) fn follow(
+        &self,
+    ) -> Option<(
+        ObjectId,
+        crate::commands::bar::Tool,
+        ferritecad_ui::Language,
+    )> {
         let draft = self.draft.as_ref()?;
-        Some((draft.sketch, self.follow?))
+        Some((draft.sketch, self.follow?, draft.lang))
     }
 
     pub(crate) fn projection_panel(&self) -> bool {
@@ -141,7 +147,8 @@ impl Editor {
             }
             ui.label(format!("({value} {})", unit.symbol()));
         }
-        ui.collapsing("Identifiers", |ui| {
+        let lang = ferritecad_ui::Language::from_ui(ui);
+        ui.collapsing(crate::language::tr!(lang, "Identifiers"), |ui| {
             ui.monospace(id.to_string());
         });
     }
@@ -166,6 +173,7 @@ impl Editor {
         source: &Source,
         accepted: &Accepted,
         id: ObjectId,
+        lang: ferritecad_ui::Language,
     ) -> bool {
         if self.active() || !accepted.matches_version(source.version) {
             return false;
@@ -205,9 +213,10 @@ impl Editor {
             }
             SketchStart::Stored(frame) => {
                 if stored.has_projections() {
-                    let error = ferritecad_types::CadError::input(
-                        "This sketch did not rebuild. Showing the last saved projection positions for recovery only.",
-                    );
+                    let error = ferritecad_types::CadError::input(crate::language::tr!(
+                        lang,
+                        "This sketch did not rebuild. Showing the last saved projection positions for recovery only."
+                    ));
                     (frame, stored.curves.clone(), None, Some(error))
                 } else if background::expensive(stored.curves.len(), stored.constraints.len()) {
                     diagnose = true;
@@ -235,7 +244,7 @@ impl Editor {
                     .iter()
                     .find(|o| o.id == stored.plane)
                     .and_then(|o| o.name.clone())
-                    .unwrap_or_else(|| "Datum plane".into()),
+                    .unwrap_or_else(|| crate::language::tr!(lang, "Datum plane").into()),
                 frame: Some(frame),
                 addition: None,
             }],
@@ -254,16 +263,11 @@ impl Editor {
             draft.units = source.sketch_units;
             draft.diagnose_later(stored.clone());
         }
-        self.open(path, source, draft, ferritecad_ui::Language::English);
+        self.open(path, source, draft, lang);
         true
     }
 
-    #[cfg(test)]
-    pub(crate) fn begin_base(&mut self, path: &Path, source: &Source, base: BasePlane) -> bool {
-        self.begin_base_in(path, source, base, ferritecad_ui::Language::English)
-    }
-
-    pub(crate) fn begin_base_in(
+    pub(crate) fn begin_base(
         &mut self,
         path: &Path,
         source: &Source,
@@ -273,17 +277,7 @@ impl Editor {
         self.begin_on(path, source, None, Some(base), lang)
     }
 
-    #[cfg(test)]
     pub(crate) fn begin_new(
-        &mut self,
-        path: &Path,
-        source: &Source,
-        plane: Option<ObjectId>,
-    ) -> bool {
-        self.begin_new_in(path, source, plane, ferritecad_ui::Language::English)
-    }
-
-    pub(crate) fn begin_new_in(
         &mut self,
         path: &Path,
         source: &Source,
@@ -318,7 +312,7 @@ impl Editor {
             path,
             source,
             Draft::new(
-                crate::object_names::next_in(&source.objects, "Sketch", lang),
+                crate::object_names::next(&source.objects, "Sketch", lang),
                 planes,
                 plane,
             ),
@@ -334,8 +328,9 @@ impl Editor {
         mut draft: Draft,
         lang: ferritecad_ui::Language,
     ) {
+        draft.lang = lang;
         if draft.original.is_none() {
-            draft.prepare_offsets_in(source, lang);
+            draft.prepare_offsets(source, lang);
         }
         draft
             .parameter_names
@@ -444,10 +439,9 @@ impl Editor {
             return;
         }
         let Some(plane) = draft.frame() else {
-            self.status = draft
-                .distance()
-                .err()
-                .unwrap_or_else(|| "The selected plane is not built.".into());
+            self.status = draft.distance().err().unwrap_or_else(|| {
+                crate::language::tr!(draft.lang, "The selected plane is not built.").into()
+            });
             return;
         };
         self.highlight = None;
@@ -455,7 +449,8 @@ impl Editor {
             self.cursor = None;
             self.offset_tool.clear_preview();
             self.snapped = None;
-            self.status = geometry::EDGE_ON.into();
+            self.status =
+                crate::language::tr!(draft.lang, "The view is edge-on to the sketch plane.").into();
             return;
         };
         if self.outline.active() {
@@ -516,7 +511,8 @@ impl Editor {
                     Err(reason) => self.status = reason,
                 }
             } else if click {
-                draft.message = "Pick a line, circle or arc.".into();
+                draft.message =
+                    crate::language::tr!(draft.lang, "Pick a line, circle or arc.").into();
             }
             return;
         }
@@ -656,6 +652,7 @@ impl Editor {
             self.snapping.held = None;
         }
         let lang = ferritecad_ui::Language::from_ui(ui);
+        draft.lang = lang;
         let waiting = self.links.busy();
         let blocked = if running {
             Some(crate::language::tr!(
@@ -716,15 +713,15 @@ impl Editor {
             }
             _ => {}
         }
-        ui.heading("Sketch drawing");
+        ui.heading(crate::language::tr!(lang, "Sketch drawing"));
         ui.horizontal_wrapped(|ui| {
             ui.label(&draft.name);
             if ui
                 .add_enabled(
                     panel_enabled && draft.frame().is_some() && draft.pending.is_none(),
-                    egui::Button::new("Import outline…"),
+                    egui::Button::new(crate::language::tr!(lang, "Import outline…")),
                 )
-                .on_hover_text("Insert a DXF or SVG file")
+                .on_hover_text(crate::language::tr!(lang, "Insert a DXF or SVG file"))
                 .clicked()
             {
                 self.outline.browse = true;
@@ -738,7 +735,10 @@ impl Editor {
                     |ui| draft.choose_plane(ui, &mut self.look),
                 );
             } else {
-                ui.label(format!("Plane: {}", draft.planes[draft.plane].name));
+                ui.label(crate::language::phrases::plane_label(
+                    lang,
+                    &draft.planes[draft.plane].name,
+                ));
             }
             if draft.tool != Tool::Select {
                 self.patterns.open = false;
@@ -780,16 +780,20 @@ impl Editor {
             }
             let unit = draft.units.length_unit();
             ui.horizontal(|ui| {
-                ui.label("Grid");
+                ui.label(ferritecad_ui::Text::new("Grid", "Сетка").get(lang));
                 egui::ComboBox::from_id_salt("grid")
                     .width(75.)
-                    .selected_text(self.snapping.grid.name(unit))
+                    .selected_text(self.snapping.grid.display(unit, lang))
                     .show_ui(ui, |ui| {
                         for value in
                             std::iter::once(Snap::Auto).chain(Snap::CHOICES.map(|(v, _)| v))
                         {
                             if ui
-                                .selectable_value(&mut self.snapping.grid, value, value.name(unit))
+                                .selectable_value(
+                                    &mut self.snapping.grid,
+                                    value,
+                                    value.display(unit, lang),
+                                )
                                 .clicked()
                             {
                                 value.remember(ui.ctx());
@@ -799,17 +803,21 @@ impl Editor {
                 if self.snapping.grid == Snap::Auto
                     && let Some(step) = self.snapping.automatic
                 {
-                    ui.small(format!("Step {step} {unit}"));
+                    ui.small(crate::language::phrases::sketch_grid_step(lang, step, unit));
                 }
             });
             ui.horizontal(|ui| {
-                ui.label("Guides");
+                ui.label(crate::language::tr!(lang, "Guides"));
                 egui::ComboBox::from_id_salt("guides")
-                    .width(100.)
-                    .selected_text(self.snapping.guides.label())
+                    .width(120.)
+                    .selected_text(self.snapping.guides.display(lang))
                     .show_ui(ui, |ui| {
-                        for (value, label) in crate::sketch::guide::Mode::CHOICES {
-                            ui.selectable_value(&mut self.snapping.guides, value, label);
+                        for (value, _) in crate::sketch::guide::Mode::CHOICES {
+                            ui.selectable_value(
+                                &mut self.snapping.guides,
+                                value,
+                                value.display(lang),
+                            );
                         }
                     });
             });
@@ -825,7 +833,10 @@ impl Editor {
                 self.profiles.panel(ui, draft);
                 draft.pending.is_some()
             } else if draft.tool == Tool::Text {
-                ui.label("Click a baseline point, then type on the sketch.");
+                ui.label(crate::language::tr!(
+                    lang,
+                    "Click a baseline point, then type on the sketch."
+                ));
                 false
             } else if draft.tool == Tool::Spline {
                 self.value_field = None;
@@ -846,12 +857,12 @@ impl Editor {
             } else if let Some(Pending::Rectangle(_) | Pending::RectangleEdge { .. }) =
                 draft.pending
             {
-                if let Some(prompt) = draft.prompt() {
+                if let Some(prompt) = draft.prompt(lang) {
                     ui.label(prompt);
                 }
                 true
             } else {
-                if let Some(prompt) = draft.prompt() {
+                if let Some(prompt) = draft.prompt(lang) {
                     ui.label(prompt);
                 }
                 if draft.tool == Tool::Select
@@ -865,6 +876,7 @@ impl Editor {
                         &draft.state.curves,
                         &draft.state.selected,
                         ferritecad_eval::solver_available(),
+                        lang,
                     )
                 {
                     draft.add_rule(rule, button);
@@ -893,14 +905,20 @@ impl Editor {
                     if ui
                         .add_enabled(
                             picked.is_some(),
-                            egui::Checkbox::new(&mut construction, "Construction"),
+                            egui::Checkbox::new(
+                                &mut construction,
+                                crate::language::tr!(lang, "Construction"),
+                            ),
                         )
                         .changed()
                     {
                         draft.toggle();
                     }
                 } else {
-                    ui.checkbox(&mut draft.construction, "Construction");
+                    ui.checkbox(
+                        &mut draft.construction,
+                        crate::language::tr!(lang, "Construction"),
+                    );
                 }
             });
             match action {
@@ -961,19 +979,13 @@ impl Editor {
             }
             let (added, removed, changed) = draft.counts();
             let count = draft.state.curves.len();
-            let noun = if count == 1 { "curve" } else { "curves" };
-            ui.label(format!(
-                "{count} {noun}: {added} added, {removed} removed, {changed} changed"
+            ui.label(crate::language::phrases::sketch_curves_summary(
+                lang, count, added, removed, changed,
             ));
             let (added, removed, changed) = draft.constraint_counts();
             let count = draft.state.constraints.len();
-            let noun = if count == 1 {
-                "constraint"
-            } else {
-                "constraints"
-            };
-            ui.label(format!(
-                "{count} {noun}: {added} added, {removed} removed, {changed} changed"
+            ui.label(crate::language::phrases::sketch_constraints_summary(
+                lang, count, added, removed, changed,
             ));
             // A cut can move a rule from a removed curve to the piece that replaces it.
             let constraints = if draft.state.cut.is_some() {
@@ -982,15 +994,18 @@ impl Editor {
                 draft.removed_constraints().len()
             };
             if constraints != 0 {
-                let noun = if constraints == 1 {
-                    "constraint"
-                } else {
-                    "constraints"
-                };
                 if draft.state.cut.is_some() {
-                    ui.label(format!("Removes {constraints} saved {noun}."));
+                    ui.label(crate::language::phrases::sketch_removes_saved_constraints(
+                        lang,
+                        constraints,
+                    ));
                 } else {
-                    ui.label(format!("Removes {constraints} {noun} of deleted curves."));
+                    ui.label(
+                        crate::language::phrases::sketch_removes_deleted_curve_constraints(
+                            lang,
+                            constraints,
+                        ),
+                    );
                 }
             }
             ready = !lost && !placing && !self.links.replacing();
@@ -1027,7 +1042,7 @@ impl Editor {
                 && ui.is_enabled()
                 && let Some(tool) = next
             {
-                match draft.check_next(tool, self.has_solid) {
+                match draft.check_next(tool, self.has_solid, lang) {
                     Ok(()) => {
                         finish = true;
                         self.follow = Some(tool);
@@ -1039,11 +1054,11 @@ impl Editor {
         if draft.busy() {
             ui.horizontal(|ui| {
                 ui.spinner();
-                ui.label("Solving sketch…");
+                ui.label(crate::language::tr!(lang, "Solving sketch…"));
             });
         }
         if waiting {
-            ui.label("Reading model geometry…");
+            ui.label(crate::language::tr!(lang, "Reading model geometry…"));
             if !self.links.recovering
                 && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
             {
@@ -1108,8 +1123,14 @@ impl Editor {
 }
 
 impl Draft {
-    fn check_next(&self, tool: crate::commands::bar::Tool, has_solid: bool) -> Result<(), String> {
+    fn check_next(
+        &self,
+        tool: crate::commands::bar::Tool,
+        has_solid: bool,
+        lang: ferritecad_ui::Language,
+    ) -> Result<(), String> {
         use crate::commands::bar::Tool as Feature;
+        use crate::language::tr;
         use ferritecad_document::{Sketch, SketchGeometry};
         // A bolt circle can consist entirely of generated points.
         let copies = Sketch::pattern_copies(&self.state.curves, &self.state.constraints)
@@ -1122,12 +1143,14 @@ impl Draft {
             .filter(|curve| !curve.construction);
         let point = |curve: &SketchCurve| matches!(curve.geometry, SketchGeometry::Point { .. });
         match tool {
-            Feature::Hole if !has_solid => Err("Hole needs a body with a built solid.".into()),
+            Feature::Hole if !has_solid => {
+                Err(tr!(lang, "Hole needs a body with a built solid.").into())
+            }
             Feature::Hole if !geometry.any(point) => {
-                Err("Place a point before opening Hole.".into())
+                Err(tr!(lang, "Place a point before opening Hole.").into())
             }
             Feature::Extrude if !geometry.any(|curve| !point(curve)) => {
-                Err("Draw a profile before opening Extrude.".into())
+                Err(tr!(lang, "Draw a profile before opening Extrude.").into())
             }
             _ => Ok(()),
         }

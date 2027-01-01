@@ -85,7 +85,10 @@ fn checkpoint_steps_keep_the_picture_are_unsaved_and_undo_like_any_step() {
     let a = create(&mut s, "  Twelve high ");
     assert_eq!(a.name, "Twelve high");
     assert!(s.dirty(), "an added checkpoint is not lost to a clean mark");
-    assert_eq!(s.title(), "*plate.fcad – FerriteCAD");
+    assert_eq!(
+        s.title(ferritecad_ui::Language::English),
+        "*plate.fcad – FerriteCAD"
+    );
     assert!(s.status.starts_with("Checkpoint created"), "{}", s.status);
     assert_eq!(
         a.model,
@@ -211,13 +214,31 @@ fn the_checkpoint_predicate_says_why_and_waits_for_forms_operations_names_and_th
     let f = fixture();
     let s = open(&f);
     let current = s.export_source().expect("current");
-    let ok = availability(true, false, Some(&current), "A");
+    let ok = availability(
+        true,
+        false,
+        Some(&current),
+        "A",
+        ferritecad_ui::Language::English,
+    );
     assert_eq!((ok.create.clone(), ok.act.clone()), (Ok(()), Ok(())));
     let reasons = |a: crate::checkpoints::Availability| (a.create.err(), a.act.err());
-    let (create, act) = reasons(availability(true, false, None, "A"));
+    let (create, act) = reasons(availability(
+        true,
+        false,
+        None,
+        "A",
+        ferritecad_ui::Language::English,
+    ));
     assert_eq!(create.as_deref(), Some("Open or create a document first."));
     assert_eq!(act, create);
-    let (create, act) = reasons(availability(false, false, Some(&current), "A"));
+    let (create, act) = reasons(availability(
+        false,
+        false,
+        Some(&current),
+        "A",
+        ferritecad_ui::Language::English,
+    ));
     assert!(
         create
             .expect("busy")
@@ -225,10 +246,22 @@ fn the_checkpoint_predicate_says_why_and_waits_for_forms_operations_names_and_th
     );
     assert!(act.is_some());
     // Restore and Delete wait for an open form, as document Undo does.
-    let (create, act) = reasons(availability(true, true, Some(&current), "A"));
+    let (create, act) = reasons(availability(
+        true,
+        true,
+        Some(&current),
+        "A",
+        ferritecad_ui::Language::English,
+    ));
     assert!(act.expect("form").starts_with("Close the open form first"));
     assert!(create.is_some());
-    let (create, act) = reasons(availability(true, false, Some(&current), "  "));
+    let (create, act) = reasons(availability(
+        true,
+        false,
+        Some(&current),
+        "  ",
+        ferritecad_ui::Language::English,
+    ));
     assert_eq!(
         create.as_deref(),
         Some("Type a name of 1 to 80 characters, without tabs or line breaks.")
@@ -255,7 +288,13 @@ fn the_checkpoint_predicate_says_why_and_waits_for_forms_operations_names_and_th
     let full =
         crate::sessions::test_open::open_in(f.private.path(), &source, HistoryLimits::default())
             .expect("opens");
-    let (create, act) = reasons(availability(true, false, Some(&full.current()), "one more"));
+    let (create, act) = reasons(availability(
+        true,
+        false,
+        Some(&full.current()),
+        "one more",
+        ferritecad_ui::Language::English,
+    ));
     assert!(create.expect("full").contains("at most 32 checkpoints"));
     assert!(act.is_none());
 
@@ -274,7 +313,13 @@ fn the_checkpoint_predicate_says_why_and_waits_for_forms_operations_names_and_th
             .expect("the model still opens");
     let snapshot: Arc<Snapshot> = opened.current();
     assert!(snapshot.checkpoints().is_err());
-    let (create, act) = reasons(availability(true, false, Some(&snapshot), "A"));
+    let (create, act) = reasons(availability(
+        true,
+        false,
+        Some(&snapshot),
+        "A",
+        ferritecad_ui::Language::English,
+    ));
     assert!(
         act.expect("damaged")
             .starts_with("The checkpoint list cannot be read")

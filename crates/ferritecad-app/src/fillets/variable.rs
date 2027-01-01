@@ -34,6 +34,7 @@ impl Variable {
         &self,
         inputs: &crate::quantity::Inputs,
         saved: Option<&VariableFillet>,
+        lang: ferritecad_ui::Language,
     ) -> Result<Option<VariableFillet>> {
         if !self.enabled {
             return Ok(None);
@@ -41,7 +42,7 @@ impl Variable {
         let picked = self
             .start
             .as_ref()
-            .ok_or_else(|| CadError::input("choose the start vertex"))?
+            .ok_or_else(|| CadError::input(crate::language::tr!(lang, "choose the start vertex")))?
             .reference;
         let start = saved
             .filter(|v| v.start.meaning == picked.meaning)
@@ -63,7 +64,11 @@ impl Variable {
 
         refusal: &mut Option<String>,
     ) -> bool {
-        let mut changed = ui.checkbox(&mut self.enabled, "Variable radius").changed();
+        use crate::language::tr;
+        let lang = ferritecad_ui::Language::from_ui(ui);
+        let mut changed = ui
+            .checkbox(&mut self.enabled, tr!(lang, "Variable radius"))
+            .changed();
         if self.enabled {
             for choice in picker.input(ui, crate::edge_selection::Kind::Vertex) {
                 match choice {
@@ -75,16 +80,20 @@ impl Variable {
                 }
             }
             if let Some(start) = &self.start {
-                picker.row(ui, start, format!("Start: {}", labels.describe(start)));
+                picker.row(
+                    ui,
+                    start,
+                    format!("{}: {}", tr!(lang, "Start"), labels.describe(start)),
+                );
             }
             {
                 ui.horizontal(|ui| {
-                    ui.label(format!("End radius ({unit}):"));
+                    ui.label(format!("{} ({unit}):", tr!(lang, "End radius")));
                     changed |= ui
                         .add(ferritecad_ui::number(
                             egui::TextEdit::singleline(&mut self.end)
                                 .id_salt("fillet-end-radius")
-                                .desired_width(110.),
+                                .desired_width(86.),
                         ))
                         .changed();
                 });

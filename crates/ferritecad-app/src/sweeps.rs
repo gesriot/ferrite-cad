@@ -4,46 +4,68 @@ mod loft;
 mod path;
 mod request;
 use crate::{sketch::accepted::Accepted, sketch_facts::Source};
-use ferritecad_document::{
-    DocumentVersion, ObjectPayload, ObjectRecord, RevolveAxis, SolidOperation,
-};
+#[cfg(test)]
+use ferritecad_document::RevolveAxis;
+use ferritecad_document::{DocumentVersion, ObjectPayload, ObjectRecord, SolidOperation};
 use ferritecad_jobs::EditRequest;
 use ferritecad_types::ObjectId;
 use request::{Draft, End};
 
-fn object_label(source: &Source, object: &ObjectRecord) -> String {
-    let kind = object.payload.display_kind();
+fn object_label(source: &Source, object: &ObjectRecord, lang: ferritecad_ui::Language) -> String {
+    let raw_kind = object.payload.display_kind();
+    let kind = ferritecad_ui::i18n::model_kind(raw_kind, lang);
     let name = source.object_name(object.id);
-    if name == kind || object.name.as_deref().is_none_or(|s| s.trim().is_empty()) {
+    if name == raw_kind
+        || name == kind
+        || object.name.as_deref().is_none_or(|s| s.trim().is_empty())
+    {
         name.to_owned()
     } else {
-        format!("{kind} '{name}'")
+        match lang {
+            ferritecad_ui::Language::English => format!("{kind} '{name}'"),
+            ferritecad_ui::Language::Russian => format!("{kind} «{name}»"),
+        }
     }
 }
 pub(crate) use request::{Kind, SavedNumber};
 use std::path::{Path, PathBuf};
 
-pub(crate) fn available(source: &Source, object: &ObjectRecord) -> Result<(), String> {
+pub(crate) fn available(
+    source: &Source,
+    object: &ObjectRecord,
+    lang: ferritecad_ui::Language,
+) -> Result<(), String> {
     match source
         .profile_failures
         .iter()
         .find(|(id, _)| *id == object.id)
     {
-        Some((_, reason)) => Err(format!(
-            "{} gives no profile: {reason}",
-            object_label(source, object)
+        Some((_, reason)) => Err(crate::language::phrases::no_profile_reason(
+            lang,
+            &object_label(source, object, lang),
+            reason,
         )),
         None => Ok(()),
     }
 }
 
 /// The catalogue's drawing identities come from the same accepted scene as its forms.
-pub(crate) fn edit_available(source: &Source, object: &ObjectRecord) -> Result<(), String> {
+pub(crate) fn edit_available(
+    source: &Source,
+    object: &ObjectRecord,
+    lang: ferritecad_ui::Language,
+) -> Result<(), String> {
     let sketch = match &object.payload {
         ObjectPayload::Extrude(e) => e.profile,
         ObjectPayload::Revolve(r) => r.profile,
         ObjectPayload::Helix(h) => h.profile,
-        _ => return Err("This editor is unavailable for the selected object.".into()),
+        _ => {
+            return Err(crate::language::tr!(
+                lang,
+                "This editor is unavailable for the selected object."
+            )
+            .into());
+        }
     };
     if source.built_sketches.contains(&sketch) {
         return Ok(());
@@ -52,10 +74,12 @@ pub(crate) fn edit_available(source: &Source, object: &ObjectRecord) -> Result<(
         .objects
         .iter()
         .find(|o| o.id == sketch)
-        .ok_or("The profile is no longer in the document.")?;
-    Err(format!(
-        "Repair {} with Edit sketch first: it has no accepted drawing.",
-        object_label(source, profile)
+        .ok_or_else(|| {
+            crate::language::tr!(lang, "The profile is no longer in the document.").to_owned()
+        })?;
+    Err(crate::language::phrases::repair_sketch_first(
+        lang,
+        &object_label(source, profile, lang),
     ))
 }
 
@@ -63,11 +87,11 @@ pub(crate) fn edit_available(source: &Source, object: &ObjectRecord) -> Result<(
 struct Body {
     id: ObjectId,
     label: String,
-    inserted_after: String,
+    shown_label: String,
 }
 #[derive(Debug)]
 struct Form {
-    warning: Option<String>,
+    closed_cut: Option<String>,
     support: Option<ObjectId>,
     flipped: bool,
     dismissed: Option<String>,
@@ -75,12 +99,12 @@ struct Form {
     path: PathBuf,
     version: DocumentVersion,
     objects: Vec<ObjectRecord>,
-    heading: String,
-    links: Option<(Option<String>, String)>,
+    subject_name: String,
+    links: Option<(Option<String>, Option<String>)>,
     profiles: Vec<loft::Profile>,
     route: Option<path::Chooser>,
     has_spline: bool,
-    axes: Vec<(RevolveAxis, String)>,
+    axes: Vec<request::AxisChoice>,
     bodies: Vec<Body>,
     draft: Draft,
     problem: String,
@@ -111,7 +135,7 @@ impl Editor {
             return None;
         }
         Some(crate::size_handles::Field {
-            label: "Length",
+            label: crate::language::text!("Length"),
             text: &mut d.distance,
             saved: d.saved.as_ref().and_then(|s| s.number.expression()),
             unit: d.inputs.length(),
@@ -145,6 +169,7 @@ impl Editor {
         accepted: &Accepted,
         id: ObjectId,
         kind: Kind,
+        lang: ferritecad_ui::Language,
     ) -> bool {
         if self.active() || source.refusal.is_some() {
             return false;
@@ -155,7 +180,7 @@ impl Editor {
         let Some(object) = source.objects.iter().find(|o| o.id == id) else {
             return false;
         };
-        if available(source, object).is_err() {
+        if available(source, object, lang).is_err() {
             return false;
         }
         let bodies: Vec<_> = source
@@ -170,27 +195,23 @@ impl Editor {
                     .find(|o| o.id == target.previous_feature)?;
                 Some(Body {
                     id: body.id,
-                    label: object_label(source, body),
-                    inserted_after: format!("Inserted after {}", object_label(source, shown)),
+                    label: object_label(source, body, lang),
+                    shown_label: object_label(source, shown, lang),
                 })
             })
             .collect();
         self.form = Some(Form {
             path: path.to_owned(),
             version: source.version,
-            warning: None,
+            closed_cut: None,
             support: source.face_body(id),
             flipped: false,
             dismissed: None,
             links: None,
             end_input: None,
-            profiles: loft::choices(source, kind),
-            route: path::Chooser::new(source, accepted, kind),
-            heading: if matches!(kind, Kind::Loft | Kind::Sweep) {
-                kind.label().into()
-            } else {
-                format!("{} {}", kind.label(), source.object_name(object.id))
-            },
+            profiles: loft::choices(source, kind, lang),
+            route: path::Chooser::new(source, accepted, kind, lang),
+            subject_name: source.object_name(object.id).to_owned(),
             has_spline: request::has_spline(presentation),
             axes: if matches!(kind, Kind::Loft | Kind::Sweep) {
                 Vec::new()
@@ -198,7 +219,7 @@ impl Editor {
                 request::axes_in(presentation, source.sketch_units.length_unit())
                     .into_iter()
                     .chain(source.axes.keys().map(|&id| {
-                        (
+                        request::AxisChoice::Datum(
                             ferritecad_document::RevolveAxis::Datum(id),
                             source.object_name(id).to_owned(),
                         )
@@ -244,6 +265,7 @@ impl Editor {
         source: &Source,
         accepted: &Accepted,
         row: ferritecad_ui::ModelKey,
+        lang: ferritecad_ui::Language,
     ) -> bool {
         if self.active() || source.refusal.is_some() {
             return false;
@@ -265,11 +287,11 @@ impl Editor {
                 return false;
             };
             (
-                Some(format!("Profile: {}", object_label(source, profile))),
+                Some(object_label(source, profile, lang)),
                 request::axes_in(presentation, source.sketch_units.length_unit())
                     .into_iter()
                     .chain(source.axes.keys().map(|&id| {
-                        (
+                        request::AxisChoice::Datum(
                             ferritecad_document::RevolveAxis::Datum(id),
                             source.object_name(id).to_owned(),
                         )
@@ -278,22 +300,21 @@ impl Editor {
                 request::has_spline(presentation),
             )
         };
-        let body = row
-            .1
-            .and_then(find)
-            .map(|o| object_label(source, o))
-            .unwrap_or_else(|| "None".into());
+        let body = row.1.and_then(find).map(|o| object_label(source, o, lang));
         self.form = Some(Form {
             path: path.to_owned(),
             version: source.version,
             objects: Vec::new(),
-            warning: source.cut_warning(object.id),
+            closed_cut: source
+                .closed_cuts
+                .contains(&object.id)
+                .then(|| source.object_name(object.id).to_owned()),
             support: source.face_body(draft.sketch),
             flipped: false,
             dismissed: None,
-            heading: format!("Edit {}", object_label(source, object)),
-            profiles: loft::choices(source, draft.kind),
-            route: path::Chooser::new(source, accepted, draft.kind),
+            subject_name: object_label(source, object, lang),
+            profiles: loft::choices(source, draft.kind, lang),
+            route: path::Chooser::new(source, accepted, draft.kind, lang),
             end_input: object
                 .payload
                 .model_inputs()
@@ -304,7 +325,7 @@ impl Editor {
                         source.model_tree.labels.reference(entity),
                     )
                 }),
-            links: Some((profile, format!("Body: {body}"))),
+            links: Some((profile, body)),
             axes,
             has_spline,
             bodies: Vec::new(),
@@ -322,30 +343,54 @@ impl Editor {
         preview: &mut crate::sketch::Preview,
     ) {
         let Some(form) = &mut self.form else { return };
+        use crate::language::{text, tr};
         use crate::operation::{Action, Panel, message};
-        let panel = Panel::fields(ui, &form.heading, running, |ui| {
-            if let Some(warning) = &form.warning {
-                ui.colored_label(ui.visuals().warn_fg_color, warning);
+        let lang = ferritecad_ui::Language::from_ui(ui);
+        let heading = if form.draft.saved.is_some() {
+            match lang {
+                ferritecad_ui::Language::English => format!("Edit {}", form.subject_name),
+                ferritecad_ui::Language::Russian => format!("Правка: {}", form.subject_name),
+            }
+        } else if matches!(form.draft.kind, Kind::Loft | Kind::Sweep) {
+            form.draft.kind.display(lang).into()
+        } else {
+            match lang {
+                ferritecad_ui::Language::English => {
+                    format!("{} {}", form.draft.kind.display(lang), form.subject_name)
+                }
+                ferritecad_ui::Language::Russian => {
+                    format!("{} · {}", form.draft.kind.display(lang), form.subject_name)
+                }
+            }
+        };
+        let panel = Panel::fields(ui, &heading, running, |ui| {
+            if let Some(name) = &form.closed_cut {
+                ui.colored_label(
+                    ui.visuals().warn_fg_color,
+                    crate::language::phrases::closed_cut_warning(lang, name),
+                );
             }
             let draft = &mut form.draft;
             if let Some((profile, body)) = &form.links {
                 if let Some(profile) = profile {
-                    let response = crate::references::row(ui, profile, false);
+                    let text = format!("{}: {profile}", tr!(lang, "Profile"));
+                    let response = crate::references::row(ui, &text, false);
                     crate::references::drawing(ui, draft.sketch, &response);
                 }
-                ui.label(body);
+                let body_name = body.as_deref().unwrap_or(tr!(lang, "None"));
+                ui.label(format!("{}: {body_name}", tr!(lang, "Body")));
             }
             let saved = draft.saved.as_deref();
             if saved.is_some_and(|s| s.operation == SolidOperation::NewBody) {
-                ui.label("Operation: New body");
+                ui.label(tr!(lang, "Operation: New body"));
             } else {
-                ui.label("Operation");
+                ui.label(tr!(lang, "Operation"));
                 ui.horizontal_wrapped(|ui| {
                     for (operation, label) in [
-                        (SolidOperation::NewBody, "New body"),
-                        (SolidOperation::Add, "Add"),
-                        (SolidOperation::Cut, "Cut"),
-                        (SolidOperation::Intersect, "Intersect"),
+                        (SolidOperation::NewBody, text!("New body")),
+                        (SolidOperation::Add, text!("Add")),
+                        (SolidOperation::Cut, text!("Cut")),
+                        (SolidOperation::Intersect, text!("Intersect")),
                     ] {
                         if saved.is_some() && operation == SolidOperation::NewBody {
                             continue;
@@ -356,9 +401,13 @@ impl Editor {
                         if ui
                             .add_enabled(
                                 enabled,
-                                egui::Button::new(label).selected(draft.operation == operation),
+                                egui::Button::new(label.get(lang))
+                                    .selected(draft.operation == operation),
                             )
-                            .on_disabled_hover_text("The document has no body to change.")
+                            .on_disabled_hover_text(tr!(
+                                lang,
+                                "The document has no body to change."
+                            ))
                             .clicked()
                         {
                             draft.operation = operation;
@@ -367,13 +416,13 @@ impl Editor {
                 });
             }
             if saved.is_none() && draft.operation != SolidOperation::NewBody {
-                ui.label("Body");
+                ui.label(tr!(lang, "Body"));
                 let label = form
                     .bodies
                     .iter()
                     .find(|b| Some(b.id) == draft.body)
                     .map(|b| b.label.as_str())
-                    .unwrap_or("Choose a body");
+                    .unwrap_or(tr!(lang, "Choose a body"));
                 egui::ComboBox::from_id_salt("sweep body")
                     .selected_text(label)
                     .show_ui(ui, |ui| {
@@ -382,27 +431,43 @@ impl Editor {
                         }
                     });
                 if let Some(body) = form.bodies.iter().find(|b| Some(b.id) == draft.body) {
-                    ui.label(&body.inserted_after);
+                    ui.label(match lang {
+                        ferritecad_ui::Language::English => {
+                            format!("Inserted after {}", body.shown_label)
+                        }
+                        ferritecad_ui::Language::Russian => {
+                            format!("Вставка после: {}", body.shown_label)
+                        }
+                    });
                 }
             }
             if matches!(draft.kind, Kind::Revolve | Kind::Helix) {
-                ui.label("Axis");
+                ui.label(tr!(lang, "Axis"));
                 let label = form
                     .axes
                     .iter()
-                    .find(|(axis, _)| *axis == draft.axis)
+                    .find(|a| a.axis() == draft.axis)
                     .expect("selected axis belongs to the accepted sketch")
-                    .1
-                    .as_str();
+                    .display(lang);
                 egui::ComboBox::from_id_salt("sweep axis")
                     .selected_text(label)
                     .show_ui(ui, |ui| {
-                        for (axis, label) in &form.axes {
-                            ui.selectable_value(&mut draft.axis, *axis, label);
+                        for choice in &form.axes {
+                            ui.selectable_value(
+                                &mut draft.axis,
+                                choice.axis(),
+                                choice.display(lang),
+                            );
                         }
                         if form.has_spline {
-                            ui.add_enabled(false, egui::Button::selectable(false, "Spline"))
-                                .on_disabled_hover_text("A spline cannot be an axis. Choose a straight line or a sketch axis.");
+                            ui.add_enabled(
+                                false,
+                                egui::Button::selectable(false, tr!(lang, "Spline")),
+                            )
+                            .on_disabled_hover_text(tr!(
+                                lang,
+                                "A spline cannot be an axis. Choose a straight line or a sketch axis."
+                            ));
                         }
                     });
             }
@@ -415,40 +480,48 @@ impl Editor {
                 ),
                 Kind::Loft => loft::draw(ui, &mut draft.sections, &mut draft.ruled, &form.profiles),
                 Kind::Helix => {
-                    ui.label(format!("Pitch ({})", draft.inputs.length()));
+                    ui.label(format!(
+                        "{} ({})",
+                        tr!(lang, "Pitch"),
+                        draft.inputs.length()
+                    ));
                     ui.add(ferritecad_ui::number(egui::TextEdit::singleline(
                         &mut draft.pitch,
                     )));
-                    ui.label("Turns");
+                    ui.label(tr!(lang, "Turns"));
                     ui.add(ferritecad_ui::number(egui::TextEdit::singleline(
                         &mut draft.turns,
                     )));
                     ui.horizontal(|ui| {
-                        ui.checkbox(&mut draft.left_handed, "Left-handed");
-                        ui.checkbox(&mut draft.reversed, "Reverse");
+                        ui.checkbox(&mut draft.left_handed, tr!(lang, "Left-handed"));
+                        ui.checkbox(&mut draft.reversed, tr!(lang, "Reverse"));
                     });
                 }
                 Kind::Extrude => {
-                    ui.label("End");
+                    ui.label(tr!(lang, "End"));
                     if matches!(draft.end, End::SavedFace | End::SavedVertex)
                         && let Some((r, label)) = &form.end_input
                     {
                         crate::references::link(ui, label, *r, false);
                     }
                     egui::ComboBox::from_id_salt("sweep end")
-                        .selected_text(draft.end.label())
+                        .selected_text(draft.end.display(lang))
                         .show_ui(ui, |ui| {
                             for end in [End::Blind, End::Symmetric, End::ThroughAll, End::UpToNext]
                                 .into_iter()
                                 .chain(saved.and_then(|s| s.referenced_end()))
                             {
-                                ui.selectable_value(&mut draft.end, end, end.label());
+                                ui.selectable_value(&mut draft.end, end, end.display(lang));
                             }
                         });
                     if matches!(draft.end, End::Blind | End::Symmetric) {
                         #[cfg(test)]
                         crate::interface_frame::tests::reveal(ui, "sweep distance");
-                        ui.label(format!("Distance ({})", draft.inputs.length()));
+                        ui.label(format!(
+                            "{} ({})",
+                            tr!(lang, "Distance"),
+                            draft.inputs.length()
+                        ));
                         let distance = ui.add(ferritecad_ui::number(egui::TextEdit::singleline(
                             &mut draft.distance,
                         )));
@@ -461,13 +534,14 @@ impl Editor {
                         crate::interface_frame::tests::stress::distance_rect(ui, &distance);
                         let _ = distance;
                         if draft.end == End::Symmetric {
-                            ui.label("Distance on each side of the sketch.");
+                            ui.label(tr!(lang, "Distance on each side of the sketch."));
                         }
                     }
                     if matches!(draft.end, End::SavedFace | End::SavedVertex) {
-                        ui.label(
-                            "This end is kept as saved; the form cannot choose a face or vertex.",
-                        );
+                        ui.label(tr!(
+                            lang,
+                            "This end is kept as saved; the form cannot choose a face or vertex."
+                        ));
                     }
                     let on_face = form.support.is_some() && form.support == draft.body;
                     if saved.is_none() && !form.flipped {
@@ -480,11 +554,11 @@ impl Editor {
                 }
                 Kind::Revolve => {
                     ui.horizontal(|ui| {
-                        ui.selectable_value(&mut draft.full_turn, true, "Full turn");
+                        ui.selectable_value(&mut draft.full_turn, true, tr!(lang, "Full turn"));
                         ui.selectable_value(
                             &mut draft.full_turn,
                             false,
-                            format!("Angle ({})", draft.inputs.angle()),
+                            format!("{} ({})", tr!(lang, "Angle"), draft.inputs.angle()),
                         );
                     });
                     if !draft.full_turn {
@@ -497,24 +571,37 @@ impl Editor {
             match saved.map_or(0, |s| s.regions) {
                 _ if matches!(draft.kind, Kind::Loft | Kind::Sweep) => {}
                 _ if draft.kind == Kind::Helix => {
-                    ui.label("Use one region on one side of the axis.");
+                    ui.label(tr!(lang, "Use one region on one side of the axis."));
                 }
                 _ if draft.region.is_some() => {
-                    ui.label("One closed region selected.");
-                    if ui.button("Use all regions").clicked() {
+                    ui.label(tr!(lang, "One closed region selected."));
+                    if ui.button(tr!(lang, "Use all regions")).clicked() {
                         draft.region = None;
                     }
                 }
                 0 => {
-                    ui.label("All closed regions of the sketch are used.");
+                    ui.label(tr!(lang, "All closed regions of the sketch are used."));
                 }
                 count => {
-                    let noun = if count == 1 { "region" } else { "regions" };
-                    ui.label(format!("The saved choice of {count} {noun} is kept."));
+                    ui.label(match lang {
+                        ferritecad_ui::Language::English => {
+                            let noun = if count == 1 { "region" } else { "regions" };
+                            format!("The saved choice of {count} {noun} is kept.")
+                        }
+                        ferritecad_ui::Language::Russian => {
+                            let noun = match ferritecad_ui::plural_ru(count as u64) {
+                                ferritecad_ui::PluralRu::One => "контура",
+                                ferritecad_ui::PluralRu::Few | ferritecad_ui::PluralRu::Many => {
+                                    "контуров"
+                                }
+                            };
+                            format!("Сохранён выбор из {count} {noun}.")
+                        }
+                    });
                 }
             }
         });
-        let changes = form.draft.changes(&form.objects);
+        let changes = form.draft.changes(&form.objects, lang);
         let unchanged = matches!(&changes, Ok(c) if c.is_empty());
         let missing_path = form.draft.kind == Kind::Sweep && form.draft.path.is_none();
         if changes.is_ok() {
@@ -530,10 +617,16 @@ impl Editor {
             self.can_apply && !unchanged && !missing_path,
             |ui| {
                 if unchanged {
-                    ui.small(format!(
-                        "The form matches the saved {}: there is nothing to apply.",
-                        form.draft.kind.label()
-                    ));
+                    ui.small(match lang {
+                        ferritecad_ui::Language::English => format!(
+                            "The form matches the saved {}: there is nothing to apply.",
+                            form.draft.kind.label()
+                        ),
+                        ferritecad_ui::Language::Russian => format!(
+                            "Параметры совпадают с сохранённой операцией «{}»: применять нечего.",
+                            form.draft.kind.display(lang)
+                        ),
+                    });
                 }
                 let problem = (!form.problem.is_empty()).then_some(form.problem.as_str());
                 if !missing_path
@@ -541,7 +634,8 @@ impl Editor {
                     && let Err(error) = &changes
                 {
                     ui.label(format!(
-                        "Preview unavailable: {}",
+                        "{}: {}",
+                        tr!(lang, "Preview unavailable"),
                         form.draft.inputs.units.error(error)
                     ));
                 }

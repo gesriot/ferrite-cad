@@ -108,6 +108,8 @@ impl Checks {
                     .collect::<Vec<_>>()
             );
         }
+        let lang = ferritecad_ui::Language::of(&l.frame.ctx);
+        let mut russian_visible = Vec::new();
         for shape in &l.output.shapes {
             let egui::Shape::Text(t) = &shape.shape else {
                 continue;
@@ -134,6 +136,23 @@ impl Checks {
                 l.capture("unexpected-text");
                 panic!("{message}");
             }
+            if lang == ferritecad_ui::Language::Russian && !identifier {
+                // Drawing sheet paper contents stay in the document's own language.
+                let on_paper = l
+                    .frame
+                    .window
+                    .creates
+                    .sketch
+                    .sheet
+                    .paper
+                    .is_some_and(|paper| paper.intersects(rect));
+                if !on_paper {
+                    russian_visible.push(text.to_owned());
+                }
+            }
+        }
+        if lang == ferritecad_ui::Language::Russian && !russian_visible.is_empty() {
+            check_russian_visible_text(l, &russian_visible);
         }
         let w = &l.frame.window;
         for (path, version) in &self.saves {
@@ -223,6 +242,13 @@ impl Checks {
 // Use the original row bounds even when just the top of the scroll
 // area's last row is painted. The label and value clip independently.
 fn solve_row(l: &Lesson, text: &str, value: Rect) -> bool {
+    let lang = ferritecad_ui::Language::of(&l.frame.ctx);
+    let object_label = match lang {
+        ferritecad_ui::Language::English => "Object",
+        ferritecad_ui::Language::Russian => {
+            ferritecad_ui::i18n::try_lookup("Object").expect("Object in ui catalog")
+        }
+    };
     text.len() == 36
         && l.frame
             .window
@@ -235,10 +261,213 @@ fn solve_row(l: &Lesson, text: &str, value: Rect) -> bool {
                 return false;
             };
             let r = label.visual_bounding_rect();
-            label.galley.text() == "Object"
+            label.galley.text() == object_label
                 && r.right() < value.left()
                 && r.y_range().contains(value.center().y)
         })
+}
+
+fn check_russian_visible_text(l: &mut Lesson, strings: &[String]) {
+    let mut dynamic_words = Vec::<String>::new();
+    let collect_words = |s: &str, out: &mut Vec<String>| {
+        let mut word = String::new();
+        for ch in s.chars().chain(std::iter::once(' ')) {
+            if ch.is_ascii_alphabetic() {
+                word.push(ch);
+            } else if !word.is_empty() {
+                out.push(std::mem::take(&mut word));
+            }
+        }
+    };
+    let w = &l.frame.window;
+    if let Some(name) = w.sessions.name() {
+        collect_words(&name, &mut dynamic_words);
+    }
+    if let Some(source) = &w.scene.edit_source {
+        for obj in &source.objects {
+            if let Some(name) = &obj.name {
+                collect_words(name, &mut dynamic_words);
+            }
+            if let ferritecad_document::ObjectPayload::Parameter(p) = &obj.payload {
+                collect_words(&p.name, &mut dynamic_words);
+                collect_words(&p.expression.source, &mut dynamic_words);
+            }
+            if let ferritecad_document::ObjectPayload::ImportedStep(step) = &obj.payload {
+                if let Some(name) = &step.source_name {
+                    collect_words(name, &mut dynamic_words);
+                }
+                for def in &step.scene.definitions {
+                    collect_words(&def.name, &mut dynamic_words);
+                }
+                for inst in &step.scene.instances {
+                    collect_words(&inst.name, &mut dynamic_words);
+                }
+            }
+        }
+        if let Some(sizes) = &source.sizes {
+            for row in &sizes.rows {
+                collect_words(&row.name, &mut dynamic_words);
+                for cell in &row.cells {
+                    collect_words(cell, &mut dynamic_words);
+                }
+            }
+        }
+        if let Some(drawing) = &source.drawing {
+            collect_words(&drawing.title, &mut dynamic_words);
+            for note in &drawing.notes {
+                collect_words(&note.text, &mut dynamic_words);
+            }
+        }
+        for row in &source.model_tree.rows {
+            collect_words(&row.name, &mut dynamic_words);
+        }
+    }
+    // Allow stored fixture names, ISO/metric thread/font designations, file extensions,
+    // and upstream topology reference phrases (translated in the follow-up message PR).
+    const EXTRA: &[&str] = &[
+        "true",
+        "false", // literal syntax tokens for Sizes "On" cells
+        "fcad",
+        "step",
+        "stp",
+        "svg",
+        "dxf",
+        "part",
+        "plate",
+        "fixture",
+        "ISO",
+        "UNC",
+        "UNF",
+        "BSP",
+        "NPT",
+        "ANSI",
+        "DIN",
+        "Liberation",
+        "Sans",
+        "DejaVu",
+        "Noto",
+        "Arial",
+        "Helvetica",
+        "Open",
+        "CASCADE",
+        "Deburr",
+        "Slim",
+        "Tall",
+        "depth",
+        "Plate",
+        "Washer",
+        "Profile",
+        "Extrude",
+        "Revolve",
+        "Sketch",
+        "Body",
+        "Plane",
+        "Line",
+        "Arc",
+        "Circle",
+        "Point",
+        "Top",
+        "Bottom",
+        "Side",
+        "Face",
+        "Edge",
+        "Vertex",
+        "Cut",
+        "Section",
+        "of",
+        "from",
+        "at",
+        "on",
+        "between",
+        "and",
+        "modified",
+        "by",
+        "part",
+        "instance",
+        "more",
+        "missing",
+        "start",
+        "end",
+        "face",
+        "edge",
+        "curve",
+        "input",
+        "Split",
+        "Geometry",
+        "Step",
+        "stp",
+    ];
+    let mut allowed: Vec<&str> = EXTRA.to_vec();
+    allowed.extend(dynamic_words.iter().map(String::as_str));
+    // Skip raw upstream status/refusal lines from external crates (covered in PR #3)
+    // and filesystem paths typed into file-path fields.
+    let status_en = w.sessions.status.as_str(ferritecad_ui::Language::English);
+    let filtered: Vec<String> = strings
+        .iter()
+        .filter(|s| {
+            let s_str = s.as_str();
+            if s_str.starts_with('/') && s_str.contains("/fixtures/") {
+                return false;
+            }
+            if s_str.starts_with("invalid input: ") {
+                return false;
+            }
+            // Upstream topology reference rows (e.g. `1. Edge of Ext… 1 and Line 4`,
+            // `Гнёзда · Side o… #2 from Line 4`) are shortened with `…` in narrow panels
+            // and translated at the boundary in PR #3.
+            let stripped_num = s_str
+                .split_once(". ")
+                .filter(|(n, _)| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+                .map_or(s_str, |(_, rest)| rest);
+            let stripped_prefix = stripped_num
+                .split_once(" · ")
+                .map_or(stripped_num, |(_, rest)| rest);
+            if [
+                "Edge of ",
+                "Edge o…",
+                "Face of ",
+                "Face o…",
+                "Vertex of ",
+                "Top of ",
+                "Bottom of ",
+                "Side of ",
+                "Side o…",
+                "Top edge of ",
+                "Bottom edge of ",
+                "Cut face of ",
+                "STEP face ",
+                "Section ",
+            ]
+            .iter()
+            .any(|p| stripped_num.starts_with(p) || stripped_prefix.starts_with(p))
+            {
+                return false;
+            }
+            !(matches!(w.sessions.status, crate::language::Localized::Raw(_))
+                && !status_en.is_empty()
+                && s_str.contains(status_en))
+        })
+        .map(|s| {
+            if s.starts_with("Предпросмотр недоступен: ") {
+                "Предпросмотр недоступен:".to_owned()
+            } else if let Some((head, _)) = s.split_once(" · слой ") {
+                // Upstream `ferritecad-jobs` DXF/SVG reader notices are translated in PR #3.
+                format!("{head} · слой")
+            } else if s.ends_with(" (встроенный)") {
+                // Font family names (e.g. `Ubuntu Light`) stay untranslated.
+                "(встроенный)".to_owned()
+            } else if s.ends_with(" (сохранённые контуры)") {
+                "(сохранённые контуры)".to_owned()
+            } else {
+                s.clone()
+            }
+        })
+        .collect();
+    let bad = crate::language::window_tests::unexpected_latin_words(&filtered, &allowed);
+    if !bad.is_empty() {
+        l.capture("russian-latin-leak");
+        panic!("Unexpected Latin words in Russian random_hands session: {bad:#?}");
+    }
 }
 
 fn uuid(text: &str) -> bool {

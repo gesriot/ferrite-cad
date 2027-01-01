@@ -32,13 +32,14 @@ impl<T: Send + 'static> Work<T> {
             })?;
         Ok(Self { cancel, result })
     }
-    fn poll(&self) -> Option<Result<T>> {
+    fn poll(&self, lang: ferritecad_ui::Language) -> Option<Result<T>> {
         match self.result.try_recv() {
             Ok(r) => Some(r),
             Err(TryRecvError::Empty) => None,
-            Err(TryRecvError::Disconnected) => {
-                Some(Err(CadError::input("Outline reader stopped.")))
-            }
+            Err(TryRecvError::Disconnected) => Some(Err(CadError::input(crate::language::tr!(
+                lang,
+                "Outline reader stopped."
+            )))),
         }
     }
 }
@@ -114,9 +115,9 @@ impl Preview {
     fn current(&self) -> bool {
         self.checked.scale == self.pose.scale && self.checked.report.join_mm == self.join_mm()
     }
-    fn refresh(&mut self) -> Result<()> {
+    fn refresh(&mut self, lang: ferritecad_ui::Language) -> Result<()> {
         if let Some(work) = &self.checking {
-            let Some(result) = work.poll() else {
+            let Some(result) = work.poll(lang) else {
                 return Ok(());
             };
             self.checking = None;
@@ -133,25 +134,31 @@ impl Preview {
         Ok(())
     }
     fn report(&mut self, ui: &mut egui::Ui, zoom: &mut Option<ProfileMark>) {
+        use crate::language::{phrases, tr};
+        let lang = ferritecad_ui::Language::from_ui(ui);
+        let mm = format!(" {}", ferritecad_types::Unit::Millimeter);
         ui.horizontal(|ui| {
-            ui.label("Join gaps up to");
+            ui.label(tr!(lang, "Join gaps up to"));
             let mut gap = self.join_mm();
             if ui
                 .add(
                     egui::DragValue::new(&mut gap)
                         .range(JOIN_MM..=f64::MAX)
                         .speed(0.001)
-                        .suffix(" mm")
+                        .suffix(mm)
                         .max_decimals(7),
                 )
-                .on_hover_text("Distance after scaling. Set to zero for numerical snap only.")
+                .on_hover_text(tr!(
+                    lang,
+                    "Distance after scaling. Set to zero for numerical snap only."
+                ))
                 .changed()
             {
                 self.gap = Some(gap);
             }
             if ui
-                .selectable_label(self.gap.is_none(), "Auto")
-                .on_hover_text("0.1% of the larger dimension, up to 0.02 mm")
+                .selectable_label(self.gap.is_none(), tr!(lang, "Auto"))
+                .on_hover_text(tr!(lang, "0.1% of the larger dimension, up to 0.02 mm"))
                 .clicked()
             {
                 self.gap = None;
@@ -159,14 +166,18 @@ impl Preview {
         });
         if self.current() {
             let report = &self.checked.report;
-            ui.label(report.contents(self.checked.strokes.len()));
-            ui.label(report.join_summary());
+            ui.label(phrases::outline_contents(
+                lang,
+                report,
+                self.checked.strokes.len(),
+            ));
+            ui.label(phrases::outline_join_summary(lang, report));
             let ends = &report.open_ends;
             if ends.is_empty() {
-                ui.label("0 open ends");
+                ui.label(phrases::outline_open_ends(lang, 0));
             } else if ui
-                .link(format!("{} open ends · Zoom", ends.len()))
-                .on_hover_text("Zoom to the next open end")
+                .link(phrases::outline_open_ends_zoom(lang, ends.len()))
+                .on_hover_text(tr!(lang, "Zoom to the next open end"))
                 .clicked()
             {
                 let i = self.inspect.map_or(0, |i| (i + 1) % ends.len());
@@ -188,9 +199,9 @@ impl Preview {
                 ui.ctx().request_repaint();
             }
         } else {
-            ui.label("Checking gaps…");
+            ui.label(tr!(lang, "Checking gaps…"));
         }
-        if self.inspect.is_some() && ui.button("Resume placement").clicked() {
+        if self.inspect.is_some() && ui.button(tr!(lang, "Resume placement")).clicked() {
             self.inspect = None;
             ui.ctx().request_repaint();
         }
@@ -217,19 +228,25 @@ impl Preview {
         }
     }
     fn controls(&mut self, ui: &mut egui::Ui, zoom: &mut Option<ProfileMark>) -> bool {
+        use crate::language::tr;
+        let lang = ferritecad_ui::Language::from_ui(ui);
+        let mm = format!(" {}", ferritecad_types::Unit::Millimeter);
         self.report(ui, zoom);
         ui.separator();
-        ui.label("Anchor");
+        ui.label(tr!(lang, "Anchor"));
         ui.horizontal(|ui| {
-            ui.selectable_value(&mut self.centre, false, "Lower left");
-            ui.selectable_value(&mut self.centre, true, "Center");
+            ui.selectable_value(&mut self.centre, false, tr!(lang, "Lower left"));
+            ui.selectable_value(&mut self.centre, true, tr!(lang, "Center"));
         });
         self.anchor();
         let [a, b] = self.drawing.bounds;
         egui::Grid::new("outline dimensions")
             .num_columns(2)
             .show(ui, |ui| {
-                for (name, size) in [("Width", b.x - a.x), ("Height", b.y - a.y)] {
+                for (name, size) in [
+                    (tr!(lang, "Width"), b.x - a.x),
+                    (tr!(lang, "Height"), b.y - a.y),
+                ] {
                     let mut value = size * self.pose.scale;
                     ui.label(name);
                     if ui
@@ -237,7 +254,7 @@ impl Preview {
                             size > 0.,
                             egui::DragValue::new(&mut value)
                                 .speed(0.1)
-                                .suffix(" mm")
+                                .suffix(&mm)
                                 .max_decimals(6),
                         )
                         .changed()
@@ -247,7 +264,7 @@ impl Preview {
                     }
                     ui.end_row();
                 }
-                ui.label("Rotation");
+                ui.label(tr!(lang, "Rotation"));
                 let mut degrees = self.pose.radians.to_degrees();
                 if ui
                     .add(egui::DragValue::new(&mut degrees).speed(0.5).suffix("°"))
@@ -259,23 +276,23 @@ impl Preview {
                 ui.end_row();
                 for (name, v) in [("X", &mut self.pose.at.x), ("Y", &mut self.pose.at.y)] {
                     ui.label(name);
-                    ui.add(egui::DragValue::new(v).speed(0.1).suffix(" mm"));
+                    ui.add(egui::DragValue::new(v).speed(0.1).suffix(&mm));
                     ui.end_row();
                 }
             });
         if self.inspect.is_none() {
-            ui.checkbox(&mut self.rotate, "Rotate with mouse");
+            ui.checkbox(&mut self.rotate, tr!(lang, "Rotate with mouse"));
             ui.label(if self.rotate {
-                "Move around the anchor and click to insert."
+                tr!(lang, "Move around the anchor and click to insert.")
             } else {
-                "Click to place, or enter X and Y and choose Insert."
+                tr!(lang, "Click to place, or enter X and Y and choose Insert.")
             });
         }
         if !self.current() || self.checking.is_some() {
             ui.ctx()
                 .request_repaint_after(std::time::Duration::from_millis(16));
         }
-        ui.add_enabled(self.current(), egui::Button::new("Insert"))
+        ui.add_enabled(self.current(), egui::Button::new(tr!(lang, "Insert")))
             .clicked()
     }
     fn paint(&self, painter: &egui::Painter, project: impl Fn(P) -> Option<egui::Pos2>) {
@@ -417,7 +434,7 @@ impl Import {
             preview.paint(painter, |p| screen(p).map(&at));
         }
     }
-    fn place(&mut self) -> Result<()> {
+    fn place(&mut self, lang: ferritecad_ui::Language) -> Result<()> {
         if matches!(self.stage, Some(Stage::Move(_)))
             && let Some(Stage::Move(preview)) = self.stage.take()
         {
@@ -426,7 +443,8 @@ impl Import {
                     preview
                         .drawing
                         .place_with_join(preview.pose, preview.join_mm(), cancel)?;
-                let summary = report.summary(curves.len());
+                let summary =
+                    crate::language::phrases::outline_summary(lang, &report, curves.len());
                 Ok((curves, summary))
             })?));
         }
@@ -464,26 +482,34 @@ impl Editor {
         true
     }
     pub(super) fn outline_pointer(&mut self, p: P, click: bool) {
+        let lang = self
+            .draft
+            .as_ref()
+            .map_or(ferritecad_ui::Language::English, |d| d.lang);
         if let Some(Stage::Move(preview)) = &mut self.outline.stage {
             if preview.inspect.is_some() || !preview.current() && preview.checking.is_some() {
                 return;
             }
             preview.pointer(p);
-            if click && let Err(e) = self.outline.place() {
+            if click && let Err(e) = self.outline.place(lang) {
                 self.status = e.to_string();
             }
         }
     }
     fn poll_outline(&mut self) -> Result<()> {
+        let lang = self
+            .draft
+            .as_ref()
+            .map_or(ferritecad_ui::Language::English, |d| d.lang);
         match &mut self.outline.stage {
-            Some(Stage::Move(preview)) => preview.refresh()?,
+            Some(Stage::Move(preview)) => preview.refresh(lang)?,
             Some(Stage::Read(work)) => {
-                if let Some(result) = work.poll() {
+                if let Some(result) = work.poll(lang) {
                     self.outline.stage = Some(Stage::Move(Box::new(result?)));
                 }
             }
             Some(Stage::Insert(work)) => {
-                if let Some(result) = work.poll() {
+                if let Some(result) = work.poll(lang) {
                     let (curves, message) = result?;
                     self.outline.stage = None;
                     if let Some(draft) = &mut self.draft {
@@ -506,14 +532,19 @@ impl Editor {
         strip: Option<&mut egui::Ui>,
         running: bool,
     ) {
+        use crate::language::tr;
+        let lang = ferritecad_ui::Language::from_ui(ui);
+        if let Some(draft) = &mut self.draft {
+            draft.lang = lang;
+        }
         if let Some(strip) = strip {
             strip.horizontal_centered(|ui| {
-                ui.heading("Import outline");
+                ui.heading(tr!(lang, "Import outline"));
                 ui.separator();
-                ui.label("Esc to cancel");
+                ui.label(tr!(lang, "Esc to cancel"));
             });
         }
-        ui.heading("DXF or SVG");
+        ui.heading(tr!(lang, "DXF or SVG"));
         let mut cancel = ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
         let mut insert = false;
         match &mut self.outline.stage {
@@ -525,21 +556,21 @@ impl Editor {
             Some(stage) => {
                 ui.spinner();
                 ui.label(if matches!(stage, Stage::Read(_)) {
-                    "Reading outline…"
+                    tr!(lang, "Reading outline…")
                 } else {
-                    "Joining curves…"
+                    tr!(lang, "Joining curves…")
                 });
                 ui.ctx()
                     .request_repaint_after(std::time::Duration::from_millis(16));
             }
             None => return,
         }
-        cancel |= ui.button("Cancel").clicked();
+        cancel |= ui.button(tr!(lang, "Cancel")).clicked();
         if cancel {
             self.outline.stage = None;
         } else if !running {
             let result = if insert {
-                self.outline.place()
+                self.outline.place(lang)
             } else {
                 self.poll_outline()
             };

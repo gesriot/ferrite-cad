@@ -49,7 +49,12 @@ fn check_drawing(curves: Vec<ferritecad_document::SketchCurve>) {
             ]
         );
         assert_eq!(
-            Command::Delete.available(&source, row.id, Ok(Access::Idle)),
+            Command::Delete.available(
+                &source,
+                row.id,
+                Ok(Access::Idle),
+                ferritecad_ui::Language::English
+            ),
             Ok(())
         );
     }
@@ -75,11 +80,13 @@ fn check_drawing(curves: Vec<ferritecad_document::SketchCurve>) {
     let accepted =
         crate::sketch::accepted::Accepted::new(Some(source.version), loaded.sketch_presentations);
     let mut editor = crate::sketch::Editor::default();
-    assert!(
-        editor
-            .viewport
-            .begin_with(&f.path, &source, &accepted, f.sketch)
-    );
+    assert!(editor.viewport.begin_with(
+        &f.path,
+        &source,
+        &accepted,
+        f.sketch,
+        ferritecad_ui::Language::English
+    ));
     let ctx = egui::Context::default();
     let mut out = ctx.run_ui(Default::default(), |ui| {
         editor.draw(ui, false, Default::default())

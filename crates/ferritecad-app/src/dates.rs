@@ -50,21 +50,12 @@ pub(crate) struct Date {
 }
 
 impl Date {
-    pub fn new(when: u64, now: u64) -> Self {
-        Self::new_in(when, now, Language::English)
-    }
-
-    pub fn new_in(when: u64, now: u64, lang: Language) -> Self {
+    pub fn new(when: u64, now: u64, lang: Language) -> Self {
         let offset = ferritecad_document::local_offset_ms;
-        Self::at_in(when, now, offset(when), offset(now), lang)
+        Self::at(when, now, offset(when), offset(now), lang)
     }
 
-    #[cfg(test)]
-    fn at(when: u64, now: u64, when_offset: i64, now_offset: i64) -> Self {
-        Self::at_in(when, now, when_offset, now_offset, Language::English)
-    }
-
-    fn at_in(when: u64, now: u64, when_offset: i64, now_offset: i64, lang: Language) -> Self {
+    fn at(when: u64, now: u64, when_offset: i64, now_offset: i64, lang: Language) -> Self {
         let minutes = now.saturating_sub(when) / 60_000;
         // From here on a day starts at local midnight.
         let when = when.saturating_add_signed(when_offset);
@@ -129,18 +120,13 @@ impl Date {
 
     /// Checkpoint timestamps are SQLite calendar strings, unlike file and
     /// recovery times. A malformed field must not leak opaque text into a row.
-    #[cfg(test)]
-    pub fn checkpoint(stamp: &str, now: u64) -> Self {
-        Self::checkpoint_in(stamp, now, Language::English)
-    }
-
-    pub fn checkpoint_in(stamp: &str, now: u64, lang: Language) -> Self {
+    pub fn checkpoint(stamp: &str, now: u64, lang: Language) -> Self {
         checkpoint_ms(stamp).map_or_else(
             || Self {
                 short: crate::language::tr!(lang, "Unknown date").into(),
                 exact: crate::language::tr!(lang, "Time unavailable").into(),
             },
-            |ms| Self::new_in(ms, now, lang),
+            |ms| Self::new(ms, now, lang),
         )
     }
 }
@@ -189,13 +175,22 @@ mod tests {
             (9 * DAY, "21 December"),
             (374 * DAY, "21 December 2025"),
         ] {
-            let d = Date::at(now - elapsed, now, 0, 0);
+            let d = Date::at(now - elapsed, now, 0, 0, Language::English);
             assert_eq!(d.short, expected);
             assert!(!d.exact.contains("UTC") && !d.exact.contains("2026-"));
         }
-        assert_eq!(Date::at(now + 1, now, 0, 0).short, "just now");
-        assert_eq!(Date::at(u64::MAX, now, 0, 0).short, "just now");
-        assert_eq!(Date::at(0, now, 0, 0).short, "1 January 1970");
+        assert_eq!(
+            Date::at(now + 1, now, 0, 0, Language::English).short,
+            "just now"
+        );
+        assert_eq!(
+            Date::at(u64::MAX, now, 0, 0, Language::English).short,
+            "just now"
+        );
+        assert_eq!(
+            Date::at(0, now, 0, 0, Language::English).short,
+            "1 January 1970"
+        );
     }
 
     #[test]
@@ -216,15 +211,15 @@ mod tests {
             (9 * DAY, "21 декабря"),
             (374 * DAY, "21 декабря 2025"),
         ] {
-            let d = Date::at_in(now - elapsed, now, 0, 0, Language::Russian);
+            let d = Date::at(now - elapsed, now, 0, 0, Language::Russian);
             assert_eq!(d.short, expected, "elapsed={elapsed}");
         }
         assert_eq!(
-            Date::at_in(now - DAY, now, 0, 0, Language::Russian).exact,
+            Date::at(now - DAY, now, 0, 0, Language::Russian).exact,
             "29 декабря 2026 в 16:30"
         );
         assert_eq!(
-            Date::checkpoint_in("bad", now, Language::Russian).short,
+            Date::checkpoint("bad", now, Language::Russian).short,
             "Дата неизвестна"
         );
     }
@@ -234,21 +229,39 @@ mod tests {
         let hour = 3_600_000;
         // 1:00 UTC on 31 December is still the afternoon of the 30th.
         let when = checkpoint_ms("2026-12-31T01:00:00Z").expect("December");
-        let west = Date::at(when, when + 3 * hour, -8 * hour as i64, -8 * hour as i64);
+        let west = Date::at(
+            when,
+            when + 3 * hour,
+            -8 * hour as i64,
+            -8 * hour as i64,
+            Language::English,
+        );
         assert_eq!(west.exact, "30 December 2026 at 17:00");
         assert_eq!(west.short, "3 hours ago");
-        let later = Date::at(when, when + 8 * hour, -8 * hour as i64, -8 * hour as i64);
+        let later = Date::at(
+            when,
+            when + 8 * hour,
+            -8 * hour as i64,
+            -8 * hour as i64,
+            Language::English,
+        );
         assert_eq!(later.short, "yesterday");
         // Clocks moved between the two instants. Elapsed time ignores it.
-        let moved = Date::at(when, when + hour / 2, hour as i64, 2 * hour as i64);
+        let moved = Date::at(
+            when,
+            when + hour / 2,
+            hour as i64,
+            2 * hour as i64,
+            Language::English,
+        );
         assert_eq!(moved.short, "30 minutes ago");
     }
     #[test]
     fn checkpoints_and_recent_files_share_the_clock() {
         let when = 1_709_164_800_000;
-        let leap = Date::checkpoint("2024-02-29T00:00:00.900Z", when + DAY);
-        assert_eq!(leap, Date::new(when, when + DAY));
-        let date = Date::at(when, when + DAY, 0, 0);
+        let leap = Date::checkpoint("2024-02-29T00:00:00.900Z", when + DAY, Language::English);
+        assert_eq!(leap, Date::new(when, when + DAY, Language::English));
+        let date = Date::at(when, when + DAY, 0, 0, Language::English);
         assert_eq!(date.exact, "29 February 2024 at 00:00");
         for bad in [
             "",
@@ -256,7 +269,10 @@ mod tests {
             "2026-08-99T01:00:02Z",
             "2026-01-03T24:61:01Z",
         ] {
-            assert_eq!(Date::checkpoint(bad, when).short, "Unknown date");
+            assert_eq!(
+                Date::checkpoint(bad, when, Language::English).short,
+                "Unknown date"
+            );
         }
     }
 }

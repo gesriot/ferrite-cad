@@ -313,7 +313,12 @@ fn native_values_edit_the_stored_revolve_angle_from_an_angle_parameter() {
         .expression_slot(revolve, ExpressionSlot::RevolveAngle)
         .expect("angle");
     assert_eq!(
-        words::value(Default::default(), slot.expression.value(), slot.dimension),
+        words::value(
+            Default::default(),
+            slot.expression.value(),
+            slot.dimension,
+            ferritecad_ui::Language::English
+        ),
         "30°"
     );
     assert_eq!(slot.expression.source, "turn");
@@ -352,7 +357,7 @@ fn native_solver_values_edit_a_distance_constraint_and_publish_its_new_solution(
     let ExpressionSlot::Distance { constraint } = slot else {
         panic!("Distance")
     };
-    let words = words::slot(source, sketch, slot);
+    let words = words::slot(source, sketch, slot, ferritecad_ui::Language::English);
     assert!(
         words.contains("Distance")
             && words.contains("Line ")
@@ -693,10 +698,15 @@ fn native_values_change_a_sweep_number_while_its_sketch_has_no_drawing() {
             .find(|row| row.id.0 == f.feature)
             .expect("sweep row")
             .id;
-        let offer = commands::offers(facts, row, Ok(Access::Idle))
-            .into_iter()
-            .find(|offer| offer.command == Command::Edit(command))
-            .expect("sweep command");
+        let offer = commands::offers(
+            facts,
+            row,
+            Ok(Access::Idle),
+            ferritecad_ui::Language::English,
+        )
+        .into_iter()
+        .find(|offer| offer.command == Command::Edit(command))
+        .expect("sweep command");
         assert_eq!(
             offer.available,
             Err(

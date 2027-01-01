@@ -87,6 +87,7 @@ impl Draft {
     // Deliberately omit both history stacks and the owning channels.
     pub(super) fn snapshot(&self, cancel: CancelToken) -> Self {
         Self {
+            lang: self.lang,
             exact_drag: self.exact_drag,
             worker_cancel: Some(cancel),
             background: Background::default(),
@@ -140,7 +141,8 @@ impl Draft {
                 })
                 .is_err()
             {
-                self.message = "Could not start the sketch solver.".into();
+                self.message =
+                    crate::language::tr!(self.lang, "Could not start the sketch solver.").into();
                 return;
             }
             self.background.sender = Some(sender);
@@ -159,7 +161,7 @@ impl Draft {
             });
         } else {
             self.background.sender = None;
-            self.message = "The sketch solver stopped.".into();
+            self.message = crate::language::tr!(self.lang, "The sketch solver stopped.").into();
         }
     }
 
@@ -216,7 +218,7 @@ impl Draft {
             Ok(Answer::Finish(Err(message))) => self.message = message,
             Err(_) => {
                 self.background.sender = None;
-                self.message = "The sketch solver stopped.".into();
+                self.message = crate::language::tr!(self.lang, "The sketch solver stopped.").into();
             }
         }
         None

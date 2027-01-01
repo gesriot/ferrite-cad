@@ -9,7 +9,7 @@ pub(super) struct Profile {
     available: bool,
 }
 
-pub(super) fn choices(source: &Source, kind: Kind) -> Vec<Profile> {
+pub(super) fn choices(source: &Source, kind: Kind, lang: ferritecad_ui::Language) -> Vec<Profile> {
     if kind != Kind::Loft {
         return Vec::new();
     }
@@ -20,7 +20,8 @@ pub(super) fn choices(source: &Source, kind: Kind) -> Vec<Profile> {
         .map(|o| Profile {
             id: o.id,
             label: source.object_name(o.id).to_owned(),
-            available: source.built_sketches.contains(&o.id) && super::available(source, o).is_ok(),
+            available: source.built_sketches.contains(&o.id)
+                && super::available(source, o, lang).is_ok(),
         })
         .collect()
 }
@@ -42,7 +43,9 @@ pub(super) fn draw(
     ruled: &mut bool,
     profiles: &[Profile],
 ) {
-    ui.label("Sections in order");
+    use crate::language::tr;
+    let lang = ferritecad_ui::Language::from_ui(ui);
+    ui.label(tr!(lang, "Sections in order"));
     egui::ScrollArea::vertical()
         .id_salt("sections")
         .max_height(148.)
@@ -51,18 +54,21 @@ pub(super) fn draw(
             let mut remove = None;
             for (i, id) in sections.iter().enumerate() {
                 let p = profiles.iter().find(|p| p.id == *id);
-                let name = p.map_or("Missing sketch", |p| &p.label);
+                let name = p.map_or(tr!(lang, "Missing sketch"), |p| &p.label);
                 ui.horizontal(|ui| {
-                    if ui.add_enabled(i > 0, egui::Button::new("Up")).clicked() {
+                    if ui
+                        .add_enabled(i > 0, egui::Button::new(tr!(lang, "Up")))
+                        .clicked()
+                    {
                         swap = Some((i, i - 1));
                     }
                     if ui
-                        .add_enabled(i + 1 < sections.len(), egui::Button::new("Down"))
+                        .add_enabled(i + 1 < sections.len(), egui::Button::new(tr!(lang, "Down")))
                         .clicked()
                     {
                         swap = Some((i, i + 1));
                     }
-                    if ui.button("Remove").clicked() {
+                    if ui.button(tr!(lang, "Remove")).clicked() {
                         remove = Some(i);
                     }
                     let response = crate::references::row(ui, &format!("{}. {name}", i + 1), false);
@@ -77,7 +83,7 @@ pub(super) fn draw(
             }
         });
     egui::ComboBox::from_id_salt("append section")
-        .selected_text("Add section…")
+        .selected_text(tr!(lang, "Add section…"))
         .show_ui(ui, |ui| {
             let mut offered = false;
             for p in profiles.iter().filter(|p| p.available) {
@@ -91,12 +97,14 @@ pub(super) fn draw(
                 }
             }
             if !offered {
-                ui.label("No other profiles available.");
+                ui.label(tr!(lang, "No other profiles available."));
             }
         });
     if sections.len() < 2 {
-        ui.label("Choose at least two sketches.");
+        ui.label(tr!(lang, "Choose at least two sketches."));
     }
-    ui.checkbox(ruled, "Ruled")
-        .on_hover_text("Connect each consecutive pair with straight spans.");
+    ui.checkbox(ruled, tr!(lang, "Ruled")).on_hover_text(tr!(
+        lang,
+        "Connect each consecutive pair with straight spans."
+    ));
 }

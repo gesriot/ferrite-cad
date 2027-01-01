@@ -428,12 +428,7 @@ fn translate_row_value<'a>(lang: Language, label: &str, value: &'a str) -> &'a s
     }
 }
 
-#[cfg(test)]
-fn definition_labels(definitions: &[Selected<'_>]) -> Vec<String> {
-    definition_labels_in(definitions, Language::English)
-}
-
-fn definition_labels_in(definitions: &[Selected<'_>], lang: Language) -> Vec<String> {
+fn definition_labels(definitions: &[Selected<'_>], lang: Language) -> Vec<String> {
     let mut labels = Vec::with_capacity(definitions.len());
     let mut seen = std::collections::HashMap::<String, (usize, usize)>::new();
     for definition in definitions {
@@ -512,10 +507,7 @@ pub fn definitions_panel(
                 |label| layout.button_size(ui, label).x + ui.spacing().item_spacing.x;
             let hide_width = control_width(ui_tr!(lang, "Hide"));
             let show_width = control_width(ui_tr!(lang, "Show"));
-            for (row, label) in definition_labels_in(definitions, lang)
-                .into_iter()
-                .enumerate()
-            {
+            for (row, label) in definition_labels(definitions, lang).into_iter().enumerate() {
                 // Every definition, whether or not it is being drawn: a list
                 // that dropped what was hidden would be a list with no way
                 // back to it, and the hidden ones are exactly what a person
@@ -1022,30 +1014,39 @@ pub fn new_document_form(ui: &mut egui::Ui, form: Option<&mut NewDocumentForm>) 
     let Some(form) = form else {
         return NewChoice::Waiting;
     };
-
+    let lang = Language::from_ui(ui);
     let mut choice = NewChoice::Waiting;
-    ui.label(NEW_DOCUMENT_TITLE);
+    ui.label(ui_tr!(lang, "New document"));
     ui.add(
-        egui::Label::new(
-            "Make a new Untitled document. Nothing is written to disk until you Save; Save asks where.",
-        )
+        egui::Label::new(ui_tr!(
+            lang,
+            "Make a new Untitled document. Nothing is written to disk until you Save; Save asks where."
+        ))
         .wrap(),
     );
-    ui.radio_value(&mut form.content, NewContent::Empty, EMPTY_DOCUMENT);
-    ui.radio_value(&mut form.content, NewContent::SamplePlate, SAMPLE_PLATE);
+    ui.radio_value(
+        &mut form.content,
+        NewContent::Empty,
+        ui_tr!(lang, "Empty document"),
+    );
+    ui.radio_value(
+        &mut form.content,
+        NewContent::SamplePlate,
+        ui_tr!(lang, "Sample plate (a template with a fixed shape)"),
+    );
 
     // The sizes belong to the plate and are shown only when one is being
     // asked for. Three boxes greyed out beside "Empty document" would be three
     // boxes a person wonders what to do about.
     if form.content == NewContent::SamplePlate {
-        ui.small("Sample dimensions take numbers only.");
+        ui.small(ui_tr!(lang, "Sample dimensions take numbers only."));
         egui::Grid::new("ferritecad new document size")
             .num_columns(3)
             .show(ui, |ui| {
                 for (label, value) in [
-                    ("Width", &mut form.width),
-                    ("Depth", &mut form.depth),
-                    ("Height", &mut form.height),
+                    (ui_tr!(lang, "Width"), &mut form.width),
+                    (ui_tr!(lang, "Depth"), &mut form.depth),
+                    (ui_tr!(lang, "Height"), &mut form.height),
                 ] {
                     ui.label(label);
                     ui.add(crate::number(
@@ -1063,12 +1064,15 @@ pub fn new_document_form(ui: &mut egui::Ui, form: Option<&mut NewDocumentForm>) 
 
     ui.horizontal(|ui| {
         if ui
-            .add_enabled(form.can_create, egui::Button::new(CREATE_DOCUMENT))
+            .add_enabled(
+                form.can_create,
+                egui::Button::new(ui_tr!(lang, "Create document")),
+            )
             .clicked()
         {
             choice = NewChoice::Create;
         }
-        if ui.button("Cancel").clicked() {
+        if ui.button(ui_tr!(lang, "Cancel")).clicked() {
             choice = NewChoice::Cancel;
         }
     });
@@ -1124,17 +1128,17 @@ pub fn replace_confirmation(ui: &mut egui::Ui, destination: Option<&str>) -> Rep
     let Some(destination) = destination else {
         return ReplaceChoice::Waiting;
     };
-
+    let lang = Language::from_ui(ui);
     let mut choice = ReplaceChoice::Waiting;
-    ui.label(REPLACE_EXISTING);
+    ui.label(ui_tr!(lang, "Replace existing file?"));
     // The whole path, because which file is about to be replaced is the only
     // thing this question is asking.
     ui.add(egui::Label::new(destination).truncate());
     ui.horizontal(|ui| {
-        if ui.button("Replace").clicked() {
+        if ui.button(ui_tr!(lang, "Replace")).clicked() {
             choice = ReplaceChoice::Replace;
         }
-        if ui.button("Cancel").clicked() {
+        if ui.button(ui_tr!(lang, "Cancel")).clicked() {
             choice = ReplaceChoice::Cancel;
         }
     });
@@ -2543,7 +2547,10 @@ mod tests {
             egui::ScrollArea::vertical()
                 .max_height(140.0)
                 .show(ui, |ui| {
-                    for (row, label) in definition_labels(definitions).into_iter().enumerate() {
+                    for (row, label) in definition_labels(definitions, Language::English)
+                        .into_iter()
+                        .enumerate()
+                    {
                         let offer = offers.get(row).copied().unwrap_or(RowVisibility::Neither);
                         let is_hidden = offer.is_hidden();
                         let mut summary = label;
@@ -2655,7 +2662,7 @@ mod tests {
             },
         ];
 
-        let labels = definition_labels(&definitions);
+        let labels = definition_labels(&definitions, Language::English);
         assert_eq!(labels, ["Plate #1", "Plate #2"]);
         let text = list_text(&context, &definitions, &[]);
         assert!(labels.iter().all(|l| text.contains(l)));

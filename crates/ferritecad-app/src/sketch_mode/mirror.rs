@@ -35,6 +35,8 @@ impl Mirror {
     }
 
     pub fn panel(&mut self, ui: &mut egui::Ui, draft: &mut Draft) -> bool {
+        use crate::language::{phrases, tr};
+        let lang = ferritecad_ui::Language::from_ui(ui);
         let mut lines = draft
             .state
             .curves
@@ -48,7 +50,7 @@ impl Mirror {
         let suggested = lines.next().filter(|_| lines.next().is_none());
         if let Some(id) = suggested
             && !self.selected.is_empty()
-            && ui.button("Mirror about centerline").clicked()
+            && ui.button(tr!(lang, "Mirror about centerline")).clicked()
         {
             self.axis = true;
             if let Err(why) = self.click(draft, Some(id)) {
@@ -56,36 +58,41 @@ impl Mirror {
             }
         }
         ui.horizontal(|ui| {
-            ui.label(format!("Selected: {}", self.selected.len()));
+            ui.label(phrases::selected_count(lang, self.selected.len()));
             if self.axis {
-                if ui.button("Change selection").clicked() {
+                if ui.button(tr!(lang, "Change selection")).clicked() {
                     self.axis = false;
                 }
             } else if ui
-                .add_enabled(!self.selected.is_empty(), egui::Button::new("Choose axis"))
+                .add_enabled(
+                    !self.selected.is_empty(),
+                    egui::Button::new(tr!(lang, "Choose axis")),
+                )
                 .clicked()
             {
                 self.axis = true;
             }
         });
         ui.label(if self.axis {
-            "Pick a line to mirror across."
+            tr!(lang, "Pick a line to mirror across.")
         } else {
-            "Click curves to add or remove them."
+            tr!(lang, "Click curves to add or remove them.")
         });
         !self.selected.is_empty()
     }
 
     pub fn click(&mut self, draft: &mut Draft, pick: Option<Id>) -> Result<(), String> {
+        use crate::language::tr;
+        let lang = draft.lang;
         draft.clear_message();
         if !self.axis {
-            let id = pick.ok_or("Pick a curve to mirror.")?;
+            let id = pick.ok_or_else(|| tr!(lang, "Pick a curve to mirror."))?;
             if !self.selected.insert(id) {
                 self.selected.remove(&id);
             }
             return Ok(());
         }
-        let axis = pick.ok_or("Pick a line to mirror across.")?;
+        let axis = pick.ok_or_else(|| tr!(lang, "Pick a line to mirror across."))?;
         let curves = draft
             .state
             .curves

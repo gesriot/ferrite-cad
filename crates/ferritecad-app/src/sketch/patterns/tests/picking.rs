@@ -79,7 +79,10 @@ fn native_rim_pixel_roundtrips_as_a_circular_axis_and_matches_the_cold_cli() -> 
         .patterns
         .picker()
         .expect("edge picker")
-        .receive(Edge, Edge.pick(v, v, Some(names)));
+        .receive(
+            Edge,
+            Edge.pick(v, v, Some(names), ferritecad_ui::Language::English),
+        );
     ui.settle(&mut w);
     ui.type_value(&mut w, "2", "6");
     let req = request(&mut w, &mut ui, "Apply");
@@ -183,12 +186,20 @@ fn native_stale_and_ambiguous_edge_picks_cannot_supply_a_direction() -> Result<(
             .patterns
             .picker()
             .expect("edge picker")
-            .receive(Edge, Edge.pick(Some(shown), Some(v), Some(&names)));
+            .receive(
+                Edge,
+                Edge.pick(
+                    Some(shown),
+                    Some(v),
+                    Some(&names),
+                    ferritecad_ui::Language::English,
+                ),
+            );
         ui.settle(&mut w);
         assert!(text(&ui.settle(&mut w)).contains(&expected.to_owned()));
         let draft = w.creates.sketch.patterns.form.as_ref().expect("draft");
         assert!(draft.edge.is_none());
-        assert!(draft.geometry().is_err());
+        assert!(draft.geometry(ferritecad_ui::Language::English).is_err());
     }
     Ok(())
 }

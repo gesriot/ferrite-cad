@@ -3,6 +3,8 @@
 //! and two buttons only: whether New can be given up now, and what giving it up
 //! does, belong to the window.
 
+use crate::i18n::{Language, ui_tr};
+
 /// The question's heading.
 pub const OPEN_OVER_NEW_HEADING: &str = "New is not finished";
 /// Gives New up, throwing away what it holds, and opens the chosen file.
@@ -44,30 +46,45 @@ pub fn open_over_new_panel(
     let Some(panel) = panel else {
         return OpenOverNewChoice::Waiting;
     };
+    let lang = Language::from_ui(ui);
     let mut choice = OpenOverNewChoice::Waiting;
-    ui.strong(OPEN_OVER_NEW_HEADING);
+    ui.strong(ui_tr!(lang, "New is not finished"));
     ui.add(
-        egui::Label::new(format!(
-            "You chose {} while a new document is still being prepared. Opening it means \
-             giving up the new document: {}. Documents that are already open, with their \
-             unsaved changes, are not touched.",
-            panel.file, panel.losing
-        ))
+        egui::Label::new(match lang {
+            Language::English => format!(
+                "You chose {} while a new document is still being prepared. Opening it means \
+                 giving up the new document: {}. Documents that are already open, with their \
+                 unsaved changes, are not touched.",
+                panel.file, panel.losing
+            ),
+            Language::Russian => format!(
+                "Выбран файл «{}», пока готовится новый документ. Открытие отменит создание \
+                 нового документа: {}. Уже открытые документы и их несохранённые изменения \
+                 не затронуты.",
+                panel.file, panel.losing
+            ),
+        })
         .wrap(),
     );
     ui.horizontal_wrapped(|ui| {
         if ui
-            .add_enabled(panel.can_discard, egui::Button::new(DISCARD_NEW_AND_OPEN))
+            .add_enabled(
+                panel.can_discard,
+                egui::Button::new(ui_tr!(lang, "Discard New and open")),
+            )
             .clicked()
         {
             choice = OpenOverNewChoice::Discard;
         }
-        if ui.button(BACK_TO_NEW).clicked() {
+        if ui.button(ui_tr!(lang, "Back to New")).clicked() {
             choice = OpenOverNewChoice::Back;
         }
     });
     if !panel.can_discard {
-        ui.small("New can be given up once the current operation has finished.");
+        ui.small(ui_tr!(
+            lang,
+            "New can be given up once the current operation has finished."
+        ));
     }
     ui.separator();
     choice

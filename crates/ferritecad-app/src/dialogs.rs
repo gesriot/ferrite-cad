@@ -27,22 +27,22 @@ pub(crate) enum Action {
 }
 
 impl Action {
-    fn title(self) -> &'static str {
+    fn title(self, lang: ferritecad_ui::Language) -> &'static str {
         match self {
-            Self::Open => "Open a document",
-            Self::Step => "Choose a STEP file",
-            Self::Outline => "Choose a DXF or SVG outline",
-            Self::SaveAs => "Save As",
-            Self::ExportFbx => "Export FBX",
-            Self::ExportStep => "Export STEP",
-            Self::ExportDxf => "Export DXF",
-            Self::ExportThreeMf => "Export 3MF",
-            Self::ExportStl => "Export STL",
-            Self::SizeFolder => "Choose size export folder",
-            Self::LoadCsv => "Load sizes from CSV",
-            Self::SaveCsv => "Save sizes as CSV",
-            Self::StlFolder => "Choose STL folder",
-            Self::Drawing => "Export drawing",
+            Self::Open => crate::language::tr!(lang, "Open a document"),
+            Self::Step => crate::language::tr!(lang, "Choose a STEP file"),
+            Self::Outline => crate::language::tr!(lang, "Choose a DXF or SVG outline"),
+            Self::SaveAs => crate::language::tr!(lang, "Save As"),
+            Self::ExportFbx => crate::language::tr!(lang, "Export FBX"),
+            Self::ExportStep => crate::language::tr!(lang, "Export STEP"),
+            Self::ExportDxf => crate::language::tr!(lang, "Export DXF"),
+            Self::ExportThreeMf => crate::language::tr!(lang, "Export 3MF"),
+            Self::ExportStl => crate::language::tr!(lang, "Export STL"),
+            Self::SizeFolder => crate::language::tr!(lang, "Choose size export folder"),
+            Self::LoadCsv => crate::language::tr!(lang, "Load sizes from CSV"),
+            Self::SaveCsv => crate::language::tr!(lang, "Save sizes as CSV"),
+            Self::StlFolder => crate::language::tr!(lang, "Choose STL folder"),
+            Self::Drawing => crate::language::tr!(lang, "Export drawing"),
         }
     }
 
@@ -104,14 +104,16 @@ fn invoke(
 
 #[derive(Default)]
 pub(crate) struct Dialogs {
-    failure: Option<String>,
+    failure: Option<crate::language::Localized>,
     entry: Option<Entry>,
 }
 
 impl Dialogs {
     #[cfg(test)]
     pub(crate) fn failure(&self) -> Option<&str> {
-        self.failure.as_deref()
+        self.failure
+            .as_ref()
+            .map(|text| text.as_str(ferritecad_ui::Language::English))
     }
 
     /// Asks what to do with unsaved changes before something replaces the document.
@@ -123,31 +125,43 @@ impl Dialogs {
         name: &str,
         parent: &winit::window::Window,
         request: &str,
+        lang: ferritecad_ui::Language,
     ) -> Option<crate::sessions::UnsavedChoice> {
+        let save_label = crate::language::tr!(lang, "Save");
+        let discard_label = crate::language::tr!(lang, "Discard");
+        let cancel_label = crate::language::tr!(lang, "Cancel");
         let buttons = if cfg!(target_os = "macos") {
             rfd::MessageButtons::YesNoCancelCustom(
-                "Save".to_owned(),
-                "Discard".to_owned(),
-                "Cancel".to_owned(),
+                save_label.to_owned(),
+                discard_label.to_owned(),
+                cancel_label.to_owned(),
             )
         } else {
             rfd::MessageButtons::YesNoCancel
         };
-        let explanation = if cfg!(target_os = "macos") {
-            String::new()
-        } else {
-            " Yes saves them, No discards them, Cancel keeps the document open.".to_owned()
+        let shown = crate::language::phrases::display_tab_name(lang, name);
+        let description = match (lang, cfg!(target_os = "macos")) {
+            (ferritecad_ui::Language::English, true) => {
+                format!("{shown} has changes that are not saved. {request}")
+            }
+            (ferritecad_ui::Language::English, false) => format!(
+                "{shown} has changes that are not saved. {request} Yes saves them, No discards them, Cancel keeps the document open."
+            ),
+            (ferritecad_ui::Language::Russian, true) => {
+                format!("В документе «{shown}» есть несохранённые изменения. {request}")
+            }
+            (ferritecad_ui::Language::Russian, false) => format!(
+                "В документе «{shown}» есть несохранённые изменения. {request} «Да» сохраняет их, «Нет» отбрасывает, «Отмена» оставляет документ открытым."
+            ),
         };
         let answer = rfd::MessageDialog::new()
             .set_level(rfd::MessageLevel::Warning)
-            .set_title("Unsaved changes")
-            .set_description(format!(
-                "{name} has changes that are not saved. {request}{explanation}"
-            ))
+            .set_title(crate::language::tr!(lang, "Unsaved changes"))
+            .set_description(description)
             .set_buttons(buttons)
             .set_parent(parent)
             .show();
-        Some(unsaved_choice(&answer))
+        Some(unsaved_choice(&answer, lang))
     }
 
     /// §30M: whether to remove one crash copy. Modal like the others; a question
@@ -156,20 +170,30 @@ impl Dialogs {
         &mut self,
         name: &str,
         parent: &winit::window::Window,
+        lang: ferritecad_ui::Language,
     ) -> bool {
+        let delete_label = crate::language::tr!(lang, "Delete");
+        let cancel_label = crate::language::tr!(lang, "Cancel");
+        let shown = crate::language::phrases::display_tab_name(lang, name);
+        let description = match lang {
+            ferritecad_ui::Language::English => format!(
+                "Delete the recovery copy of {shown}? Its unsaved changes cannot be recovered afterwards. Your files are not changed."
+            ),
+            ferritecad_ui::Language::Russian => format!(
+                "Удалить копию восстановления «{shown}»? Несохранённые изменения из неё нельзя будет вернуть. Ваши файлы на диске не изменятся."
+            ),
+        };
         let answer = rfd::MessageDialog::new()
             .set_level(rfd::MessageLevel::Warning)
-            .set_title("Delete recovery copy")
-            .set_description(format!(
-                "Delete the recovery copy of {name}? Its unsaved changes cannot be recovered afterwards. Your files are not changed."
-            ))
+            .set_title(crate::language::tr!(lang, "Delete recovery copy"))
+            .set_description(description)
             .set_buttons(rfd::MessageButtons::OkCancelCustom(
-                "Delete".to_owned(),
-                "Cancel".to_owned(),
+                delete_label.to_owned(),
+                cancel_label.to_owned(),
             ))
             .set_parent(parent)
             .show();
-        matches!(answer, rfd::MessageDialogResult::Custom(ref chosen) if chosen == "Delete")
+        matches!(answer, rfd::MessageDialogResult::Custom(ref chosen) if chosen == delete_label)
             || matches!(answer, rfd::MessageDialogResult::Ok)
     }
 
@@ -180,21 +204,31 @@ impl Dialogs {
         name: &str,
         created: &str,
         parent: &winit::window::Window,
+        lang: ferritecad_ui::Language,
     ) -> bool {
-        let answer = rfd::MessageDialog::new()
-            .set_level(rfd::MessageLevel::Warning)
-            .set_title("Delete checkpoint")
-            .set_description(format!(
+        let delete_label = crate::language::tr!(lang, "Delete");
+        let cancel_label = crate::language::tr!(lang, "Cancel");
+        let description = match lang {
+            ferritecad_ui::Language::English => format!(
                 "Delete the checkpoint \"{name}\" made {created}? The model on screen is not \
                  changed. Undo brings the checkpoint back; the file changes only when you save."
-            ))
+            ),
+            ferritecad_ui::Language::Russian => format!(
+                "Удалить контрольную точку «{name}» ({created})? Модель на экране не изменится. \
+                 «Отменить» вернёт её; файл изменится только при сохранении."
+            ),
+        };
+        let answer = rfd::MessageDialog::new()
+            .set_level(rfd::MessageLevel::Warning)
+            .set_title(crate::language::tr!(lang, "Delete checkpoint"))
+            .set_description(description)
             .set_buttons(rfd::MessageButtons::OkCancelCustom(
-                "Delete".to_owned(),
-                "Cancel".to_owned(),
+                delete_label.to_owned(),
+                cancel_label.to_owned(),
             ))
             .set_parent(parent)
             .show();
-        matches!(answer, rfd::MessageDialogResult::Custom(ref chosen) if chosen == "Delete")
+        matches!(answer, rfd::MessageDialogResult::Custom(ref chosen) if chosen == delete_label)
             || matches!(answer, rfd::MessageDialogResult::Ok)
     }
 
@@ -214,25 +248,40 @@ impl Dialogs {
                     Action::Open | Action::Step | Action::Outline | Action::LoadCsv
                 ) && private.is_some_and(|dir| ferritecad_jobs::is_inside(dir, &path)) =>
             {
-                self.failure = Some(format!(
-                    "{}: {} is inside FerriteCAD's temporary working folder, which is deleted when the document is closed. Nothing was written; choose a folder of your own.",
-                    action.title(),
-                    // The file's own name: the working folder is never shown (§30L).
-                    path.file_name()
-                        .unwrap_or(path.as_os_str())
-                        .to_string_lossy()
-                ));
+                // The file's own name: the working folder is never shown (§30L).
+                let file_name = path
+                    .file_name()
+                    .unwrap_or(path.as_os_str())
+                    .to_string_lossy()
+                    .into_owned();
+                self.failure = Some(crate::language::Localized::from_phrase(|lang| match lang {
+                    ferritecad_ui::Language::English => format!(
+                        "{}: {file_name} is inside FerriteCAD's temporary working folder, which is deleted when the document is closed. Nothing was written; choose a folder of your own.",
+                        action.title(lang),
+                    ),
+                    ferritecad_ui::Language::Russian => format!(
+                        "{}: файл {file_name} находится во временной рабочей папке FerriteCAD, которая удаляется при закрытии документа. Ничего не записано; выберите свою папку.",
+                        action.title(lang),
+                    ),
+                }));
                 input.request_redraw();
                 return None;
             }
             other => other,
         };
         let failure = (answer == Outcome::Failed).then(|| {
-            format!(
-                "{}: the system file dialog could not be opened. No file was chosen. \
-                 Your current model is unchanged; you can try again.",
-                action.title()
-            )
+            crate::language::Localized::from_phrase(|lang| match lang {
+                ferritecad_ui::Language::English => format!(
+                    "{}: the system file dialog could not be opened. No file was chosen. \
+                     Your current model is unchanged; you can try again.",
+                    action.title(lang)
+                ),
+                ferritecad_ui::Language::Russian => format!(
+                    "{}: не удалось открыть системный диалог выбора файла. Файл не выбран. \
+                     Текущая модель не изменена; попробуйте снова.",
+                    action.title(lang)
+                ),
+            })
         });
         if self.failure != failure {
             self.failure = failure;
@@ -247,14 +296,21 @@ impl Dialogs {
 
 /// What a message dialog's answer means. Anything that is not a clear Save or
 /// Discard is Cancel: the document stays and nothing is lost.
-pub(crate) fn unsaved_choice(answer: &rfd::MessageDialogResult) -> crate::sessions::UnsavedChoice {
+pub(crate) fn unsaved_choice(
+    answer: &rfd::MessageDialogResult,
+    lang: ferritecad_ui::Language,
+) -> crate::sessions::UnsavedChoice {
     use crate::sessions::UnsavedChoice;
     use rfd::MessageDialogResult as Answer;
+    let save_label = crate::language::tr!(lang, "Save");
+    let discard_label = crate::language::tr!(lang, "Discard");
     match answer {
         Answer::Yes => UnsavedChoice::Save,
         Answer::No => UnsavedChoice::Discard,
-        Answer::Custom(label) if label == "Save" => UnsavedChoice::Save,
-        Answer::Custom(label) if label == "Discard" => UnsavedChoice::Discard,
+        Answer::Custom(label) if label == save_label || label == "Save" => UnsavedChoice::Save,
+        Answer::Custom(label) if label == discard_label || label == "Discard" => {
+            UnsavedChoice::Discard
+        }
         _ => UnsavedChoice::Cancel,
     }
 }
@@ -338,7 +394,7 @@ mod tests {
                 None
             );
             let failure = dialogs.failure().expect("a failure must be shown");
-            assert!(failure.starts_with(action.title()));
+            assert!(failure.starts_with(action.title(ferritecad_ui::Language::English)));
             assert!(failure.contains("could not be opened"));
             assert!(input.take_redraw());
             assert_eq!(
@@ -380,9 +436,16 @@ mod tests {
                 UnsavedChoice::Cancel,
             ),
         ] {
-            assert_eq!(unsaved_choice(&answer), expected, "{answer:?}");
+            assert_eq!(
+                unsaved_choice(&answer, ferritecad_ui::Language::English),
+                expected,
+                "{answer:?}"
+            );
         }
         // The dialog's own default, which a dialog that could not be shown returns.
-        assert_eq!(unsaved_choice(&Answer::default()), UnsavedChoice::Cancel);
+        assert_eq!(
+            unsaved_choice(&Answer::default(), ferritecad_ui::Language::English),
+            UnsavedChoice::Cancel
+        );
     }
 }

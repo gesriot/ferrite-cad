@@ -84,24 +84,46 @@ impl Reading {
                 }
                 _ => continue,
             };
-            ui.label(format!(
-                "Parts: {} · Definitions: {}",
-                data.leaves().count(),
-                data.scene.definitions.len()
-            ));
+            let lang = ferritecad_ui::Language::from_ui(ui);
+            let summary = match lang {
+                ferritecad_ui::Language::English => format!(
+                    "Parts: {} · Definitions: {}",
+                    data.leaves().count(),
+                    data.scene.definitions.len()
+                ),
+                ferritecad_ui::Language::Russian => format!(
+                    "Деталей: {} · Определений: {}",
+                    data.leaves().count(),
+                    data.scene.definitions.len()
+                ),
+            };
+            ui.label(summary);
             tree::findings(ui, data);
         }
+        let lang = ferritecad_ui::Language::from_ui(ui);
         if bodies > 0 {
-            ui.label(format!("New bodies: {bodies}"));
+            let text = match lang {
+                ferritecad_ui::Language::English => format!("New bodies: {bodies}"),
+                ferritecad_ui::Language::Russian => format!("Новых тел: {bodies}"),
+            };
+            ui.label(text);
         }
         if !self.batch.remaining.is_empty() {
-            ui.label(format!("Left in the scene: {}", self.batch.remaining.len()));
+            let text = match lang {
+                ferritecad_ui::Language::English => {
+                    format!("Left in the scene: {}", self.batch.remaining.len())
+                }
+                ferritecad_ui::Language::Russian => {
+                    format!("Осталось в сцене: {}", self.batch.remaining.len())
+                }
+            };
+            ui.label(text);
             for r in &self.batch.remaining {
                 ui.label(format!("{} – {}", r.name, r.reason))
                     .on_hover_text(r.occurrence.to_string());
             }
         } else if self.batch.changes.is_empty() {
-            ui.label("No more parts to convert.");
+            ui.label(crate::language::tr!(lang, "No more parts to convert."));
         }
         self.repair.fields(ui);
     }

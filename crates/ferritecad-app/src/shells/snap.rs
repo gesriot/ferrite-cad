@@ -19,7 +19,7 @@ pub(super) struct Form {
     pub selection: lip::Selection,
     catch: ObjectId,
     plane: Option<fitting::Plane>,
-    problem: Option<&'static str>,
+    problem: Option<ferritecad_ui::Text>,
     fitted: bool,
     wall_hit: Option<(EntityReference, Option<edge_selection::Ray>)>,
     slide: String,
@@ -89,14 +89,18 @@ impl Form {
             return;
         }
         let Some(base) = base else {
-            self.problem = Some("Pick a flat mounting face for the hook.");
+            self.problem = Some(crate::language::text!(
+                "Pick a flat mounting face for the hook."
+            ));
             return;
         };
         let Some((_, pick)) = &self.selection.lid else {
             return;
         };
         let Some(&wall) = stock.faces.get(&pick.reference.meaning) else {
-            self.problem = Some("Pick a flat inside wall perpendicular to the mounting face.");
+            self.problem = Some(crate::language::text!(
+                "Pick a flat inside wall perpendicular to the mounting face."
+            ));
             return;
         };
         let reference = pick.reference;
@@ -188,14 +192,19 @@ impl Form {
         use crate::size_handles::{Anchor, Field};
         let anchor = Anchor::Snap(slot);
         match slot {
-            0 => Some(Field::length("Length", &mut self.length, anchor, refusal)),
+            0 => Some(Field::length(
+                crate::language::text!("Length"),
+                &mut self.length,
+                anchor,
+                refusal,
+            )),
             1 if [&self.x, &self.y].iter().all(|f| {
                 f.expression()
                     .is_ok_and(|e| e.numeric_form_refusal().is_none())
             }) =>
             {
                 Some(Field {
-                    label: "Slide",
+                    label: crate::language::text!("Slide"),
                     anchor,
                     text: &mut self.slide,
                     unit: self.x.unit,
@@ -203,9 +212,12 @@ impl Form {
                     refusal: Some(refusal),
                 })
             }
-            2 if self.row()?.count > 1 => {
-                Some(Field::length("Pitch", &mut self.pitch, anchor, refusal))
-            }
+            2 if self.row()?.count > 1 => Some(Field::length(
+                crate::language::text!("Pitch"),
+                &mut self.pitch,
+                anchor,
+                refusal,
+            )),
             _ => None,
         }
     }
@@ -234,19 +246,20 @@ impl Form {
         base: &EdgeTarget,
         id: ObjectId,
         faces: Vec<EntityReference>,
+        lang: ferritecad_ui::Language,
     ) -> Result<Vec<EditChange>> {
+        use crate::language::{phrases::object_prefix, tr};
         if let Some(message) = self.problem {
-            return Err(CadError::input(message));
+            return Err(CadError::input(message.get(lang)));
         }
-        let (wall, pick) = self
-            .selection
-            .lid
-            .as_ref()
-            .ok_or_else(|| CadError::input("Choose a wall for the catch on another body."))?;
+        let (wall, pick) = self.selection.lid.as_ref().ok_or_else(|| {
+            CadError::input(tr!(lang, "Choose a wall for the catch on another body."))
+        })?;
         if !self.fitted {
-            return Err(CadError::input(
-                "Wait for both faces to load, then pick the wall again.",
-            ));
+            return Err(CadError::input(tr!(
+                lang,
+                "Wait for both faces to load, then pick the wall again."
+            )));
         }
         let mut changes = base.addition_for(
             id,
@@ -255,7 +268,7 @@ impl Form {
                 style: self.style,
                 dimensions: Box::new(self.dimensions()?),
             },
-            "Hook",
+            object_prefix(lang, "Hook"),
         )?;
         changes.extend(wall.addition_for(
             self.catch,
@@ -263,7 +276,7 @@ impl Form {
                 faces: vec![pick.reference],
                 hook: id,
             },
-            "Catch",
+            object_prefix(lang, "Catch"),
         )?);
         Ok(changes)
     }
@@ -310,17 +323,22 @@ impl Form {
             })
     }
     pub fn draw(&mut self, ui: &mut egui::Ui) -> bool {
+        use crate::language::tr;
+        let lang = ferritecad_ui::Language::from_ui(ui);
         let previous = self.style;
         ui.horizontal(|ui| {
-            ui.radio_value(&mut self.style, SnapStyle::Window, "Window");
-            ui.radio_value(&mut self.style, SnapStyle::Ledge, "Ledge");
+            ui.radio_value(&mut self.style, SnapStyle::Window, tr!(lang, "Window"));
+            ui.radio_value(&mut self.style, SnapStyle::Ledge, tr!(lang, "Ledge"));
         });
         let mut changed = previous != self.style;
         if let Some(r) = self.row()
             && let Some(b) = self.plane
         {
             if self.fitted {
-                ui.small("Click the wall again or drag Slide to move the hook.");
+                ui.small(tr!(
+                    lang,
+                    "Click the wall again or drag Slide to move the hook."
+                ));
             }
             if let Ok(position) = crate::quantity::number(&self.slide, self.x.unit)
                 && (position - dot(r.start, r.along)).abs() > 1e-9
@@ -331,8 +349,10 @@ impl Form {
             }
         }
         let manual = ui
-            .collapsing("Position", |ui| {
-                self.x.draw(ui, "X") | self.y.draw(ui, "Y") | self.direction.draw(ui, "Direction")
+            .collapsing(tr!(lang, "Position"), |ui| {
+                self.x.draw(ui, "X")
+                    | self.y.draw(ui, "Y")
+                    | self.direction.draw(ui, tr!(lang, "Direction"))
             })
             .body_returned
             .unwrap_or(false);
@@ -341,15 +361,15 @@ impl Form {
             self.sync_slide();
         }
         changed |= manual
-            | self.length.draw(ui, "Length")
-            | self.thickness.draw(ui, "Thickness")
-            | self.width.draw(ui, "Width")
-            | self.reach.draw(ui, "Reach")
-            | self.entry.draw(ui, "Entry")
-            | self.release.draw(ui, "Release")
-            | self.clearance.draw(ui, "Clearance")
+            | self.length.draw(ui, tr!(lang, "Length"))
+            | self.thickness.draw(ui, tr!(lang, "Thickness"))
+            | self.width.draw(ui, tr!(lang, "Width"))
+            | self.reach.draw(ui, tr!(lang, "Reach"))
+            | self.entry.draw(ui, tr!(lang, "Entry"))
+            | self.release.draw(ui, tr!(lang, "Release"))
+            | self.clearance.draw(ui, tr!(lang, "Clearance"))
             | ui.horizontal(|ui| {
-                ui.label("Count");
+                ui.label(tr!(lang, "Count"));
                 ui.add(ferritecad_ui::number(
                     egui::TextEdit::singleline(&mut self.count.text).desired_width(82.),
                 ))
@@ -357,10 +377,14 @@ impl Form {
             })
             .inner;
         if self.count.expression().is_ok_and(|n| n.value() > 1.) {
-            changed |= self.pitch.draw(ui, "Pitch");
+            changed |= self.pitch.draw(ui, tr!(lang, "Pitch"));
         }
         if let Ok(d) = self.dimensions() {
-            ui.label(d.strain_note(self.material.as_ref()));
+            ui.label(crate::language::phrases::snap_strain_note(
+                lang,
+                &d,
+                self.material.as_ref(),
+            ));
         }
         changed
     }

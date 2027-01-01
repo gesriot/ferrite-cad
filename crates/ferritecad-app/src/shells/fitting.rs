@@ -319,8 +319,9 @@ pub(super) struct Seat {
     pub span: [f64; 2],
 }
 
-const MISS: &str =
-    "The faces do not meet along a usable edge. Pick a wall touching the base and rising above it.";
+const MISS: ferritecad_ui::Text = crate::language::text!(
+    "The faces do not meet along a usable edge. Pick a wall touching the base and rising above it."
+);
 
 impl Stock {
     pub fn seat(
@@ -328,10 +329,12 @@ impl Stock {
         base: Face,
         wall: Face,
         ray: Option<edge_selection::Ray>,
-    ) -> std::result::Result<Seat, &'static str> {
+    ) -> std::result::Result<Seat, ferritecad_ui::Text> {
         let (b, w) = (base.plane, wall.plane);
         if dot(b.normal, w.normal).abs() > 1e-8 {
-            return Err("Pick a flat wall perpendicular to the mounting face (90°).");
+            return Err(crate::language::text!(
+                "Pick a flat wall perpendicular to the mounting face (90°)."
+            ));
         }
         let into = w.normal.map(|x| -x);
         let row = cross(b.normal, into);

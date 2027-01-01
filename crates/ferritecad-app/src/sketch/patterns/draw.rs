@@ -14,22 +14,27 @@ impl Number {
 }
 
 impl Form {
-    fn title(&self) -> &'static str {
+    fn title(&self, lang: ferritecad_ui::Language) -> &'static str {
+        use crate::language::tr;
         match (&self.target, self.kind) {
-            (Target::Add(_), Kind::Mirror) => "Mirror",
-            (Target::Add(_), _) => "Pattern",
-            (_, Kind::Mirror) => "Edit Mirror",
-            (_, Kind::Linear) => "Edit Pattern (Linear)",
-            (_, Kind::Along) => "Edit Pattern (Along curve)",
-            (_, Kind::Circular) => "Edit Pattern (Circular)",
+            (Target::Add(_), Kind::Mirror) => tr!(lang, "Mirror"),
+            (Target::Add(_), _) => tr!(lang, "Pattern"),
+            (_, Kind::Mirror) => tr!(lang, "Edit Mirror"),
+            (_, Kind::Linear) => tr!(lang, "Edit Pattern (Linear)"),
+            (_, Kind::Along) => tr!(lang, "Edit Pattern (Along curve)"),
+            (_, Kind::Circular) => tr!(lang, "Edit Pattern (Circular)"),
         }
     }
 
     /// Whether the feature can be a source of this pattern.
-    pub(super) fn check(&self, source: &Source, id: ObjectId) -> std::result::Result<(), String> {
+    pub(super) fn check(
+        &self,
+        source: &Source,
+        id: ObjectId,
+    ) -> std::result::Result<(), crate::language::Localized> {
         let find = |key| source.objects.iter().find(|o| o.id == key);
         if find(id).is_some_and(|o| o.suppressed) {
-            return Err("Unsuppress the source feature first.".into());
+            return Err(crate::language::text!("Unsuppress the source feature first.").into());
         }
         ferritecad_document::Pattern::check_source(self.previous, id, |key| {
             find(key).map(|o| &o.payload)
@@ -38,31 +43,34 @@ impl Form {
             error
                 .to_string()
                 .replace(&id.to_string(), source.object_name(id))
+                .into()
         })
     }
 
     fn sources(&mut self, ui: &mut egui::Ui, source: &Source, selected: Option<ModelKey>) {
-        ui.checkbox(&mut self.whole, "Whole body");
+        use crate::language::tr;
+        let lang = ferritecad_ui::Language::from_ui(ui);
+        ui.checkbox(&mut self.whole, tr!(lang, "Whole body"));
         ui.add_enabled_ui(!self.whole, |ui| {
-            if ui.button("Add selected feature").clicked() {
+            if ui.button(tr!(lang, "Add selected feature")).clicked() {
                 self.refusal = match selected {
-                    None => Some("select a feature in Model first".into()),
+                    None => Some(tr!(lang, "select a feature in Model first").into()),
                     Some((id, ..)) if self.features.contains(&id) => {
-                        Some("this feature is already a source".into())
+                        Some(tr!(lang, "this feature is already a source").into())
                     }
                     Some((id, ..)) => match self.check(source, id) {
                         Ok(()) => {
                             self.features.push(id);
                             None
                         }
-                        Err(reason) => Some(reason),
+                        Err(reason) => Some(reason.as_str(lang).to_owned()),
                     },
                 };
             }
             let mut remove = None;
             for (index, &id) in self.features.iter().enumerate() {
                 ui.horizontal(|ui| {
-                    if ui.button("Remove feature").clicked() {
+                    if ui.button(tr!(lang, "Remove feature")).clicked() {
                         remove = Some(index);
                     }
                     ui.label(source.object_name(id));
@@ -76,9 +84,11 @@ impl Form {
     }
 
     fn mirror(&mut self, ui: &mut egui::Ui, source: &Source) {
+        use crate::language::tr;
+        let lang = ferritecad_ui::Language::from_ui(ui);
         let name = |id| source.object_name(id);
-        egui::ComboBox::from_label("Plane")
-            .selected_text(self.plane.map(name).unwrap_or("Select plane"))
+        egui::ComboBox::from_label(tr!(lang, "Plane"))
+            .selected_text(self.plane.map(name).unwrap_or(tr!(lang, "Select plane")))
             .show_ui(ui, |ui| {
                 for object in &source.objects {
                     if matches!(object.payload, ObjectPayload::DatumPlane(_)) {
@@ -96,14 +106,19 @@ impl Form {
     }
 
     fn placement(&mut self, ui: &mut egui::Ui, source: &Source) {
+        use crate::language::{text, tr};
+        let lang = ferritecad_ui::Language::from_ui(ui);
         if matches!(self.target, Target::Add(_)) {
             ui.horizontal(|ui| {
                 for (kind, label, axis) in [
-                    (Kind::Linear, "Linear", Vec3::X),
-                    (Kind::Circular, "Circular", Vec3::Z),
-                    (Kind::Along, "Along curve", Vec3::X),
+                    (Kind::Linear, text!("Linear"), Vec3::X),
+                    (Kind::Circular, text!("Circular"), Vec3::Z),
+                    (Kind::Along, text!("Along curve"), Vec3::X),
                 ] {
-                    if ui.selectable_value(&mut self.kind, kind, label).changed() {
+                    if ui
+                        .selectable_value(&mut self.kind, kind, label.get(lang))
+                        .changed()
+                    {
                         self.direction = (kind != Kind::Along).then_some(axis);
                         self.axis = None;
                         if kind == Kind::Along
@@ -123,7 +138,7 @@ impl Form {
             egui::ComboBox::from_id_salt("datum_axis")
                 .selected_text(
                     self.axis
-                        .map_or("Use datum axis…", |id| source.object_name(id)),
+                        .map_or(tr!(lang, "Use datum axis…"), |id| source.object_name(id)),
                 )
                 .show_ui(ui, |ui| {
                     for &id in source.axes.keys() {
@@ -141,7 +156,13 @@ impl Form {
         if let Some(d) = self.direction
             && ![Vec3::X, Vec3::Y, Vec3::Z].contains(&d)
         {
-            ui.label(format!("Saved: ({}, {}, {})", d.x, d.y, d.z));
+            ui.label(format!(
+                "{}: ({}, {}, {})",
+                tr!(lang, "Saved"),
+                d.x,
+                d.y,
+                d.z
+            ));
         }
         ui.horizontal(|ui| {
             for (axis, label) in [(Vec3::X, "X"), (Vec3::Y, "Y"), (Vec3::Z, "Z")] {
@@ -156,7 +177,7 @@ impl Form {
             if ui
                 .selectable_label(
                     self.direction.is_none() && self.axis.is_none(),
-                    "Selected edge",
+                    tr!(lang, "Selected edge"),
                 )
                 .clicked()
             {
@@ -176,10 +197,14 @@ impl Form {
                 self.picker.row(ui, edge, self.labels.describe(edge));
             }
         } else if self.kind == Kind::Circular && self.axis.is_none() {
-            ui.label(format!(
-                "Axis point ({}) · numbers only",
-                self.inputs.length()
-            ));
+            ui.label(match lang {
+                ferritecad_ui::Language::English => {
+                    format!("Axis point ({}) · numbers only", self.inputs.length())
+                }
+                ferritecad_ui::Language::Russian => {
+                    format!("Точка оси ({}) · только числа", self.inputs.length())
+                }
+            });
             ui.horizontal(|ui| {
                 for (label, field) in ["x", "y", "z"].into_iter().zip(&mut self.origin) {
                     ui.label(label);
@@ -189,33 +214,43 @@ impl Form {
                 }
             });
         }
-        ui.checkbox(&mut self.reversed, "Reversed");
-        self.count.draw(ui, "Count", "");
+        ui.checkbox(&mut self.reversed, tr!(lang, "Reversed"));
+        self.count.draw(ui, tr!(lang, "Count"), "");
         match self.kind {
             Kind::Linear => {
                 let unit = format!(" ({})", self.inputs.length());
-                self.spacing.draw(ui, "Spacing", &unit);
-                ui.checkbox(&mut self.rows, "Second direction");
+                self.spacing.draw(ui, tr!(lang, "Spacing"), &unit);
+                ui.checkbox(&mut self.rows, tr!(lang, "Second direction"));
                 if self.rows {
                     ui.horizontal(|ui| {
-                        for (axis, label) in
-                            [(Vec3::X, "Row X"), (Vec3::Y, "Row Y"), (Vec3::Z, "Row Z")]
-                        {
-                            ui.selectable_value(&mut self.row_axis, axis, label);
+                        for (axis, label) in [
+                            (Vec3::X, text!("Row X")),
+                            (Vec3::Y, text!("Row Y")),
+                            (Vec3::Z, text!("Row Z")),
+                        ] {
+                            ui.selectable_value(&mut self.row_axis, axis, label.get(lang));
                         }
                     });
                     if ![Vec3::X, Vec3::Y, Vec3::Z].contains(&self.row_axis) {
                         let v = self.row_axis;
-                        ui.label(format!("Saved: ({}, {}, {})", v.x, v.y, v.z));
+                        ui.label(format!(
+                            "{}: ({}, {}, {})",
+                            tr!(lang, "Saved"),
+                            v.x,
+                            v.y,
+                            v.z
+                        ));
                     }
-                    ui.checkbox(&mut self.row_reversed, "Reverse rows");
-                    self.row_count.draw(ui, "Rows", "");
-                    self.row_spacing.draw(ui, "Row spacing", &unit);
+                    ui.checkbox(&mut self.row_reversed, tr!(lang, "Reverse rows"));
+                    self.row_count.draw(ui, tr!(lang, "Rows"), "");
+                    self.row_spacing.draw(ui, tr!(lang, "Row spacing"), &unit);
                 }
             }
-            Kind::Circular => self
-                .angle
-                .draw(ui, "Angle", &format!(" ({})", self.inputs.angle())),
+            Kind::Circular => self.angle.draw(
+                ui,
+                tr!(lang, "Angle"),
+                &format!(" ({})", self.inputs.angle()),
+            ),
             Kind::Along | Kind::Mirror => unreachable!("mirrors use the plane list"),
         }
     }
@@ -232,7 +267,9 @@ impl Editor {
         outcome: crate::sessions::Outcome<&str>,
     ) {
         let Some(form) = &mut self.form else { return };
-        let panel = Panel::fields(ui, form.title(), running, |ui| {
+        use crate::language::tr;
+        let lang = ferritecad_ui::Language::from_ui(ui);
+        let panel = Panel::fields(ui, form.title(lang), running, |ui| {
             if let Target::Edit { object, .. } = &form.target {
                 ui.label(source.object_name(*object));
             }
@@ -247,7 +284,7 @@ impl Editor {
                 form.placement(ui, source);
             }
         });
-        let changes = form.changes();
+        let changes = form.changes(lang);
         let changed = !matches!(&changes,Ok(c) if c.is_empty());
         let action = panel.finish(
             ui,
@@ -261,7 +298,8 @@ impl Editor {
                     && let Err(error) = &changes
                 {
                     ui.label(format!(
-                        "Preview unavailable: {}",
+                        "{}: {}",
+                        tr!(lang, "Preview unavailable"),
                         form.inputs.units.error(error)
                     ));
                 }

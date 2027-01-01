@@ -84,22 +84,26 @@ impl Links {
         scene: &'a LiveScene<P>,
         snapshot: &RenderSnapshot,
         hit: Hovered,
+        lang: ferritecad_ui::Language,
     ) -> Result<(Kind, &'a EntityMeaning, ObjectId), String> {
+        use crate::language::{phrases, tr};
         let (kind, names) = match hit {
             Hovered::Edge(id) => (Kind::Edge, scene.edges.of(id, snapshot)),
             Hovered::Vertex(id) => (Kind::Vertex, scene.vertices.of(id, snapshot)),
-            _ => return Err("Pick a model edge or vertex.".into()),
+            _ => return Err(tr!(lang, "Pick a model edge or vertex.").into()),
         };
         if names.is_empty() {
-            return Err(
-                "No named feature here. Imported STEP geometry cannot be projected.".into(),
-            );
+            return Err(tr!(
+                lang,
+                "No named feature here. Imported STEP geometry cannot be projected."
+            )
+            .into());
         }
-        let name = kind.unique(names)?;
+        let name = kind.unique(names, lang)?;
         let result = self
             .history
             .result(name)
-            .ok_or_else(|| format!("{} depends on this sketch.", self.labels.get(name.producer)))?;
+            .ok_or_else(|| phrases::depends_on_sketch(lang, self.labels.get(name.producer)))?;
         Ok((kind, name, result))
     }
 
@@ -113,7 +117,11 @@ impl Links {
             return false;
         };
         if self.replacing.is_some_and(|id| id != curve.id) {
-            draft.message = "That source is already projected. Pick another.".into();
+            draft.message = crate::language::tr!(
+                draft.lang,
+                "That source is already projected. Pick another."
+            )
+            .into();
         } else {
             let id = curve.id;
             draft.select(Some(Selection::Curve(id)), false);
@@ -209,7 +217,8 @@ impl Editor {
         if matches!(hit, Hovered::Face(_)) && !self.links.replacing() {
             return hit;
         }
-        let Ok((kind, name, result)) = self.links.target(scene, snapshot, hit) else {
+        let lang = ferritecad_ui::Language::of(ctx);
+        let Ok((kind, name, result)) = self.links.target(scene, snapshot, hit, lang) else {
             return Hovered::Nothing;
         };
         let source = Projection {
@@ -230,21 +239,23 @@ impl Editor {
         hit: ferritecad_types::Result<Hovered>,
         ctx: &egui::Context,
     ) {
+        let lang = ferritecad_ui::Language::of(ctx);
         if self.links.busy() {
             return;
         }
         let Some(draft) = &mut self.draft else {
             return;
         };
+        draft.lang = lang;
         if let Ok(Hovered::Face(face)) = &hit
             && !self.links.replacing()
         {
             self.links.preview = None;
             if scene.edit_source.as_ref().map(|s| s.version) != self.version {
-                draft.message = "Wait for the current document.".into();
+                draft.message = crate::language::tr!(lang, "Wait for the current document.").into();
                 return;
             }
-            let sources = self.links.boundary(scene, snapshot, *face);
+            let sources = self.links.boundary(scene, snapshot, *face, lang);
             match sources.and_then(|sources| self.read_links(sessions, ctx, sources)) {
                 Ok(read) => {
                     self.links.pending = Some(read);
@@ -260,11 +271,12 @@ impl Editor {
             .take()
             .filter(|(prior, _)| hit.as_ref().ok() == Some(prior));
         let result = hit.map_err(|e| e.to_string()).and_then(|hit| {
-            let (kind, name, result) = self.links.target(scene, snapshot, hit)?;
+            let (kind, name, result) = self.links.target(scene, snapshot, hit, lang)?;
             let picked = kind.pick(
                 scene.edit_source.as_ref().map(|s| s.version),
                 self.version,
                 Some(std::slice::from_ref(name)),
+                lang,
             )?;
             Ok(Projection {
                 result,
@@ -294,12 +306,19 @@ impl Editor {
         ctx: &egui::Context,
         sources: Vec<Projection>,
     ) -> Result<Read, String> {
-        let draft = self.draft.as_ref().ok_or("Open a sketch first.")?;
-        let plane = draft.frame().ok_or("Choose a built plane first.")?;
+        use crate::language::tr;
+        let lang = ferritecad_ui::Language::of(ctx);
+        let draft = self
+            .draft
+            .as_ref()
+            .ok_or_else(|| tr!(lang, "Open a sketch first."))?;
+        let plane = draft
+            .frame()
+            .ok_or_else(|| tr!(lang, "Choose a built plane first."))?;
         let (port, snapshot) = sessions
             .switch_picture()
             .filter(|(_, s)| Some(s.version()) == self.version)
-            .ok_or("Wait for the current document.")?;
+            .ok_or_else(|| tr!(lang, "Wait for the current document."))?;
         let labels = self.links.labels.clone();
         let sketch = draft.sketch;
         // Only this editor keeps the request alive. Undo, Cancel and closing the
@@ -377,7 +396,8 @@ impl Editor {
             Ok(results) if self.links.recovering => self.links.recover(draft, results),
             Ok(results) => {
                 if let Some(boundary) = boundary {
-                    if let Err(message) = boundary.apply(draft, results) {
+                    let lang = ferritecad_ui::Language::of(ctx);
+                    if let Err(message) = boundary.apply(draft, results, lang) {
                         draft.message = message;
                     }
                     return;
@@ -399,9 +419,14 @@ impl Links {
     }
 
     fn actions(&mut self, ui: &mut egui::Ui, draft: &mut Draft, id: Id) -> bool {
+        use crate::language::tr;
+        let lang = ferritecad_ui::Language::from_ui(ui);
         if ui
-            .button("Detach")
-            .on_hover_text("Keep this geometry and remove its link to the model.")
+            .button(tr!(lang, "Detach"))
+            .on_hover_text(tr!(
+                lang,
+                "Keep this geometry and remove its link to the model."
+            ))
             .clicked()
         {
             let mut next = draft.state.clone();
@@ -412,7 +437,7 @@ impl Links {
             draft.accept(next, ferritecad_eval::solver_available());
             return true;
         }
-        if ui.button("Replace…").clicked() {
+        if ui.button(tr!(lang, "Replace…")).clicked() {
             draft.tool = Tool::Project;
             draft.pending = None;
             draft.clear_message();
@@ -423,12 +448,14 @@ impl Links {
     }
 
     pub(super) fn panel(&mut self, ui: &mut egui::Ui, draft: &mut Draft) -> bool {
+        use crate::language::{phrases, tr};
+        let lang = ferritecad_ui::Language::from_ui(ui);
         let count = self.lost(draft).count();
         if count != 0 {
             let labels = draft.labels();
             let mut picked = None;
             egui::ComboBox::from_id_salt("lost projections")
-                .selected_text(format!("Lost projections ({count})"))
+                .selected_text(phrases::lost_projections(lang, count))
                 .show_ui(ui, |ui| {
                     for c in self.lost(draft) {
                         let link = c.projection.as_ref().expect("lost link");
@@ -456,12 +483,12 @@ impl Links {
         }
         if draft.tool == Tool::Project {
             if !self.replacing() {
-                ui.label("Click a face for a profile");
+                ui.label(tr!(lang, "Click a face for a profile"));
                 ui.horizontal_wrapped(|ui| {
                     for (mode, label) in [
-                        (Boundary::Outer, "Outer rim"),
-                        (Boundary::Holes, "Holes"),
-                        (Boundary::All, "All loops"),
+                        (Boundary::Outer, tr!(lang, "Outer rim")),
+                        (Boundary::Holes, tr!(lang, "Holes")),
+                        (Boundary::All, tr!(lang, "All loops")),
                     ] {
                         ui.selectable_value(&mut self.boundary, mode, label);
                     }
@@ -474,9 +501,9 @@ impl Links {
                 match result {
                     Ok(_) => {
                         let action = if self.replacing() {
-                            "Replace with"
+                            tr!(lang, "Replace with")
                         } else {
-                            "Project"
+                            tr!(lang, "Project")
                         };
                         let text = format!("{action} {}", self.labels.reference(source.entity));
                         crate::references::link(
@@ -496,9 +523,9 @@ impl Links {
                 }
             } else {
                 ui.label(if self.replacing() {
-                    "Pick a replacement edge or vertex. Esc cancels."
+                    tr!(lang, "Pick a replacement edge or vertex. Esc cancels.")
                 } else {
-                    "Pick a model edge or vertex."
+                    tr!(lang, "Pick a model edge or vertex.")
                 });
             }
         }
@@ -525,7 +552,7 @@ impl Links {
                 false,
             );
             if let Some(reason) = self.missing.get(&link.entity.id) {
-                ui.collapsing("Identifiers", |ui| {
+                ui.collapsing(tr!(lang, "Identifiers"), |ui| {
                     ui.label(reason);
                 });
             }

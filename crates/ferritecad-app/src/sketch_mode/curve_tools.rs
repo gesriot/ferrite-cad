@@ -12,7 +12,7 @@ impl Draft {
         solve: impl FnMut(&Sketch) -> Result<Option<Sketch>, String>,
     ) -> Result<Sketch, String> {
         let base = self.state.cut.as_deref().or(self.original.as_ref());
-        prediction::checked_seed(base, drawing, solve).map(|(seed, _)| seed)
+        prediction::checked_seed(base, drawing, self.lang, solve).map(|(seed, _)| seed)
     }
 
     pub(super) fn edit_at(
@@ -29,7 +29,10 @@ impl Draft {
             .iter()
             .any(|c| c.id == curve && matches!(c.geometry, SketchGeometry::Spline { .. }))
         {
-            return Err(format!("{} cannot use a spline.", self.tool.label()));
+            return Err(crate::language::phrases::curve_tool_cannot_use_spline(
+                self.lang,
+                self.tool.label(self.lang),
+            ));
         }
         let (point, end) = self
             .state
@@ -37,7 +40,9 @@ impl Draft {
             .iter()
             .find(|c| c.id == curve)
             .and_then(|c| c.geometry.curve_pick(at, eps))
-            .ok_or("Choose a nondegenerate line, circle or arc.")?;
+            .ok_or_else(|| {
+                crate::language::tr!(self.lang, "Choose a nondegenerate line, circle or arc.")
+            })?;
         let edit = match self.tool {
             Tool::Trim => EditChange::TrimCurve {
                 sketch,
@@ -47,7 +52,9 @@ impl Draft {
             Tool::Extend => EditChange::ExtendCurve {
                 sketch,
                 curve,
-                end: end.ok_or("Choose the start or end of a line or arc.")?,
+                end: end.ok_or_else(|| {
+                    crate::language::tr!(self.lang, "Choose the start or end of a line or arc.")
+                })?,
             },
             _ => unreachable!("only Trim and Extend edit a curve at the pointer"),
         };
@@ -183,7 +190,7 @@ impl Draft {
                 .map(|r| r.label)
                 .collect::<Vec<_>>()
                 .join(", ");
-            self.message = format!("Removed: {names}");
+            self.message = crate::language::phrases::removed_constraints(self.lang, &names);
         }
         Ok(())
     }

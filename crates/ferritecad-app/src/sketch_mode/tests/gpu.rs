@@ -66,7 +66,13 @@ fn gpu_mode_hides_only_its_saved_drawing_and_uploads_once_per_transition() -> Re
     let uploads = renderer.sketch_uploads();
     let geometry = renderer.geometry_uploads();
     let mut editor = Editor::default();
-    assert!(editor.begin_with(&f.path, &source, &accepted, f.sketch));
+    assert!(editor.begin_with(
+        &f.path,
+        &source,
+        &accepted,
+        f.sketch,
+        ferritecad_ui::Language::English
+    ));
     sync(
         &mut renderer,
         &mut prepared,

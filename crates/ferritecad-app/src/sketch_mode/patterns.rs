@@ -71,7 +71,10 @@ impl Fields {
         let center = || {
             if let Some(point) = self.center_point {
                 return super::rules::position(&draft.state.curves, point).ok_or_else(|| {
-                    ferritecad_types::CadError::input("Choose a center in this sketch.")
+                    ferritecad_types::CadError::input(crate::language::tr!(
+                        draft.lang,
+                        "Choose a center in this sketch."
+                    ))
                 });
             }
             Point2::new(
@@ -108,16 +111,19 @@ impl Fields {
     }
 
     pub fn panel(&mut self, ui: &mut egui::Ui, draft: &mut Draft) -> bool {
+        use crate::language::{phrases, tr};
+        let lang = ferritecad_ui::Language::from_ui(ui);
         ui.horizontal_wrapped(|ui| {
-            ui.selectable_value(&mut self.kind, Layout::Bolts, "Bolt circle");
-            ui.selectable_value(&mut self.kind, Layout::Circular, "Circular");
-            ui.selectable_value(&mut self.kind, Layout::Rectangular, "Rectangular");
+            ui.selectable_value(&mut self.kind, Layout::Bolts, tr!(lang, "Bolt circle"));
+            ui.selectable_value(&mut self.kind, Layout::Circular, tr!(lang, "Circular"));
+            ui.selectable_value(
+                &mut self.kind,
+                Layout::Rectangular,
+                tr!(lang, "Rectangular"),
+            );
         });
         if self.kind != Layout::Bolts {
-            ui.small(format!(
-                "Shift-click points or curves · {} selected",
-                sources(draft).len()
-            ));
+            ui.small(phrases::shift_click_selected(lang, sources(draft).len()));
         }
         let pair = |ui: &mut egui::Ui, a: &str, x: &mut String, b: &str, y: &mut String| {
             ui.horizontal_wrapped(|ui| {
@@ -131,7 +137,13 @@ impl Fields {
         };
         let unit = draft.inputs.length();
         if self.kind == Layout::Rectangular {
-            pair(ui, "Columns", &mut self.columns, "Rows", &mut self.rows);
+            pair(
+                ui,
+                tr!(lang, "Columns"),
+                &mut self.columns,
+                tr!(lang, "Rows"),
+                &mut self.rows,
+            );
             pair(
                 ui,
                 &format!("X ({unit})"),
@@ -141,12 +153,12 @@ impl Fields {
             );
         } else {
             let labels = draft.labels();
-            let numeric = "Coordinates";
+            let numeric = tr!(lang, "Coordinates");
             let current = self
                 .center_point
                 .map(|p| labels.point(p))
                 .unwrap_or_else(|| numeric.into());
-            egui::ComboBox::from_label("Center")
+            egui::ComboBox::from_label(tr!(lang, "Center"))
                 .selected_text(current)
                 .show_ui(ui, |ui| {
                     ui.selectable_value(&mut self.center_point, None, numeric);
@@ -169,7 +181,7 @@ impl Fields {
             if self.center_point.is_none() {
                 pair(
                     ui,
-                    &format!("Center X ({unit})"),
+                    &format!("{} X ({unit})", tr!(lang, "Center")),
                     &mut self.x,
                     "Y",
                     &mut self.y,
@@ -178,20 +190,20 @@ impl Fields {
             if self.kind == Layout::Bolts {
                 pair(
                     ui,
-                    &format!("Diameter ({unit})"),
+                    &format!("{} ({unit})", tr!(lang, "Diameter")),
                     &mut self.diameter,
-                    "Count",
+                    tr!(lang, "Count"),
                     &mut self.count,
                 );
             } else {
                 pair(
                     ui,
-                    &format!("Step ({})", draft.inputs.angle()),
+                    &format!("{} ({})", tr!(lang, "Step"), draft.inputs.angle()),
                     &mut self.step,
-                    "Count",
+                    tr!(lang, "Count"),
                     &mut self.count,
                 );
-                ui.small("Leave step empty for a full turn.");
+                ui.small(tr!(lang, "Leave step empty for a full turn."));
             }
         }
         let rule = self.read(draft).and_then(|p| {
@@ -203,7 +215,7 @@ impl Fields {
         }
         ui.horizontal(|ui| {
             if ui
-                .add_enabled(rule.is_ok(), egui::Button::new("Add pattern"))
+                .add_enabled(rule.is_ok(), egui::Button::new(tr!(lang, "Add pattern")))
                 .clicked()
                 && let Ok(pattern) = rule
             {
@@ -218,7 +230,7 @@ impl Fields {
                     Err(e) => draft.message = e.to_string(),
                 }
             }
-            if ui.button("Close").clicked() {
+            if ui.button(tr!(lang, "Close")).clicked() {
                 self.open = false;
             }
         });
@@ -226,9 +238,9 @@ impl Fields {
         for c in &draft.state.constraints {
             if let Rule::Pattern { pattern } = &c.rule {
                 ui.horizontal_wrapped(|ui| {
-                    ui.label(pattern.label())
-                        .on_hover_text("Change dimensions in Parameters.");
-                    if ui.small_button("Remove").clicked() {
+                    ui.label(phrases::sketch_pattern_label(lang, pattern))
+                        .on_hover_text(tr!(lang, "Change dimensions in Parameters."));
+                    if ui.small_button(tr!(lang, "Remove")).clicked() {
                         remove = Some(c.id);
                     }
                 });

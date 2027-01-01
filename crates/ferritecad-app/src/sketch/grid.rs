@@ -38,6 +38,17 @@ impl Snap {
             Self::Ten => format!("10 {unit}"),
         }
     }
+    pub(crate) fn display(
+        self,
+        unit: ferritecad_types::Unit,
+        lang: ferritecad_ui::Language,
+    ) -> String {
+        match self {
+            Self::Auto => crate::language::tr!(lang, "Auto").to_owned(),
+            Self::Off => crate::language::tr!(lang, "Off").to_owned(),
+            _ => self.name(unit),
+        }
+    }
     pub(crate) fn label(self) -> &'static str {
         if self == Self::Auto {
             return "Auto";

@@ -496,7 +496,7 @@ fn standard_plane_reuse_is_by_exact_placement_and_sketch_name_is_first_free() {
     source.objects[0].name = Some("Sketch 1".into());
     source.objects[1].name = Some("Sketch 3".into());
     assert_eq!(
-        crate::object_names::next(&source.objects, "Sketch"),
+        crate::object_names::next(&source.objects, "Sketch", ferritecad_ui::Language::English),
         "Sketch 2"
     );
 }

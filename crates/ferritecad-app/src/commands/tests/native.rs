@@ -159,12 +159,14 @@ fn native_gpu_faces_vertices_and_fillet_edges_select_their_producer_and_expand_i
     );
     let definition = Selection::Definition(snapshot.pick_of(0).expect("definition"));
     assert_eq!(
-        picked_row(&source, &definition, &[], &snapshot),
-        Err("The selection belongs to an older picture.".into())
+        picked_row(&source, &definition, &[], &snapshot)
+            .map_err(|t| t.get(ferritecad_ui::Language::English)),
+        Err("The selection belongs to an older picture.")
     );
     assert_eq!(
-        picked_row(&source, &definition, &loaded.catalogue, &snapshot),
-        Err("The selected entity has no stored meaning; the tree selection is unchanged.".into())
+        picked_row(&source, &definition, &loaded.catalogue, &snapshot)
+            .map_err(|t| t.get(ferritecad_ui::Language::English)),
+        Err("The selected entity has no stored meaning; the tree selection is unchanged.")
     );
     drop(tab);
     Ok(())
@@ -235,13 +237,15 @@ fn native_gpu_imported_entity_selects_the_stored_import_object() -> Result<()> {
     record.id = ObjectId::new();
     source.model_tree.rows.clear();
     assert_eq!(
-        picked_row(&source, &selection, &loaded.catalogue, &snapshot),
-        Err("The producer is not in the displayed model tree.".into())
+        picked_row(&source, &selection, &loaded.catalogue, &snapshot)
+            .map_err(|t| t.get(ferritecad_ui::Language::English)),
+        Err("The producer is not in the displayed model tree.")
     );
     source.objects.push(record);
     assert_eq!(
-        picked_row(&source, &selection, &loaded.catalogue, &snapshot),
-        Err("Several import objects own this source; the tree selection is unchanged.".into())
+        picked_row(&source, &selection, &loaded.catalogue, &snapshot)
+            .map_err(|t| t.get(ferritecad_ui::Language::English)),
+        Err("Several import objects own this source; the tree selection is unchanged.")
     );
     source.objects.retain(|o| {
         !matches!(
@@ -250,8 +254,9 @@ fn native_gpu_imported_entity_selects_the_stored_import_object() -> Result<()> {
         )
     });
     assert_eq!(
-        picked_row(&source, &selection, &loaded.catalogue, &snapshot),
-        Err("The selected import is no longer in the document.".into())
+        picked_row(&source, &selection, &loaded.catalogue, &snapshot)
+            .map_err(|t| t.get(ferritecad_ui::Language::English)),
+        Err("The selected import is no longer in the document.")
     );
     drop(tab);
     Ok(())

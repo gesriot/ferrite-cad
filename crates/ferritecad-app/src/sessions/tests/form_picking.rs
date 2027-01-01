@@ -125,7 +125,12 @@ fn four_picks_remove_the_second_during_preview_and_apply_the_visible_list() {
         let names = scene.edges.of(id, &picture);
         edges.push(
             crate::edge_selection::Kind::Edge
-                .pick(current, current, Some(names))
+                .pick(
+                    current,
+                    current,
+                    Some(names),
+                    ferritecad_ui::Language::English,
+                )
                 .expect("name")
                 .reference,
         );

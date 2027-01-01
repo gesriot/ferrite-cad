@@ -48,7 +48,12 @@ fn choose(w: &mut Window, ctx: &egui::Context, endpoint: EntityReference) -> Res
     let kind = crate::edge_selection::Kind::Vertex;
     editor.picker().expect("vertex picker").receive(
         kind,
-        kind.pick(v, v, Some(scene.vertices.of(vertex, picture))),
+        kind.pick(
+            v,
+            v,
+            Some(scene.vertices.of(vertex, picture)),
+            ferritecad_ui::Language::English,
+        ),
     );
     frame(ctx, editor, false);
     Ok(())
@@ -167,6 +172,7 @@ fn native_add_variable_fillet_and_refuse_two_edges_like_cli() -> Result<()> {
                     Some(version(&w)),
                     Some(version(&w)),
                     Some(scene.edges.of(e, picture)),
+                    ferritecad_ui::Language::English,
                 )
                 .ok()
         })
@@ -219,7 +225,7 @@ fn native_add_variable_fillet_and_refuse_two_edges_like_cli() -> Result<()> {
     );
     assert_eq!(w.sessions.status, shown);
     let editor = &mut w.creates.sketch.fillets;
-    editor.set_outcome(w.sessions.outcome());
+    editor.set_outcome(w.sessions.outcome(ferritecad_ui::Language::English));
     assert!(painted(&frame(&ctx, editor, false), &shown));
     click(&ctx, editor, "Remove edge");
     click(&ctx, editor, "Remove edge");
@@ -509,7 +515,13 @@ fn preview_fillet_refusal_recovers_then_cancel_and_apply() -> ferritecad_types::
             changes: input.changes.clone(),
         }
     ));
-    assert_eq!(plain.sessions.outcome().saved(), **refusal);
+    assert_eq!(
+        plain
+            .sessions
+            .outcome(ferritecad_ui::Language::English)
+            .saved(),
+        **refusal
+    );
     assert!(w.sessions.shown_preview().is_none());
     ui.type_value(&mut w, "12", "3");
     cancel_using(&mut w, &mut ui, "Cancel");

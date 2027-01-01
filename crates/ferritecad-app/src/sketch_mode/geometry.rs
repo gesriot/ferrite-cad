@@ -7,6 +7,7 @@ use ferritecad_viewport::Camera;
 
 pub(super) const PICK_PIXELS: f64 = 8.0;
 pub(super) const SNAP_PIXELS: f64 = 10.0;
+#[cfg(test)]
 pub(super) const EDGE_ON: &str = "The view is edge-on to the sketch plane.";
 
 pub(crate) fn point_on_plane(

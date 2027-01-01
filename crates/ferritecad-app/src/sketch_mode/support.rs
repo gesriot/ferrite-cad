@@ -46,27 +46,9 @@ impl Editor {
         result: ObjectId,
         face: EntityReference,
         frame: SketchPlane,
-    ) -> bool {
-        self.begin_face_in(
-            path,
-            source,
-            result,
-            face,
-            frame,
-            ferritecad_ui::Language::English,
-        )
-    }
-
-    pub(crate) fn begin_face_in(
-        &mut self,
-        path: &Path,
-        source: &Source,
-        result: ObjectId,
-        face: EntityReference,
-        frame: SketchPlane,
         lang: ferritecad_ui::Language,
     ) -> bool {
-        if !self.begin_new_in(path, source, None, lang) {
+        if !self.begin_new(path, source, None, lang) {
             return false;
         }
         let d = self.draft.as_mut().expect("opened a new sketch");
@@ -91,8 +73,8 @@ impl Draft {
         &self.offset.name
     }
 
-    pub(super) fn prepare_offsets_in(&mut self, source: &Source, lang: ferritecad_ui::Language) {
-        self.offset.name = crate::object_names::next_in(&source.objects, "Plane", lang);
+    pub(super) fn prepare_offsets(&mut self, source: &Source, lang: ferritecad_ui::Language) {
+        self.offset.name = crate::object_names::next(&source.objects, "Plane", lang);
         let built: BTreeSet<_> = source.datum_planes.iter().map(|(id, _)| *id).collect();
         for object in &source.objects {
             if let ObjectPayload::DatumPlane(
@@ -124,8 +106,9 @@ impl Draft {
     }
 
     pub(super) fn choose_plane(&mut self, ui: &mut egui::Ui, look: &mut bool) {
+        let lang = ferritecad_ui::Language::from_ui(ui);
         ui.horizontal_wrapped(|ui| {
-            ui.label("Plane");
+            ui.label(crate::language::tr!(lang, "Plane"));
             egui::ComboBox::from_id_salt("sketch plane")
                 .width(92.)
                 .truncate()
@@ -140,14 +123,18 @@ impl Draft {
                         }
                     }
                 });
-            // Keep the label with the 55-point input when a narrow panel
+            // Keep the label with the 60-point input when a narrow panel
             // has room for only the plane selector on this row.
-            if ui.available_size_before_wrap().x < 140. {
+            if ui.available_size_before_wrap().x < 170. {
                 ui.end_row();
             }
-            ui.label(format!("Offset ({})", self.units.length_unit()));
+            ui.label(format!(
+                "{} ({})",
+                crate::language::tr!(lang, "Offset"),
+                self.units.length_unit()
+            ));
             ui.add(ferritecad_ui::number(
-                egui::TextEdit::singleline(&mut self.offset.text).desired_width(55.),
+                egui::TextEdit::singleline(&mut self.offset.text).desired_width(60.),
             ));
         });
         if let Err(reason) = self.distance() {

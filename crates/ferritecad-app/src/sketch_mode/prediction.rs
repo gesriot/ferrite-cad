@@ -5,8 +5,12 @@ use ferritecad_types::{ObjectId, StableEntityId};
 use std::collections::{HashMap, HashSet};
 
 const TOLERANCE_MM: f64 = 1e-6;
-pub(super) const ELSEWHERE: &str =
-    "Finish would not keep the drawing as shown; the solver settles elsewhere.";
+pub(super) fn elsewhere(lang: ferritecad_ui::Language) -> &'static str {
+    crate::language::tr!(
+        lang,
+        "Finish would not keep the drawing as shown; the solver settles elsewhere."
+    )
+}
 
 fn near(a: Point2, b: Point2) -> bool {
     (a.x - b.x).abs() <= TOLERANCE_MM && (a.y - b.y).abs() <= TOLERANCE_MM
@@ -133,9 +137,10 @@ pub(super) fn geometry_changes(
     id: ObjectId,
     original: Option<&Sketch>,
     drawing: &Sketch,
+    lang: ferritecad_ui::Language,
     solve: impl FnMut(&Sketch) -> Result<Option<Sketch>, String>,
 ) -> Result<Vec<EditChange>, String> {
-    let (_, writes) = checked_seed(original, drawing, solve)?;
+    let (_, writes) = checked_seed(original, drawing, lang, solve)?;
     Ok(writes
         .into_iter()
         .filter(|&i| drawing.curves[i].projection.is_none())
@@ -151,6 +156,7 @@ pub(super) fn geometry_changes(
 pub(super) fn checked_seed(
     original: Option<&Sketch>,
     drawing: &Sketch,
+    lang: ferritecad_ui::Language,
     mut solve: impl FnMut(&Sketch) -> Result<Option<Sketch>, String>,
 ) -> Result<(Sketch, Vec<usize>), String> {
     let mut seed = seed(original, drawing);
@@ -175,7 +181,7 @@ pub(super) fn checked_seed(
     };
     if !reproduces(last.as_ref().unwrap_or(&seed), drawing) {
         let Some(original) = original.filter(|_| !writes.is_empty()) else {
-            return Err(ELSEWHERE.into());
+            return Err(elsewhere(lang).into());
         };
         let reached = connected_curves(drawing, &writes);
         let stored: HashSet<_> = original.curves.iter().map(|c| c.id).collect();
@@ -190,7 +196,7 @@ pub(super) fn checked_seed(
         if writes.len() == previous_count
             || !reproduces(solve(&seed)?.as_ref().unwrap_or(&seed), drawing)
         {
-            return Err(ELSEWHERE.into());
+            return Err(elsewhere(lang).into());
         }
     }
     Ok((seed, writes))

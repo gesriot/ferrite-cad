@@ -118,9 +118,10 @@ impl Review {
     }
 
     pub(super) fn fields(&mut self, ui: &mut egui::Ui) {
+        let lang = ferritecad_ui::Language::from_ui(ui);
         if !self.lost.is_empty() {
             ui.separator();
-            ui.strong("Lost references");
+            ui.strong(crate::language::tr!(lang, "Lost references"));
             self.pick(ui);
             self.replacement(ui);
         }
@@ -133,7 +134,9 @@ impl Review {
     }
 
     fn replacement(&mut self, ui: &mut egui::Ui) {
-        let title = |l: &Lost, i: usize| format!("{} · edge {}", l.name, l.missing[i].0 + 1);
+        let lang = ferritecad_ui::Language::from_ui(ui);
+        let edge_word = ferritecad_ui::Text::new("edge", "ребро").get(lang);
+        let title = |l: &Lost, i: usize| format!("{} · {edge_word} {}", l.name, l.missing[i].0 + 1);
         let (row, slot) = self.active;
         let name = title(&self.lost[row], slot);
         let count = self.lost.iter().map(|l| l.missing.len()).sum::<usize>();
@@ -146,9 +149,9 @@ impl Review {
                     for (r, l) in self.lost.iter().enumerate() {
                         for (i, (index, choice)) in l.missing.iter().enumerate() {
                             let status = if choice.is_some() {
-                                "picked"
+                                ferritecad_ui::Text::new("picked", "выбрано").get(lang)
                             } else {
-                                "missing"
+                                ferritecad_ui::Text::new("missing", "нет").get(lang)
                             };
                             ui.selectable_value(
                                 &mut self.active,
@@ -170,19 +173,20 @@ impl Review {
         }
         let lost = &mut self.lost[self.active.0];
         let (index, choice) = &mut lost.missing[self.active.1];
-        ui.label(format!(
-            "Revised input · endpoints ({})",
-            self.units.length_unit()
-        ));
+        let revised =
+            ferritecad_ui::Text::new("Revised input · endpoints", "Новый источник · концы")
+                .get(lang);
+        ui.label(format!("{revised} ({})", self.units.length_unit()));
         ui.add(
             egui::TextEdit::singleline(&mut lost.search)
-                .hint_text("Find edge…")
+                .hint_text(crate::language::tr!(lang, "Find edge…"))
                 .desired_width(f32::INFINITY),
         );
         let filter = lost.search.to_lowercase();
+        let select_edge = ferritecad_ui::Text::new("Select edge…", "Выбрать ребро…").get(lang);
         let selected = choice
             .and_then(|i| lost.options.get(i))
-            .map_or("Select edge…", |(s, _)| s.as_str());
+            .map_or(select_edge, |(s, _)| s.as_str());
         egui::ComboBox::from_id_salt((lost.object, *index))
             .width(ui.available_width())
             .truncate()

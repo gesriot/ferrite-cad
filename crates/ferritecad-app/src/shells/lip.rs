@@ -59,12 +59,12 @@ impl Form {
         wall: &EdgeTarget,
         id: ObjectId,
         faces: Vec<EntityReference>,
+        lang: ferritecad_ui::Language,
     ) -> Result<Vec<EditChange>> {
-        let (lid, pick) = self
-            .selection
-            .lid
-            .as_ref()
-            .ok_or_else(|| CadError::input("Choose a face on a second body for the groove."))?;
+        use crate::language::{phrases::object_prefix, tr};
+        let (lid, pick) = self.selection.lid.as_ref().ok_or_else(|| {
+            CadError::input(tr!(lang, "Choose a face on a second body for the groove."))
+        })?;
         let dimensions = Box::new(LipDimensions {
             height: self.height.expression()?,
             thickness: self.thickness.expression()?,
@@ -72,15 +72,18 @@ impl Form {
             draft: self.draft.expression()?,
             fillet: self.fillet.expression()?,
         });
-        let mut changes =
-            wall.addition_for(id, FeatureAddition::Lip { faces, dimensions }, "Lip")?;
+        let mut changes = wall.addition_for(
+            id,
+            FeatureAddition::Lip { faces, dimensions },
+            object_prefix(lang, "Lip"),
+        )?;
         changes.extend(lid.addition_for(
             self.groove,
             FeatureAddition::Groove {
                 faces: vec![pick.reference],
                 lip: id,
             },
-            "Groove",
+            object_prefix(lang, "Groove"),
         )?);
         Ok(changes)
     }
@@ -117,11 +120,13 @@ impl Form {
         })
     }
     pub fn draw(&mut self, ui: &mut egui::Ui) -> bool {
-        self.height.draw(ui, "Height")
-            | self.thickness.draw(ui, "Thickness")
-            | self.clearance.draw(ui, "Clearance")
-            | self.draft.draw(ui, "Draft")
-            | self.fillet.draw(ui, "Top radius")
+        use crate::language::tr;
+        let lang = ferritecad_ui::Language::from_ui(ui);
+        self.height.draw(ui, tr!(lang, "Height"))
+            | self.thickness.draw(ui, tr!(lang, "Thickness"))
+            | self.clearance.draw(ui, tr!(lang, "Clearance"))
+            | self.draft.draw(ui, tr!(lang, "Draft"))
+            | self.fillet.draw(ui, tr!(lang, "Top radius"))
     }
 }
 #[derive(Debug, Clone, Copy)]
@@ -170,28 +175,36 @@ impl Selection {
         labels: &edge_selection::Labels,
         refusal: &mut Option<String>,
     ) -> bool {
+        use crate::language::tr;
+        let lang = ferritecad_ui::Language::from_ui(ui);
         ui.label(if self.targets.len() < 2 {
             match pair {
-                Pair::Snap => "Add a second body for the catch.",
-                Pair::Joint => "Add a second body for the sockets.",
-                Pair::Lip => "Add a second body for the lid before fitting a groove.",
+                Pair::Snap => tr!(lang, "Add a second body for the catch."),
+                Pair::Joint => tr!(lang, "Add a second body for the sockets."),
+                Pair::Lip => tr!(
+                    lang,
+                    "Add a second body for the lid before fitting a groove."
+                ),
             }
         } else if rim.is_empty() {
             match pair {
-                Pair::Snap => "Choose the mounting face for the hook.",
-                Pair::Joint => "Choose the rectangular end for the fingers.",
-                Pair::Lip => "Choose the end of the housing wall.",
+                Pair::Snap => tr!(lang, "Choose the mounting face for the hook."),
+                Pair::Joint => tr!(lang, "Choose the rectangular end for the fingers."),
+                Pair::Lip => tr!(lang, "Choose the end of the housing wall."),
             }
         } else if self.lid.is_none() {
             match pair {
-                Pair::Snap => "Choose the inside wall of the second body.",
-                Pair::Joint => "Choose the matching end of the second plate.",
-                Pair::Lip => "Choose the facing end of the lid on another body.",
+                Pair::Snap => tr!(lang, "Choose the inside wall of the second body."),
+                Pair::Joint => tr!(lang, "Choose the matching end of the second plate."),
+                Pair::Lip => tr!(lang, "Choose the facing end of the lid on another body."),
             }
         } else if self.suggested {
-            "Matching face selected. Click another face to replace it."
+            tr!(
+                lang,
+                "Matching face selected. Click another face to replace it."
+            )
         } else {
-            "Click another face on either body to replace it."
+            tr!(lang, "Click another face on either body to replace it.")
         });
         let mut changed = false;
         for choice in picker.input(ui, Kind::Face) {
@@ -204,7 +217,7 @@ impl Selection {
             };
             let owner = picker.face_owner(face.reference.meaning);
             let Some(target) = self.targets.iter().find(|t| Some(t.body) == owner) else {
-                *refusal = Some("Choose a face on a native body with a solid.".into());
+                *refusal = Some(tr!(lang, "Choose a face on a native body with a solid.").into());
                 continue;
             };
             if target.body == picker.body() {
@@ -224,9 +237,9 @@ impl Selection {
                 format!(
                     "{} · {}",
                     match pair {
-                        Pair::Snap => "Hook",
-                        Pair::Joint => "Fingers",
-                        Pair::Lip => "Lip",
+                        Pair::Snap => tr!(lang, "Hook"),
+                        Pair::Joint => tr!(lang, "Fingers"),
+                        Pair::Lip => tr!(lang, "Lip"),
                     },
                     labels.describe(item)
                 ),
@@ -239,9 +252,9 @@ impl Selection {
                 format!(
                     "{} · {}",
                     match pair {
-                        Pair::Snap => "Catch",
-                        Pair::Joint => "Sockets",
-                        Pair::Lip => "Groove",
+                        Pair::Snap => tr!(lang, "Catch"),
+                        Pair::Joint => tr!(lang, "Sockets"),
+                        Pair::Lip => tr!(lang, "Groove"),
                     },
                     labels.describe(item)
                 ),

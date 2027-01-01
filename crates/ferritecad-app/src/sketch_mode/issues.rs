@@ -129,12 +129,17 @@ impl Draft {
     }
 
     pub(super) fn issues(&mut self, ui: &mut egui::Ui) {
+        use crate::language::{phrases, tr};
+        let lang = ferritecad_ui::Language::from_ui(ui);
         let mut clicked = None;
         if let Some(conflict) = self.conflict() {
-            ui.colored_label(ui.visuals().error_fg_color, "These constraints disagree:");
+            ui.colored_label(
+                ui.visuals().error_fg_color,
+                tr!(lang, "These constraints disagree:"),
+            );
             for c in conflict.facts.constraints() {
                 let label = if self.is_proposal(c.id()) {
-                    format!("{} (not added)", c.label())
+                    phrases::not_added_constraint(lang, c.label())
                 } else {
                     c.label().to_owned()
                 };
@@ -149,7 +154,7 @@ impl Draft {
             // Removing an unrelated curve can renumber operands without a new solve.
             let labels = self.labels();
             for &id in self.redundant() {
-                let label = format!("Redundant: {}", labels.constraint(id));
+                let label = phrases::redundant_constraint(lang, labels.constraint(id));
                 if ui
                     .link(egui::RichText::new(label).color(ui.visuals().warn_fg_color))
                     .clicked()
@@ -163,7 +168,7 @@ impl Draft {
             .iter()
             .filter(|c| !c.rule.is_reference())
             .find_map(|c| c.rule.as_reference().ok())
-            && ui.button("Add as reference").clicked()
+            && ui.button(tr!(lang, "Add as reference")).clicked()
         {
             self.add_rule(rule, super::rules::Button::Distance);
         }

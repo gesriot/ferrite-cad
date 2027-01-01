@@ -7,7 +7,7 @@ use ferritecad_jobs::EditRequest;
 use ferritecad_types::{ObjectId, Unit};
 use std::path::Path;
 
-const PRESETS: [(&str, f64); 4] = [
+pub(crate) const PRESETS: [(&str, f64); 4] = [
     ("Aluminium", 2700.),
     ("Steel", 7850.),
     ("Copper", 8960.),
@@ -90,7 +90,7 @@ impl Draft {
             let (name, density) = PRESETS[i];
             let material = Material::new(name, density).expect("preset");
             if saved != Some(&material) {
-                ui.label(material.description(unit));
+                ui.label(phrases::material_description(lang, &material, unit));
             }
             Ok(material)
         } else {
@@ -179,9 +179,9 @@ impl Editor {
                 });
         });
         if let Some(material) = saved {
-            ui.label(material.description(unit));
+            ui.label(phrases::material_description(lang, material, unit));
             if let Some(properties) = row.properties {
-                ui.label(properties.description(unit));
+                ui.label(phrases::mass_properties_description(lang, properties, unit));
             } else {
                 ui.label(tr!(lang, "Mass unavailable for this result."));
             }
@@ -191,7 +191,7 @@ impl Editor {
         if source.mass.bodies.len() > 1 {
             ui.strong(tr!(lang, "Total"));
             if let Some(properties) = source.mass.total {
-                ui.label(properties.description(unit));
+                ui.label(phrases::mass_properties_description(lang, properties, unit));
             } else {
                 ui.label(tr!(lang, "Each body needs a material and a valid result."));
             }

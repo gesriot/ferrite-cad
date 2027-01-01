@@ -153,7 +153,14 @@ fn press(window: &mut Window, object: ObjectId, command: Command, surface: u8) -
                         }],
                         navigation,
                         |_| {},
-                        |key| offers(source, key, Ok(Access::Idle)),
+                        |key| {
+                            offers(
+                                source,
+                                key,
+                                Ok(Access::Idle),
+                                ferritecad_ui::Language::English,
+                            )
+                        },
                     );
                 }
             },
@@ -174,7 +181,12 @@ fn press(window: &mut Window, object: ObjectId, command: Command, surface: u8) -
         frame(super::widgets::tree_menu());
         output = frame(vec![]).0;
     }
-    let at = super::widgets::rect(&output, command.label(), surface == 1).center();
+    let at = super::widgets::rect(
+        &output,
+        command.label(ferritecad_ui::Language::English),
+        surface == 1,
+    )
+    .center();
     frame(super::widgets::clicks(at, egui::PointerButton::Primary))
         .1
         .expect("command widget")
@@ -194,6 +206,7 @@ fn command(window: &mut Window, object: ObjectId, command: Command, surface: u8)
         &Exports::default(),
         &window.input,
         false,
+        ferritecad_ui::Language::English,
     )
     .expect("launch") else {
         panic!("direct command")
@@ -463,7 +476,7 @@ fn native_rollback_fillet_form_inserts_at_the_shown_result_and_undo_restores_it(
         .creates
         .sketch
         .fillets
-        .set_outcome(window.sessions.outcome());
+        .set_outcome(window.sessions.outcome(ferritecad_ui::Language::English));
     assert_eq!(
         crate::fillets::tests::add_session::add_draft_state(&window.creates.sketch),
         draft
@@ -496,7 +509,10 @@ fn native_rollback_fillet_form_inserts_at_the_shown_result_and_undo_restores_it(
                     Also not built: Plate."
     );
     assert_eq!(
-        window.sessions.outcome().details,
+        window
+            .sessions
+            .outcome(ferritecad_ui::Language::English)
+            .details,
         Some(format!("{}: {reason}\n{}: depends on {}", f.tip, f.body, f.tip).as_str())
     );
     Ok(())

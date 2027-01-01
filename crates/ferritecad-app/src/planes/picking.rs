@@ -14,7 +14,7 @@ impl Form {
 
     fn independent(&self, id: ObjectId) -> std::result::Result<(), String> {
         if id == self.object {
-            return Err("A plane cannot refer to itself.".into());
+            return Err(crate::language::tr!(self.lang, "A plane cannot refer to itself.").into());
         }
         if self.history.blocked(id) {
             return Err(self.dependent(id));
@@ -23,10 +23,15 @@ impl Form {
     }
 
     fn dependent(&self, id: ObjectId) -> String {
-        format!(
-            "{} depends on this plane. Pick an earlier input.",
-            self.names.get(id)
-        )
+        let name = self.names.get(id);
+        match self.lang {
+            ferritecad_ui::Language::English => {
+                format!("{name} depends on this plane. Pick an earlier input.")
+            }
+            ferritecad_ui::Language::Russian => {
+                format!("«{name}» зависит от этой плоскости. Выберите более ранний объект.")
+            }
+        }
     }
 
     fn target<'a, P>(
@@ -36,21 +41,21 @@ impl Form {
         hit: Hovered,
     ) -> std::result::Result<(&'a EntityMeaning, ObjectId), String> {
         if scene.edit_source.as_ref().map(|s| s.version) != Some(self.version) {
-            return Err("Wait for the current document.".into());
+            return Err(crate::language::tr!(self.lang, "Wait for the current document.").into());
         }
         let (kind, names) = match hit {
             Hovered::Face(id) => (Kind::Face, scene.faces.of(id, snapshot)),
             Hovered::Edge(id) => (Kind::Edge, scene.edges.of(id, snapshot)),
             Hovered::Vertex(id) => (Kind::Vertex, scene.vertices.of(id, snapshot)),
-            _ => return Err(self.method.hint().into()),
+            _ => return Err(self.method.hint(self.lang).into()),
         };
-        let name = kind.unique(names)?;
+        let name = kind.unique(names, self.lang)?;
         let result = self
             .history
             .result(name)
             .ok_or_else(|| self.dependent(name.producer))?;
         if kind != self.kind() {
-            return Err(self.method.hint().into());
+            return Err(self.method.hint(self.lang).into());
         }
         Ok((name, result))
     }
@@ -92,7 +97,7 @@ impl Editor {
             {
                 Ok(Ref::Plane { object })
             } else {
-                Err(f.method.hint().into())
+                Err(f.method.hint(f.lang).into())
             }
         });
         f.choose(choice)

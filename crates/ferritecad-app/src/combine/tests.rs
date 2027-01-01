@@ -526,7 +526,7 @@ fn cycle_miss_and_empty_result_keep_the_draft_and_cli_details() -> Result<()> {
             )
         );
         assert_eq!(
-            w.sessions.outcome().details,
+            w.sessions.outcome(ferritecad_ui::Language::English).details,
             peer["error"]["details"].as_str()
         );
         assert!(w.creates.sketch.combine.active());

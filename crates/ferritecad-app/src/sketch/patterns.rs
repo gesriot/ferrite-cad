@@ -120,20 +120,21 @@ impl Form {
         }
     }
 
-    fn reference(&self) -> Result<EntityReference> {
+    fn reference(&self, lang: ferritecad_ui::Language) -> Result<EntityReference> {
         self.edge
             .as_ref()
             .map(|e| e.reference)
-            .ok_or_else(|| CadError::input("use a selected edge first"))
+            .ok_or_else(|| CadError::input(crate::language::tr!(lang, "use a selected edge first")))
     }
 
-    fn geometry(&self) -> Result<PatternGeometry> {
+    fn geometry(&self, lang: ferritecad_ui::Language) -> Result<PatternGeometry> {
+        use crate::language::tr;
         let reversed = self.reversed;
         Ok(match self.kind {
             Kind::Along => PatternGeometry::AlongCurve(Box::new(CurvePattern {
-                path: self
-                    .guide
-                    .ok_or_else(|| CadError::input("Pick a sketch curve or model edge."))?,
+                path: self.guide.ok_or_else(|| {
+                    CadError::input(tr!(lang, "Pick a sketch curve or model edge."))
+                })?,
                 reversed,
                 tangent: self.tangent,
                 offset_mm: self.offset.value(&self.inputs, self.inputs.length())?,
@@ -153,7 +154,7 @@ impl Form {
                     match self.direction {
                         Some(Vec3 { x, y, z }) => PatternDirection::Vector { x, y, z },
                         None => PatternDirection::Edge {
-                            reference: self.reference()?,
+                            reference: self.reference(lang)?,
                         },
                     }
                 },
@@ -187,7 +188,7 @@ impl Form {
                             PatternAxis::Axis { origin, direction }
                         }
                         None => PatternAxis::Edge {
-                            reference: self.reference()?,
+                            reference: self.reference(lang)?,
                         },
                     }
                 },
@@ -197,7 +198,7 @@ impl Form {
                 plane: PatternPlane::Datum {
                     object: self
                         .plane
-                        .ok_or_else(|| CadError::input("select a datum plane first"))?,
+                        .ok_or_else(|| CadError::input(tr!(lang, "select a datum plane first")))?,
                 },
             },
         })
@@ -215,9 +216,9 @@ impl Form {
         })))
     }
 
-    fn transform(&self) -> Result<PatternTransform> {
+    fn transform(&self, lang: ferritecad_ui::Language) -> Result<PatternTransform> {
         let count = || self.count.value(&self.inputs, Unit::Unitless);
-        Ok(match self.geometry()? {
+        Ok(match self.geometry(lang)? {
             PatternGeometry::Linear {
                 direction,
                 reversed,
@@ -244,6 +245,7 @@ impl Form {
         object: ObjectId,
         source: &PatternSource,
         geometry: PatternGeometry,
+        lang: ferritecad_ui::Language,
     ) -> Result<Vec<EditChange>> {
         let mut changes = Vec::new();
         let same_source = match source {
@@ -256,7 +258,7 @@ impl Form {
                 source: self.source(),
             });
         }
-        let next = self.geometry()?;
+        let next = self.geometry(lang)?;
         if next != geometry {
             changes.push(EditChange::SetPatternGeometry {
                 object,
@@ -295,25 +297,28 @@ impl Form {
         Ok(changes)
     }
 
-    fn changes(&self) -> Result<Vec<EditChange>> {
+    fn changes(&self, lang: ferritecad_ui::Language) -> Result<Vec<EditChange>> {
         match &self.target {
             Target::Add(target) => target.addition_for(
                 self.new_feature,
                 FeatureAddition::Pattern {
                     source: self.source(),
-                    transform: self.transform()?,
+                    transform: self.transform(lang)?,
                 },
-                if self.kind == Kind::Mirror {
-                    "Mirror"
-                } else {
-                    "Pattern"
-                },
+                crate::language::phrases::object_prefix(
+                    lang,
+                    if self.kind == Kind::Mirror {
+                        "Mirror"
+                    } else {
+                        "Pattern"
+                    },
+                ),
             ),
             Target::Edit {
                 object,
                 source,
                 geometry,
-            } => self.edits(*object, source, geometry.clone()),
+            } => self.edits(*object, source, geometry.clone(), lang),
         }
     }
 

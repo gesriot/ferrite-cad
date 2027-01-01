@@ -42,7 +42,13 @@ fn unbuilt_sketch_on_a_failed_offset_plane_has_no_editor() {
     assert!(!source.datum_planes.iter().any(|(id, _)| *id == plane));
     assert!(source.model_tree.rows.iter().any(|row| row.id.0 == sketch));
     assert!(actions(source, (sketch, None, None)).is_empty());
-    assert!(!Editor::default().begin_with(&f.path, source, &w.scene.sketches, sketch));
+    assert!(!Editor::default().begin_with(
+        &f.path,
+        source,
+        &w.scene.sketches,
+        sketch,
+        ferritecad_ui::Language::English
+    ));
 }
 
 #[test]

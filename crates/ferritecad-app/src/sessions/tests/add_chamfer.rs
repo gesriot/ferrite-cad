@@ -50,7 +50,7 @@ fn refuse<'a>(s: &'a mut Sessions, r: &EditRequest) -> Outcome<&'a str> {
     let before = state(s);
     assert_eq!(add(s, r), Edited::Failed, "{}", s.status);
     assert_eq!(state(s), before);
-    s.outcome()
+    s.outcome(ferritecad_ui::Language::English)
 }
 /// The same named edge and amount through `edit` on the current snapshot.
 fn peer_add(source: &Path, body: ObjectId, value: &EdgeChamfer, out: &Path) {
@@ -539,7 +539,7 @@ fn gate(name: &str) {
         assert_eq!(std::fs::read(&source).expect("source"), saved_bytes);
     }
     let mut form = form;
-    visible_outcome(&mut form, s.outcome());
+    visible_outcome(&mut form, s.outcome(ferritecad_ui::Language::English));
 
     // Another corner after Undo is accepted: Redo goes; Save As keeps the old file.
     assert!(matches!(add(&mut s, &fresh), Edited::Show(_)));
@@ -730,7 +730,7 @@ fn native_constraints_before_or_after_add_and_distance_use_the_solved_plate() {
     pair_chamfer(&mut map, &current, &added, &current, &peer);
     same_model(&added, &peer, &map, "constrained Add against the CLI");
     cold(&added, [-8., 1.25, 33., 15.5], [-8., 1.25], 6.75);
-    visible_outcome(&mut form, s.outcome());
+    visible_outcome(&mut form, s.outcome(ferritecad_ui::Language::English));
     assert_eq!(add_draft_state(&form), draft, "the draft is kept");
     assert_eq!(std::fs::read(&source).expect("source"), original);
 

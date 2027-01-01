@@ -35,7 +35,13 @@ impl Form {
     pub(super) fn insert(&mut self, i: usize) {
         let (Some(a), Some(b)) = (self.position(i), self.position((i + 1) % self.rows.len()))
         else {
-            self.problem = Some("Resolve the segment endpoints before inserting a point.".into());
+            self.problem = Some(
+                crate::language::tr!(
+                    self.lang,
+                    "Resolve the segment endpoints before inserting a point."
+                )
+                .into(),
+            );
             return;
         };
         let mid = std::array::from_fn(|j| (coords(a)[j] + coords(b)[j]) * 0.5);
@@ -118,8 +124,9 @@ impl Form {
         point: Option<Ref>,
         shift: bool,
     ) -> std::result::Result<Ref, String> {
+        use crate::language::tr;
         if scene.edit_source.as_ref().map(|s| s.version) != Some(self.version) {
-            return Err("Wait for the current model.".into());
+            return Err(tr!(self.lang, "Wait for the current model.").into());
         }
         if !self.edges
             && let Some(r @ Ref::DatumPoint { object }) = point
@@ -139,18 +146,18 @@ impl Form {
             Hovered::Edge(id) => (Kind::Edge, scene.edges.of(id, snapshot)),
             _ => {
                 return Err(if self.edges {
-                    "Pick an edge."
+                    tr!(self.lang, "Pick an edge.")
                 } else {
-                    "Pick a vertex, circular edge or sketch point."
+                    tr!(self.lang, "Pick a vertex, circular edge or sketch point.")
                 }
                 .into());
             }
         };
-        let name = kind.unique(names)?;
+        let name = kind.unique(names, self.lang)?;
         let result = self
             .history
             .result(name)
-            .ok_or("Choose geometry independent of this Pipe.")?;
+            .ok_or_else(|| tr!(self.lang, "Choose geometry independent of this Pipe."))?;
         Ok(Ref::Model {
             result,
             entity: kind.reference(name).reference,
@@ -289,7 +296,11 @@ impl Editor {
                     _ => None,
                 };
                 (
-                    ["X", "Y", "Z"][slot],
+                    [
+                        ferritecad_ui::Text::new("X", "X"),
+                        ferritecad_ui::Text::new("Y", "Y"),
+                        ferritecad_ui::Text::new("Z", "Z"),
+                    ][slot],
                     &mut p.xyz[slot],
                     saved,
                     Anchor::Station(p.id, slot),
@@ -300,7 +311,12 @@ impl Editor {
                     Some(PipeSection::Round { diameter, .. }) => Some(diameter),
                     _ => None,
                 };
-                ("Diameter", &mut f.diameter, saved, Anchor::Pipe(slot))
+                (
+                    crate::language::text!("Diameter"),
+                    &mut f.diameter,
+                    saved,
+                    Anchor::Pipe(slot),
+                )
             }
             4 if !f.edges && f.local_bend() => {
                 let p = &mut f.rows[f.selected];
@@ -311,14 +327,24 @@ impl Editor {
                         .and_then(|old| old.radius.as_ref()),
                     _ => None,
                 };
-                ("Bend", &mut p.radius, saved, Anchor::LocalBend(p.id))
+                (
+                    crate::language::text!("Bend"),
+                    &mut p.radius,
+                    saved,
+                    Anchor::LocalBend(p.id),
+                )
             }
             4 if !f.edges => {
                 let saved = match old.map(|s| &s.path) {
                     Some(SpacePath::Points { radius, .. }) => Some(radius),
                     _ => None,
                 };
-                ("Bend", &mut f.radius, saved, Anchor::Pipe(slot))
+                (
+                    crate::language::text!("Bend"),
+                    &mut f.radius,
+                    saved,
+                    Anchor::Pipe(slot),
+                )
             }
             _ => return None,
         };

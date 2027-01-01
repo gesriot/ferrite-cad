@@ -35,7 +35,12 @@ fn a_saved_circle_resized_on_the_grid_matches_cli_and_cold_rebuild() {
         for button in [rules::Button::Radius, rules::Button::Diameter] {
             let state = &d(&w).state;
             assert_eq!(
-                button.rule(&state.curves, &state.selected, false),
+                button.rule(
+                    &state.curves,
+                    &state.selected,
+                    false,
+                    ferritecad_ui::Language::English
+                ),
                 Err("This build has no sketch solver, so constraints cannot be added.".into())
             );
             ui.press(&mut w, button.label(), false);

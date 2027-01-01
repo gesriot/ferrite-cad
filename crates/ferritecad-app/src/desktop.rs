@@ -35,7 +35,7 @@ impl App {
             || self.drawing.is_some()
             || self.model_confirmation.is_some()
             || self.creates.running()
-            || self.creates.asking().is_some()
+            || self.creates.asking(self.language()).is_some()
             || self.recoveries.running()
             || !self.can_open()
             || !document_io_idle(&self.loads, &self.exports)
@@ -71,7 +71,7 @@ impl App {
                                 self.sessions
                                     .export_source()
                                     .is_some_and(|s| s.version() == source.version)
-                                    && self.creates.sketch.viewport.begin_base_in(
+                                    && self.creates.sketch.viewport.begin_base(
                                         doc,
                                         source,
                                         crate::sketch_mode::BasePlane::Xy,
@@ -79,7 +79,10 @@ impl App {
                                     )
                             })));
                 if !ready || !self.creates.sketch.viewport.read_outline(path) {
-                    self.sessions.status="Finish the current operation and drop the outline into an editable sketch.".into();
+                    self.sessions.status = crate::language::text!(
+                        "Finish the current operation and drop the outline into an editable sketch."
+                    )
+                    .into();
                 }
             }
             Some(File::Step(path)) => {
@@ -95,11 +98,13 @@ impl App {
                                 != self.sessions.export_source().map(|s| s.version())))
                 {
                     self.sessions.status =
-                        "Finish the open form before dropping a STEP file.".into();
+                        crate::language::text!("Finish the open form before dropping a STEP file.")
+                            .into();
                 } else {
+                    let lang = self.language();
                     let step = &mut self.creates.sketch.step;
                     step.import(source.map(|s| s.version));
-                    step.chosen(path);
+                    step.chosen(path, lang);
                 }
             }
             None => return,

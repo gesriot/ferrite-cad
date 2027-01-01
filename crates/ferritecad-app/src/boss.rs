@@ -29,12 +29,17 @@ fn centres(object: &ObjectRecord) -> usize {
     }
 }
 
-pub(crate) fn available(source: &Source, object: &ObjectRecord) -> std::result::Result<(), String> {
+pub(crate) fn available(
+    source: &Source,
+    object: &ObjectRecord,
+    lang: ferritecad_ui::Language,
+) -> std::result::Result<(), String> {
+    use crate::language::tr;
     match centres(object) {
-        0 => Err("Select a sketch with a non-construction point.".into()),
-        1001.. => Err("A Boss can use at most 1000 non-construction points.".into()),
+        0 => Err(tr!(lang, "Select a sketch with a non-construction point.").into()),
+        1001.. => Err(tr!(lang, "A Boss can use at most 1000 non-construction points.").into()),
         _ if targets(source).next().is_none() => {
-            Err("Boss needs a body with a built solid.".into())
+            Err(tr!(lang, "Boss needs a body with a built solid.").into())
         }
         _ => Ok(()),
     }
@@ -72,12 +77,14 @@ struct Form {
     dismissed: Option<String>,
 }
 impl Form {
-    fn extent(&self) -> Result<BossExtent> {
+    fn extent(&self, lang: ferritecad_ui::Language) -> Result<BossExtent> {
         if self.to_face {
-            let (result, face) = self
-                .profile
-                .face
-                .ok_or_else(|| CadError::input("Pick a planar face above the points."))?;
+            let (result, face) = self.profile.face.ok_or_else(|| {
+                CadError::input(crate::language::tr!(
+                    lang,
+                    "Pick a planar face above the points."
+                ))
+            })?;
             Ok(BossExtent::UpToFace { result, face })
         } else {
             Ok(BossExtent::Height {
@@ -86,14 +93,16 @@ impl Form {
         }
     }
     fn end_controls(&mut self, ui: &mut egui::Ui) -> bool {
+        use crate::language::tr;
+        let lang = ferritecad_ui::Language::from_ui(ui);
         let old = self.to_face;
         ui.horizontal(|ui| {
-            ui.radio_value(&mut self.to_face, false, "Height");
-            ui.radio_value(&mut self.to_face, true, "Up to face");
+            ui.radio_value(&mut self.to_face, false, tr!(lang, "Height"));
+            ui.radio_value(&mut self.to_face, true, tr!(lang, "Up to face"));
         });
         if !self.to_face {
             self.profile.face = None;
-            return self.height.draw(ui, "Height") || old;
+            return self.height.draw(ui, tr!(lang, "Height")) || old;
         }
         let previous = self.limit_body;
         if self.limits.len() > 1 {
@@ -101,7 +110,7 @@ impl Form {
                 .limits
                 .iter()
                 .find(|l| Some(l.body) == previous)
-                .map_or("Choose limit body…", |l| l.label.as_str());
+                .map_or(tr!(lang, "Choose limit body…"), |l| l.label.as_str());
             egui::ComboBox::from_id_salt("boss limit")
                 .selected_text(label)
                 .show_ui(ui, |ui| {
@@ -120,7 +129,7 @@ impl Form {
         {
             l.picker.begin_frame();
             l.picker.status(ui);
-            ui.small("Pick a planar face to limit all posts.");
+            ui.small(tr!(lang, "Pick a planar face to limit all posts."));
             for picked in l.picker.input(ui, Kind::Face) {
                 match picked {
                     Ok(item) => {
@@ -133,7 +142,7 @@ impl Form {
             if let Some((_, reference)) = self.profile.face {
                 let item = crate::feature_facts::PickedEntity {
                     reference,
-                    description: "Face".into(),
+                    description: tr!(lang, "Face").into(),
                 };
                 l.picker.row(ui, &item, self.labels.describe(&item));
             }
@@ -142,12 +151,14 @@ impl Form {
     }
 
     fn controls(&mut self, ui: &mut egui::Ui) -> bool {
+        use crate::language::tr;
+        let lang = ferritecad_ui::Language::from_ui(ui);
         let previous = (self.body, self.profile);
         let selected = self
             .bodies
             .iter()
             .find(|b| Some(b.0) == self.body)
-            .map_or("Choose body…", |b| b.1.as_str());
+            .map_or(tr!(lang, "Choose body…"), |b| b.1.as_str());
         if self.bodies.len() > 1 {
             egui::ComboBox::from_id_salt("boss body")
                 .selected_text(selected)
@@ -157,14 +168,14 @@ impl Form {
                     }
                 });
         } else {
-            ui.label(format!("Body {selected}"));
+            ui.label(crate::language::phrases::body_target(lang, selected));
         }
         let mut changed = false;
-        changed |= self.diameter.draw(ui, "Outside diameter");
-        changed |= self.bore.draw(ui, "Bore diameter");
-        ui.weak("Set the bore to 0 for a solid post.");
-        changed |= self.draft.draw(ui, "Draft");
-        changed |= self.fillet.draw(ui, "Root radius");
+        changed |= self.diameter.draw(ui, tr!(lang, "Outside diameter"));
+        changed |= self.bore.draw(ui, tr!(lang, "Bore diameter"));
+        ui.weak(tr!(lang, "Set the bore to 0 for a solid post."));
+        changed |= self.draft.draw(ui, tr!(lang, "Draft"));
+        changed |= self.fillet.draw(ui, tr!(lang, "Root radius"));
         if self.body != previous.0 {
             self.limit_body = self.body;
             self.profile.face = None;
@@ -178,12 +189,14 @@ impl Form {
         );
         changed || previous != (self.body, self.profile)
     }
-    fn changes(&self) -> Result<Vec<EditChange>> {
+    fn changes(&self, lang: ferritecad_ui::Language) -> Result<Vec<EditChange>> {
         let p = self.profile;
         let Some((object, original)) = self.saved else {
             return Ok(vec![EditChange::AddFeature {
                 object: self.new_feature,
-                body: self.body.ok_or_else(|| CadError::input("Choose a body."))?,
+                body: self
+                    .body
+                    .ok_or_else(|| CadError::input(crate::language::tr!(lang, "Choose a body.")))?,
                 name: Some(self.name.clone()),
                 feature: FeatureAddition::Boss {
                     sketch: self.sketch,
@@ -192,7 +205,7 @@ impl Form {
                     draft: self.draft.expression()?,
                     fillet: self.fillet.expression()?,
                     reversed: p.reversed,
-                    extent: self.extent()?,
+                    extent: self.extent(lang)?,
                 },
             }]);
         };
@@ -202,7 +215,7 @@ impl Form {
             changes.push(EditChange::SetBoss {
                 object,
                 reversed: p.reversed,
-                extent: self.extent()?,
+                extent: self.extent(lang)?,
             });
         }
         for field in [
@@ -246,13 +259,13 @@ impl Editor {
         let f = self.form.as_mut()?;
         match slot {
             0 => Some(Field::length(
-                "Diameter",
+                crate::language::text!("Diameter"),
                 &mut f.diameter,
                 Anchor::Diameter(f.sketch),
                 &mut f.refusal,
             )),
             1 if !f.to_face => Some(Field::length(
-                "Height",
+                crate::language::text!("Height"),
                 &mut f.height,
                 Anchor::Axial(f.sketch, if f.profile.reversed { -1. } else { 1. }),
                 &mut f.refusal,
@@ -279,8 +292,14 @@ impl Editor {
         self.pending.take()
     }
 
-    pub(crate) fn begin(&mut self, path: &Path, source: &Source, sketch: ObjectId) -> bool {
-        self.open(path, source, sketch, None)
+    pub(crate) fn begin(
+        &mut self,
+        path: &Path,
+        source: &Source,
+        sketch: ObjectId,
+        lang: ferritecad_ui::Language,
+    ) -> bool {
+        self.open(path, source, sketch, None, lang)
     }
 
     pub(crate) fn edit(&mut self, path: &Path, source: &Source, row: ModelKey) -> bool {
@@ -304,6 +323,7 @@ impl Editor {
                     },
                 },
             )),
+            ferritecad_ui::Language::English,
         )
     }
 
@@ -313,6 +333,7 @@ impl Editor {
         source: &Source,
         sketch: ObjectId,
         edit: Option<(ModelKey, Profile)>,
+        lang: ferritecad_ui::Language,
     ) -> bool {
         if self.active() || source.refusal.is_some() {
             return false;
@@ -337,7 +358,7 @@ impl Editor {
                 .filter(|id| bodies.iter().any(|b| b.0 == *id))
                 .or_else(|| (bodies.len() == 1).then(|| bodies[0].0));
             (
-                crate::object_names::next(&source.objects, "Boss"),
+                crate::object_names::next(&source.objects, "Boss", lang),
                 bodies,
                 body,
                 Profile {
@@ -414,19 +435,37 @@ impl Editor {
         let Some(form) = self.form.as_mut() else {
             return;
         };
+        use crate::language::tr;
+        let lang = ferritecad_ui::Language::from_ui(ui);
         let adding = form.saved.is_none();
         let title = if adding {
-            "Boss".to_owned()
+            tr!(lang, "Boss").to_owned()
         } else {
-            format!("Edit Boss · {}", form.name)
+            match lang {
+                ferritecad_ui::Language::English => format!("Edit Boss · {}", form.name),
+                ferritecad_ui::Language::Russian => format!("Правка стойки · {}", form.name),
+            }
         };
         let panel = Panel::fields(ui, &title, running, |ui| {
-            ui.label(format!("Centres in {}", form.drawing));
-            ui.label(format!(
-                "{} {}",
-                form.count,
-                if form.count == 1 { "boss" } else { "bosses" }
-            ));
+            ui.label(match lang {
+                ferritecad_ui::Language::English => format!("Centres in {}", form.drawing),
+                ferritecad_ui::Language::Russian => format!("Центры в «{}»", form.drawing),
+            });
+            ui.label(match lang {
+                ferritecad_ui::Language::English => format!(
+                    "{} {}",
+                    form.count,
+                    if form.count == 1 { "boss" } else { "bosses" }
+                ),
+                ferritecad_ui::Language::Russian => {
+                    let word = match ferritecad_ui::plural_ru(form.count as u64) {
+                        ferritecad_ui::PluralRu::One => "стойка",
+                        ferritecad_ui::PluralRu::Few => "стойки",
+                        ferritecad_ui::PluralRu::Many => "стоек",
+                    };
+                    format!("{} {word}", form.count)
+                }
+            });
             if form.dismissed.as_deref() != Some(outcome.text) {
                 form.dismissed = None;
             }
@@ -435,7 +474,7 @@ impl Editor {
                 form.dismissed = Some(outcome.text.into());
             }
         });
-        let changes = form.changes();
+        let changes = form.changes(lang);
         let changed = if adding {
             form.body.is_some()
         } else {
@@ -453,7 +492,8 @@ impl Editor {
                     && let Err(error) = &changes
                 {
                     ui.label(format!(
-                        "Preview unavailable: {}",
+                        "{}: {}",
+                        tr!(lang, "Preview unavailable"),
                         form.diameter.inputs.units.error(error)
                     ));
                 }
@@ -474,7 +514,8 @@ impl Editor {
                 }
                 Err(error) => {
                     form.refusal = Some(format!(
-                        "Could not apply the change: {}",
+                        "{}: {}",
+                        tr!(lang, "Could not apply the change"),
                         form.diameter.inputs.units.error(&error)
                     ))
                 }

@@ -23,9 +23,9 @@ pub(crate) enum Outcome {
     /// A tab already names that file (by any name): nothing was read again.
     AlreadyOpen,
     /// Read and refused: the file, its document or its picture.
-    Failed(String),
+    Failed(crate::language::Localized),
     /// Not read: the window was full, or the person cancelled.
-    NotOpened(String),
+    NotOpened(crate::language::Localized),
 }
 
 /// A Reopen in progress: the list as it was offered, how far it got, and the
@@ -53,11 +53,11 @@ pub(crate) struct Restores {
     folder: Option<Folder>,
     views: Vec<(PathBuf, ferritecad_viewport::Camera)>,
     /// Why nothing can be reopened or kept for the next start at all.
-    unavailable: Option<String>,
+    unavailable: Option<crate::language::Localized>,
     /// The list read at start; `None` when there was none, or it was empty.
     offer: Option<LastTabs>,
     /// Why the list read at start was not used.
-    refused: Option<String>,
+    refused: Option<crate::language::Localized>,
     /// Not now was pressed: the offer stays out of the way for this run.
     hidden: bool,
     run: Option<Run>,
@@ -75,13 +75,15 @@ impl Restores {
                 folder: Some(folder),
                 ..Self::default()
             },
-            Err(error) => Self {
-                unavailable: Some(format!(
-                    "Reopening files on the next start is off: {error}. Documents still open \
-                     and save normally."
-                )),
-                ..Self::default()
-            },
+            Err(error) => {
+                let text = error.to_string();
+                Self {
+                    unavailable: Some(crate::language::Localized::from_phrase(|lang| {
+                        crate::language::phrases::reopen_unavailable(lang, &text)
+                    })),
+                    ..Self::default()
+                }
+            }
         }
     }
 
@@ -99,11 +101,11 @@ impl Restores {
             // None was kept, or the last window ended with no saved file open.
             Ok(_) => {}
             Err(error) => {
-                self.refused = Some(format!(
-                    "The list of files open when FerriteCAD was last quit was not used ({}): \
-                     {error}. Nothing was opened or changed.",
-                    error.kind()
-                ));
+                let kind = error.kind().to_owned();
+                let text = error.to_string();
+                self.refused = Some(crate::language::Localized::from_phrase(|lang| {
+                    crate::language::phrases::reopen_list_refused(lang, &kind, &text)
+                }));
             }
         }
     }
@@ -156,7 +158,9 @@ impl Restores {
                 true
             }
             None => {
-                run.outcomes[index] = Some(Outcome::Failed("the reading did not start".to_owned()));
+                run.outcomes[index] = Some(Outcome::Failed(
+                    crate::language::text!("the reading did not start").into(),
+                ));
                 false
             }
         }
@@ -196,9 +200,9 @@ impl Restores {
         };
         match shown {
             Some(Ok(())) => run.outcomes[index] = Some(Outcome::Opened),
-            Some(Err(message)) => run.outcomes[index] = Some(Outcome::Failed(message)),
+            Some(Err(message)) => run.outcomes[index] = Some(Outcome::Failed(message.into())),
             None => {
-                self.stop("the reading was cancelled");
+                self.stop(crate::language::text!("the reading was cancelled"));
                 return false;
             }
         }
@@ -209,15 +213,15 @@ impl Restores {
     /// the file being read and the rest are not opened; nothing more is shown.
     pub(crate) fn cancel(&mut self) {
         if self.run.is_some() {
-            self.stop("cancelled");
+            self.stop(crate::language::text!("cancelled"));
         }
     }
 
-    fn stop(&mut self, why: &str) {
+    fn stop(&mut self, why: ferritecad_ui::Text) {
         if let Some(run) = &mut self.run {
             run.waiting = None;
             for outcome in run.outcomes.iter_mut().filter(|outcome| outcome.is_none()) {
-                *outcome = Some(Outcome::NotOpened(why.to_owned()));
+                *outcome = Some(Outcome::NotOpened(why.into()));
             }
         }
         self.end();
@@ -261,18 +265,18 @@ impl Restores {
             .collect()
     }
 
-    pub(crate) fn refused(&self) -> Option<&str> {
+    pub(crate) fn refused(&self, lang: ferritecad_ui::Language) -> Option<&str> {
         if self.hidden {
             None
         } else {
-            self.refused.as_deref()
+            self.refused.as_ref().map(|r| r.as_str(lang))
         }
     }
 
     /// The account of the Reopen in progress or of the last one — how many files
     /// are open, then each file not opened with why — and why reopening is off.
     /// A file that opens never hides one that did not.
-    pub(crate) fn report(&self) -> Vec<String> {
+    pub(crate) fn report(&self, lang: ferritecad_ui::Language) -> Vec<String> {
         if self.hidden {
             return Vec::new();
         }
@@ -288,18 +292,23 @@ impl Restores {
                 .filter(|outcome| matches!(outcome, Some(Outcome::Opened | Outcome::AlreadyOpen)))
                 .count();
             let total = set.paths.len();
-            lines.push(if running {
-                format!("Reopening the saved files: {open} of {total} open so far…")
-            } else {
-                format!("{open} of {total} saved files are open, each as it is saved on disk now.")
-            });
+            lines.push(crate::language::phrases::reopen_progress(
+                lang, open, total, running,
+            ));
             for (path, outcome) in set.paths.iter().zip(outcomes) {
                 if let Some(Outcome::Failed(why) | Outcome::NotOpened(why)) = outcome {
-                    lines.push(format!("{} – not opened: {why}", display_name(path)));
+                    let why = why.as_str(lang);
+                    lines.push(crate::language::phrases::reopen_not_opened(
+                        lang,
+                        &display_name(path),
+                        why,
+                    ));
                 }
             }
         }
-        lines.extend(self.unavailable.clone());
+        if let Some(unavailable) = &self.unavailable {
+            lines.push(unavailable.as_str(lang).to_owned());
+        }
         lines
     }
 

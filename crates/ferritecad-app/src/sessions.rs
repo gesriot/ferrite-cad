@@ -238,7 +238,7 @@ pub(crate) struct Sessions {
     after_save: Option<Continuation>,
     /// The last thing that happened to the document, in a sentence. Not state:
     /// nothing is read back from it.
-    pub(crate) status: String,
+    pub(crate) status: crate::language::Localized,
     refusal: Option<Outcome<String>>,
     /// Workers of operations that belonged to a session which has since been
     /// replaced, cancelled and waiting to be joined. Their answers change nothing.
@@ -291,24 +291,38 @@ impl Sessions {
 
     /// What the window says about the crash copy of the open document, when there
     /// is something to say. Never says written while it is being written or failed.
-    pub(crate) fn recovery_line(&self) -> Option<(String, Option<String>)> {
+    pub(crate) fn recovery_line(
+        &self,
+        lang: ferritecad_ui::Language,
+    ) -> Option<(String, Option<String>)> {
         let status = self.recorder.as_ref()?.status();
         match status {
             ferritecad_jobs::RecoveryStatus::Off => None,
-            ferritecad_jobs::RecoveryStatus::Writing => {
-                Some(("Recovery copy: writing the newest change…".to_owned(), None))
-            }
+            ferritecad_jobs::RecoveryStatus::Writing => Some((
+                crate::language::tr!(lang, "Recovery copy: writing the newest change…").to_owned(),
+                None,
+            )),
             ferritecad_jobs::RecoveryStatus::Written { unix_ms } => {
-                let date = crate::dates::Date::new(unix_ms, crate::dates::now());
-                Some((
-                    format!("Recovery copy written {}.", date.short),
-                    Some(date.exact),
-                ))
+                let date = crate::dates::Date::new(unix_ms, crate::dates::now(), lang);
+                let line = match lang {
+                    ferritecad_ui::Language::English => {
+                        format!("Recovery copy written {}.", date.short)
+                    }
+                    ferritecad_ui::Language::Russian => {
+                        format!("Копия восстановления сохранена {}.", date.short)
+                    }
+                };
+                Some((line, Some(date.exact)))
             }
             ferritecad_jobs::RecoveryStatus::Failed(message) => Some((
-                format!(
-                    "Recovery copy could not be written: {message}. The document is unchanged and Save still works."
-                ),
+                match lang {
+                    ferritecad_ui::Language::English => format!(
+                        "Recovery copy could not be written: {message}. The document is unchanged and Save still works."
+                    ),
+                    ferritecad_ui::Language::Russian => format!(
+                        "Не удалось записать копию восстановления: {message}. Документ не изменён, «Сохранить» работает."
+                    ),
+                },
                 None,
             )),
         }
@@ -429,9 +443,10 @@ impl Sessions {
     /// current one. Nothing is re-read or re-bound; Apply is refused in words.
     pub(crate) fn hold_stale_draft(&mut self) {
         self.stale_draft = true;
-        self.status = "The open form was made on another version of this document; it \
-                       cannot be applied. Cancel it and open it again."
-            .to_owned();
+        self.status = crate::language::text!(
+            "The open form was made on another version of this document; it cannot be applied. Cancel it and open it again."
+        )
+        .into();
     }
 
     #[cfg(test)]
@@ -510,11 +525,17 @@ impl Sessions {
             .map(|snapshot| snapshot.path().to_path_buf())
     }
 
-    pub(crate) fn title(&self) -> String {
+    pub(crate) fn title(&self, lang: ferritecad_ui::Language) -> String {
         match (self.name(), self.dirty()) {
             (None, _) => PRODUCT_NAME.to_owned(),
-            (Some(name), false) => format!("{name} – {PRODUCT_NAME}"),
-            (Some(name), true) => format!("*{name} – {PRODUCT_NAME}"),
+            (Some(name), false) => {
+                let shown = crate::language::phrases::display_tab_name(lang, &name);
+                format!("{shown} – {PRODUCT_NAME}")
+            }
+            (Some(name), true) => {
+                let shown = crate::language::phrases::display_tab_name(lang, &name);
+                format!("*{shown} – {PRODUCT_NAME}")
+            }
         }
     }
 
@@ -633,7 +654,7 @@ impl Sessions {
             ready_scene: None,
         });
         self.refusal = None;
-        self.status = "Applying the change…".to_owned();
+        self.status = crate::language::text!("Applying the change…").into();
     }
 
     /// The answer of the edit worker.
@@ -666,15 +687,19 @@ impl Sessions {
             Ok(_) => {
                 self.resolve(address, false);
                 self.operation = None;
-                self.status = "Cancelled; nothing was changed.".to_owned();
+                self.status = crate::language::text!("Cancelled; nothing was changed.").into();
                 return Edited::Failed;
             }
             Err(error) => {
                 self.resolve(address, false);
                 self.operation = None;
-                let failure = Outcome::failure(kind, &error, self.session.as_ref());
-                self.status.clone_from(&failure.text);
-                self.refusal = failure.details.is_some().then_some(failure);
+                let (status, details) =
+                    Outcome::failure_localized(kind, &error, self.session.as_ref());
+                self.refusal = details.map(|details| Outcome {
+                    text: status.as_str(ferritecad_ui::Language::English).to_owned(),
+                    details: Some(details),
+                });
+                self.status = status;
                 return Edited::Failed;
             }
         };
@@ -682,7 +707,8 @@ impl Sessions {
         if !session.changes_model(&step) {
             self.resolve(address, false);
             self.operation = None;
-            self.status = "No change: the model is already like that.".to_owned();
+            self.status =
+                crate::language::text!("No change: the model is already like that.").into();
             return Edited::NoChange;
         }
         let path = step.path().to_path_buf();
@@ -772,11 +798,11 @@ impl Sessions {
             ready_scene: None,
         });
         self.status = match kind {
-            CheckpointKind::Create => "Creating the checkpoint…",
-            CheckpointKind::Restore => "Restoring the checkpoint…",
-            CheckpointKind::Delete => "Deleting the checkpoint…",
+            CheckpointKind::Create => crate::language::text!("Creating the checkpoint…"),
+            CheckpointKind::Restore => crate::language::text!("Restoring the checkpoint…"),
+            CheckpointKind::Delete => crate::language::text!("Deleting the checkpoint…"),
         }
-        .to_owned();
+        .into();
         Some(self.address(generation))
     }
 
@@ -848,7 +874,12 @@ impl Sessions {
             kept: None,
             ready_scene: None,
         });
-        self.status = if undo { "Undoing…" } else { "Redoing…" }.to_owned();
+        self.status = if undo {
+            crate::language::text!("Undoing…")
+        } else {
+            crate::language::text!("Redoing…")
+        }
+        .into();
         Some((self.address(generation), path))
     }
 
@@ -984,28 +1015,34 @@ impl Sessions {
         }
         self.resolve(address, false);
         self.status = match (&shown, operation.kind) {
-            (Ok(()), Kind::Apply) => "Applied. Undo is available; Save writes the file.".to_owned(),
-            (Ok(()), Kind::Checkpoint(CheckpointKind::Create)) => {
+            (Ok(()), Kind::Apply) => {
+                crate::language::text!("Applied. Undo is available; Save writes the file.").into()
+            }
+            (Ok(()), Kind::Checkpoint(CheckpointKind::Create)) => crate::language::text!(
                 "Checkpoint created. It is kept in the document when you save; Undo removes it."
-                    .to_owned()
-            }
-            (Ok(()), Kind::Checkpoint(CheckpointKind::Restore)) => {
-                "Checkpoint restored as the working model. Undo returns to the previous one; \
-                 Save writes the file."
-                    .to_owned()
-            }
-            (Ok(()), Kind::Checkpoint(CheckpointKind::Delete)) => {
-                "Checkpoint deleted from the working document. Undo brings it back; Save writes \
-                 the file."
-                    .to_owned()
-            }
-            (Ok(()), Kind::Undo) => "Undone.".to_owned(),
-            (Ok(()), Kind::Redo) => "Redone.".to_owned(),
+            )
+            .into(),
+            (Ok(()), Kind::Checkpoint(CheckpointKind::Restore)) => crate::language::text!(
+                "Checkpoint restored as the working model. Undo returns to the previous one; Save writes the file."
+            )
+            .into(),
+            (Ok(()), Kind::Checkpoint(CheckpointKind::Delete)) => crate::language::text!(
+                "Checkpoint deleted from the working document. Undo brings it back; Save writes the file."
+            )
+            .into(),
+            (Ok(()), Kind::Undo) => crate::language::text!("Undone.").into(),
+            (Ok(()), Kind::Redo) => crate::language::text!("Redone.").into(),
             (Err(error), _) if error.kind() == ErrorKind::Cancellation => {
-                "Cancelled; nothing was changed.".to_owned()
+                crate::language::text!("Cancelled; nothing was changed.").into()
             }
-            (Err(error), _) => format!("Could not show the change; nothing was changed: {error}"),
-            (Ok(()), _) => String::new(),
+            (Err(error), _) => {
+                let text = error.to_string();
+                crate::language::Localized::pair(
+                    format!("Could not show the change; nothing was changed: {text}"),
+                    format!("Не удалось показать изменение; ничего не изменилось: {text}"),
+                )
+            }
+            (Ok(()), _) => crate::language::Localized::Empty,
         };
         // A staged version that was never shown is dropped here, removing its file.
         drop(operation.staged);
@@ -1045,7 +1082,7 @@ impl Sessions {
             ready_scene: None,
         });
         self.after_save = after;
-        self.status = "Saving…".to_owned();
+        self.status = crate::language::text!("Saving…").into();
         Some(self.address(generation))
     }
 
@@ -1071,7 +1108,10 @@ impl Sessions {
             Ok(saved) => {
                 let session = self.session.as_mut().expect("a save has a session");
                 session.record_saved(&saved);
-                self.status = format!("Saved {}.", session.display_name());
+                let name = session.display_name();
+                self.status = crate::language::Localized::from_phrase(|lang| {
+                    crate::language::phrases::saved_document(lang, &name)
+                });
                 self.record();
                 Some(SaveReport {
                     published: true,
@@ -1094,11 +1134,13 @@ impl Sessions {
     pub(crate) fn cancel(&mut self) -> bool {
         match self.reserved.take() {
             Some(Reserved::Recover(_)) => {
-                self.status = "Recovery cancelled; the copy is kept.".to_owned();
+                self.status =
+                    crate::language::text!("Recovery cancelled; the copy is kept.").into();
                 return true;
             }
             Some(Reserved::Switch(_)) => {
-                self.status = "Switching tabs cancelled; this document stays.".to_owned();
+                self.status =
+                    crate::language::text!("Switching tabs cancelled; this document stays.").into();
                 return true;
             }
             None => {}
@@ -1106,7 +1148,7 @@ impl Sessions {
         match &self.operation {
             Some(op) => {
                 op.cancel.cancel();
-                self.status = "Stopping…".to_owned();
+                self.status = crate::language::text!("Stopping…").into();
                 true
             }
             None => false,
@@ -1155,35 +1197,67 @@ impl Sessions {
 }
 
 /// The sentence a person reads for a save that did not publish.
-fn describe_failure(failure: &SaveFailure) -> String {
-    match failure.kind {
-        SaveFailureKind::Cancelled => "Save cancelled; the file was not changed.".to_owned(),
-        _ => {
-            let mut cause: Option<&(dyn std::error::Error + 'static)> = Some(&failure.error);
-            while let Some(error) = cause {
-                if let Some(io) = error.downcast_ref::<std::io::Error>() {
-                    return refused_write(io);
-                }
-                cause = error.source();
-            }
-            format!("Not saved: {}", failure.error)
-        }
+fn describe_failure(failure: &SaveFailure) -> crate::language::Localized {
+    use crate::language::{Localized, text};
+    use ferritecad_jobs::Conflict;
+    if failure.kind == SaveFailureKind::Cancelled {
+        return text!("Save cancelled; the file was not changed.").into();
     }
+    let mut cause: Option<&(dyn std::error::Error + 'static)> = Some(&failure.error);
+    while let Some(error) = cause {
+        if let Some(io) = error.downcast_ref::<std::io::Error>() {
+            return refused_write(io);
+        }
+        cause = error.source();
+    }
+    let reason = match failure.kind {
+        SaveFailureKind::Conflict(Conflict::Modified) => {
+            "Файл изменён в другой программе. Выберите «Сохранить как» и укажите другое имя."
+        }
+        SaveFailureKind::Conflict(Conflict::Replaced) => {
+            "Файл заменён другим. Выберите «Сохранить как» и укажите другое имя."
+        }
+        SaveFailureKind::Conflict(Conflict::Missing) => {
+            "Файл перемещён или удалён. Выберите «Сохранить как»."
+        }
+        SaveFailureKind::Busy => "Файл сейчас сохраняется в другом окне. Повторите попытку позже.",
+        SaveFailureKind::Occupied => "Файл уже существует. Выберите другое имя.",
+        SaveFailureKind::Unwritable => {
+            "Файл доступен только для чтения или имеет несколько жёстких ссылок. Выберите «Сохранить как» и укажите другое имя."
+        }
+        SaveFailureKind::Failed => "Не удалось записать файл. Проверьте путь и права на запись.",
+        SaveFailureKind::Cancelled => unreachable!(),
+    };
+    Localized::pair(
+        format!("Not saved: {}", failure.error),
+        format!("Не сохранено. {reason}"),
+    )
 }
 
-fn refused_write(error: &std::io::Error) -> String {
+fn refused_write(error: &std::io::Error) -> crate::language::Localized {
+    use crate::language::{Localized, text};
     // A sharing or lock violation has no portable kind.
     let shared = cfg!(windows) && matches!(error.raw_os_error(), Some(32 | 33));
     match error.kind() {
-        _ if shared => LOCKED.to_owned(),
-        std::io::ErrorKind::PermissionDenied => LOCKED.to_owned(),
-        std::io::ErrorKind::StorageFull => "Not saved: the disk is full.".to_owned(),
-        _ => format!("Not saved: {error}"),
+        _ if shared => LOCKED.into(),
+        std::io::ErrorKind::PermissionDenied => LOCKED.into(),
+        std::io::ErrorKind::StorageFull => text!("Not saved: the disk is full.").into(),
+        _ => Localized::pair(
+            format!("Not saved: {error}"),
+            match error.kind() {
+                std::io::ErrorKind::TimedOut => {
+                    "Не сохранено. Время ожидания истекло. Повторите попытку."
+                }
+                std::io::ErrorKind::NotFound => "Не сохранено. Проверьте, существует ли папка.",
+                _ => "Не удалось записать файл. Проверьте путь и права на запись.",
+            },
+        ),
     }
 }
 
-/// Windows answers a rename over an open file as it does one without rights.
-const LOCKED: &str = "Not saved: another program is using the file, or it is protected. Close it there or use Save As.";
+const LOCKED: ferritecad_ui::Text = crate::language::text!(
+    "Not saved: another program is using the file, or it is protected. Close it there or use Save As."
+);
 
 // --- workers -----------------------------------------------------------------
 
@@ -1539,7 +1613,10 @@ pub(crate) mod tests {
         let f = fixture();
         let mut sessions = open(&f);
         assert!(!sessions.dirty() && !sessions.busy());
-        assert_eq!(sessions.title(), "plate.fcad – FerriteCAD");
+        assert_eq!(
+            sessions.title(ferritecad_ui::Language::English),
+            "plate.fcad – FerriteCAD"
+        );
 
         let (generation, edited) = apply(&mut sessions, f.feature, 25.0);
         let Edited::Show(path) = edited else {
@@ -1556,7 +1633,10 @@ pub(crate) mod tests {
             "a version nobody has seen is not accepted"
         );
         assert!(!sessions.can_undo());
-        assert_eq!(sessions.title(), "plate.fcad – FerriteCAD");
+        assert_eq!(
+            sessions.title(ferritecad_ui::Language::English),
+            "plate.fcad – FerriteCAD"
+        );
         assert_eq!(sessions.staged_path(generation), Some(path));
 
         // The picture is ready: bind (the window's show) makes it current...
@@ -1564,7 +1644,10 @@ pub(crate) mod tests {
             .bind(Bind::Staged)
             .expect("committed with the scene");
         assert!(sessions.dirty());
-        assert_eq!(sessions.title(), "*plate.fcad – FerriteCAD");
+        assert_eq!(
+            sessions.title(ferritecad_ui::Language::English),
+            "*plate.fcad – FerriteCAD"
+        );
         // ...and finishing the scene closes the operation.
         assert!(sessions.finish_scene(generation, Ok(())));
         assert!(!sessions.busy() && sessions.can_undo() && !sessions.can_redo());
@@ -1796,7 +1879,7 @@ pub(crate) mod tests {
                 error: CadError::io("replacing part.fcad", Error::from(kind)),
             })
         };
-        assert_eq!(words(ErrorKind::PermissionDenied), LOCKED);
+        assert_eq!(words(ErrorKind::PermissionDenied), LOCKED.en);
         assert_eq!(
             words(ErrorKind::StorageFull),
             "Not saved: the disk is full."
@@ -1806,9 +1889,13 @@ pub(crate) mod tests {
             other.starts_with("Not saved: ") && !other.contains("replacing"),
             "{other}"
         );
-        for text in [LOCKED, "Not saved: the disk is full."] {
-            let russian =
-                crate::language::phrases::translate_status(ferritecad_ui::Language::Russian, text);
+        for kind in [
+            ErrorKind::PermissionDenied,
+            ErrorKind::StorageFull,
+            ErrorKind::TimedOut,
+        ] {
+            let message = words(kind);
+            let russian = message.as_str(ferritecad_ui::Language::Russian);
             assert!(
                 !russian.contains(|c: char| c.is_ascii_alphabetic()),
                 "{russian}"
@@ -1831,7 +1918,7 @@ pub(crate) mod tests {
             .open(&f.file)
             .expect("held");
         save(&mut sessions, SaveTarget::InPlace, None);
-        assert_eq!(sessions.status, LOCKED);
+        assert_eq!(sessions.status, LOCKED.en);
         assert!(sessions.can_save());
         drop(held);
         save(&mut sessions, SaveTarget::InPlace, None);
@@ -1896,7 +1983,10 @@ pub(crate) mod tests {
             }
         );
         assert!(!sessions.dirty());
-        assert_eq!(sessions.title(), "kept.fcad – FerriteCAD");
+        assert_eq!(
+            sessions.title(ferritecad_ui::Language::English),
+            "kept.fcad – FerriteCAD"
+        );
         assert_eq!(height_of(&kept), 25.0);
         assert_eq!(sessions.logical_path(), Some(kept.as_path()));
     }
@@ -1908,7 +1998,7 @@ pub(crate) mod tests {
         accept(&mut sessions, f.feature, 25.0);
         // A failed YesNoCancel call on Linux yields Cancel in rfd.
         let ask = || rfd::MessageDialogResult::Cancel;
-        let choice = crate::dialogs::unsaved_choice(&ask());
+        let choice = crate::dialogs::unsaved_choice(&ask(), ferritecad_ui::Language::English);
         assert_eq!(choice, UnsavedChoice::Cancel);
         assert_eq!(sessions.replacing(Some(choice)), Replace::Stay);
         assert!(sessions.dirty());
@@ -1953,7 +2043,14 @@ pub(crate) mod tests {
         let f = fixture();
         let mut sessions = open(&f);
         accept(&mut sessions, f.feature, 25.0);
-        let shown = [sessions.title(), sessions.status.clone()].join(" ");
+        let shown = [
+            sessions.title(ferritecad_ui::Language::English),
+            sessions
+                .status
+                .as_str(ferritecad_ui::Language::English)
+                .to_owned(),
+        ]
+        .join(" ");
         assert!(shown.contains("plate.fcad"));
         assert!(!shown.contains("ferritecad-session"), "{shown}");
         assert!(!shown.contains("v1.fcad"), "{shown}");
@@ -2773,7 +2870,10 @@ pub(crate) mod tests {
             .expect("name")
             .to_string_lossy()
             .into_owned();
-        assert_eq!(sessions.title(), format!("{name} – {PRODUCT_NAME}"));
+        assert_eq!(
+            sessions.title(ferritecad_ui::Language::English),
+            format!("{name} – {PRODUCT_NAME}")
+        );
 
         // The same change through the command line, which is what the window must
         // reach: the old `edit with extrude_distance`, unchanged.
@@ -2803,7 +2903,10 @@ pub(crate) mod tests {
         // Apply: accepted into the session, the file on disk untouched.
         apply_native(&mut sessions, feature, height);
         assert!(sessions.dirty());
-        assert_eq!(sessions.title(), format!("*{name} – {PRODUCT_NAME}"));
+        assert_eq!(
+            sessions.title(ferritecad_ui::Language::English),
+            format!("*{name} – {PRODUCT_NAME}")
+        );
         assert_eq!(
             std::fs::read(source).expect("source"),
             original,
@@ -3452,7 +3555,10 @@ pub(crate) mod tests {
         );
         assert_eq!(private_files(sessions), files, "a refused edit left a file");
         assert_eq!(sessions.export_path().expect("accepted"), shown);
-        sessions.status.clone()
+        sessions
+            .status
+            .as_str(ferritecad_ui::Language::English)
+            .to_owned()
     }
 
     fn constraint_peer(

@@ -188,7 +188,7 @@ fn refuse<'a>(s: &'a mut Sessions, r: &EditRequest) -> Outcome<&'a str> {
         ),
         state
     );
-    s.outcome()
+    s.outcome(ferritecad_ui::Language::English)
 }
 pub(super) fn cold(path: &Path) -> f64 {
     let d = Document::open_read_only(path).expect("document");

@@ -93,7 +93,7 @@ fn refuse(s: &mut Sessions, r: &EditRequest) -> String {
     let before = state(s);
     assert_eq!(apply(s, r), Edited::Failed);
     assert_eq!(state(s), before);
-    s.status.clone()
+    s.status.as_str(ferritecad_ui::Language::English).to_owned()
 }
 /// Exactly the selected Chamfer row's payload and hash changed (the stamp is
 /// already set aside): every other table, row, rowid, cell, name, ref,
@@ -788,9 +788,9 @@ fn native_constraints_then_distance_use_solved_sides_and_keep_refused_draft_redo
         "{error}"
     );
     assert_eq!(s.finish_apply(g, Err(error)), Edited::Failed);
-    visible_outcome(&mut form, s.outcome());
+    visible_outcome(&mut form, s.outcome(ferritecad_ui::Language::English));
     assert!(
-        s.outcome()
+        s.outcome(ferritecad_ui::Language::English)
             .details
             .expect("rebuild details")
             .contains(&stored.feature.to_string())

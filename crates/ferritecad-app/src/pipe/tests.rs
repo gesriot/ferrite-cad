@@ -92,7 +92,8 @@ fn pipe_from_picked_vertices_then_an_edge_matches_the_command_line() -> Result<(
     assert!(w.creates.sketch.pipe.begin(
         &now,
         w.scene.edit_source.as_ref().expect("source"),
-        Some(object)
+        Some(object),
+        ferritecad_ui::Language::English
     ));
     let f = w.creates.sketch.pipe.form.as_ref().expect("edit");
     assert!(f.edges && f.reversed && f.changes()?.is_empty());

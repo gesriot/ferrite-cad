@@ -414,7 +414,7 @@ fn add_chamfer_dirty_discovery_refusals_keep_draft_status_dismissal_and_closed_c
             .draft
             .as_ref()
             .expect("draft")
-            .chamfer(&typed(e))
+            .chamfer(&typed(e), ferritecad_ui::Language::English)
             .expect_err("refused")
             .to_string();
         assert!(shown.contains(why), "{text}: {shown}");

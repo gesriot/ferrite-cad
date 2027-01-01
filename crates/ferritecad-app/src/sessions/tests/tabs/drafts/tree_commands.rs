@@ -45,6 +45,7 @@ fn an_open_extrude_form_blocks_both_parameter_deletion_routes_without_losing_its
                 source,
                 &w.scene.sketches,
                 selected.id,
+                ferritecad_ui::Language::English,
             ));
             w.creates.sketch.sweeps.type_distance(height, "17.");
         } else {
@@ -61,6 +62,7 @@ fn an_open_extrude_form_blocks_both_parameter_deletion_routes_without_losing_its
             &Exports::default(),
             &w.input,
             false,
+            ferritecad_ui::Language::English,
         );
         assert_eq!(
             idle,
@@ -71,7 +73,7 @@ fn an_open_extrude_form_blocks_both_parameter_deletion_routes_without_losing_its
             }
         );
         for command in [Command::Delete, Command::DeleteWithDependents] {
-            let offer = commands::offers(source, row, idle)
+            let offer = commands::offers(source, row, idle, ferritecad_ui::Language::English)
                 .into_iter()
                 .find(|offer| offer.command == command)
                 .expect("catalogue deletion");
@@ -92,6 +94,7 @@ fn an_open_extrude_form_blocks_both_parameter_deletion_routes_without_losing_its
                 &Exports::default(),
                 &w.input,
                 false,
+                ferritecad_ui::Language::English,
             );
             if open {
                 assert!(matches!(result, Err(ref error) if error == reason));
@@ -158,6 +161,7 @@ fn a_tree_command_rejects_each_stale_address_before_submitting_an_edit() {
             &Exports::default(),
             &w.input,
             false,
+            ferritecad_ui::Language::English,
         );
         if stale == 0 {
             assert!(matches!(result, Ok(Launch::Apply(expected, _)) if expected == version));
@@ -331,6 +335,7 @@ fn ask(w: &mut Window, object: ObjectId, command: Command) -> Launch {
         &Exports::default(),
         &w.input,
         false,
+        ferritecad_ui::Language::English,
     )
     .unwrap_or_else(|error| panic!("command: {error}"))
 }
@@ -508,6 +513,7 @@ fn native_picked_face_context_suppresses_the_same_feature_as_the_tree() {
         &Exports::default(),
         &w.input,
         false,
+        ferritecad_ui::Language::English,
     )
     .expect("context route") else {
         panic!("one Apply");
@@ -629,6 +635,7 @@ fn native_tree_deletion_refusal_confirmation_and_single_undo_publish_atomically(
                 &w.sessions,
                 &w.tabs,
                 Ok(commands::Access::Idle),
+                ferritecad_ui::Language::English,
             )
             .expect("confirmed current version");
         if delete {
@@ -971,9 +978,13 @@ fn clear_documents_18_delete_names_dependents_and_a_new_sketch_dismisses_the_ref
         row: nav.selected.expect("sketch"),
         edit: Command::Delete,
     };
-    let Launch::Confirm(refusal) =
-        commands::Confirmation::check_delete(action, launch, &w.sessions).expect("dependencies")
-    else {
+    let Launch::Confirm(refusal) = commands::Confirmation::check_delete(
+        action,
+        launch,
+        &w.sessions,
+        ferritecad_ui::Language::English,
+    )
+    .expect("dependencies") else {
         panic!("direct deletion should be refused");
     };
     let ctx = egui::Context::default();
@@ -1001,14 +1012,20 @@ fn clear_documents_18_delete_names_dependents_and_a_new_sketch_dismisses_the_ref
                 Some(facts),
                 &w.sessions,
                 &w.tabs,
-                Ok(commands::Access::Idle)
+                Ok(commands::Access::Idle),
+                ferritecad_ui::Language::English
             )
             .expect("cancel")
             .is_none()
     );
     w.sessions.status = "Earlier refusal".into();
     let was_editing = crate::form_open(&w.creates.sketch);
-    assert!(w.creates.sketch.viewport.begin_new(&path, facts, None));
+    assert!(w.creates.sketch.viewport.begin_new(
+        &path,
+        facts,
+        None,
+        ferritecad_ui::Language::English
+    ));
     crate::clear_previous_status(
         &mut w.sessions.status,
         was_editing,

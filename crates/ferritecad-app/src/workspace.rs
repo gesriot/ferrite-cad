@@ -240,7 +240,7 @@ pub(crate) fn compose_view(
     let mut activity = view.activity;
     // The form already shows the actionable refusal and clears it on a flip.
     if view.sections.sketch.directional()
-        && crate::operation::direction_refusal(activity.document_line).is_some()
+        && crate::operation::direction_refusal(lang, activity.document_line).is_some()
     {
         activity.document_line = "";
     }
@@ -555,12 +555,7 @@ fn model(ui: &mut egui::Ui, view: &mut View<'_>, answers: &mut Answers) {
                 .iter()
                 .filter(|row| row.parent.is_some() || !source.profiles.contains_key(&row.id.0))
                 .map(|row| {
-                    let name = phrases::model_tree_name(lang, &row.name);
-                    let note = row
-                        .input_hint
-                        .as_deref()
-                        .map(std::borrow::Cow::Borrowed)
-                        .unwrap_or_else(|| phrases::model_tree_note(lang, &row.note));
+                    let (name, note) = display_tree_row(source, row, lang);
                     (row, name, note)
                 })
                 .collect()
@@ -599,7 +594,7 @@ fn model(ui: &mut egui::Ui, view: &mut View<'_>, answers: &mut Answers) {
         },
         |key| {
             source
-                .map(|source| commands::offers_in(source, key, available, lang))
+                .map(|source| commands::offers(source, key, available, lang))
                 .unwrap_or_default()
         },
     );
@@ -614,6 +609,85 @@ fn model(ui: &mut egui::Ui, view: &mut View<'_>, answers: &mut Answers) {
         .sketch
         .sweeps
         .hover_sketch(navigation.hovered.map(|row| row.0));
+}
+
+fn display_tree_row<'a>(
+    source: &'a ExtrudeEditSource,
+    row: &'a ferritecad_document::ModelTreeRow,
+    lang: Language,
+) -> (std::borrow::Cow<'a, str>, std::borrow::Cow<'a, str>) {
+    let links = source.consumers.links(row.id.0);
+    let name = if !links.is_empty() && lang == Language::Russian {
+        let names = links
+            .iter()
+            .map(|&(_, id)| source.model_tree.labels.get(id))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let base = row
+            .name
+            .strip_suffix(&format!(" · in {names}"))
+            .unwrap_or(&row.name);
+        phrases::consumed_in_tree_name(lang, phrases::model_tree_name(lang, base).as_ref(), &names)
+            .into()
+    } else if lang == Language::Russian
+        && let Some(conflict) = source.conflicts.iter().find(|c| c.sketch == row.id.0)
+    {
+        let label = row
+            .name
+            .strip_prefix("⚠ ")
+            .map(|s| {
+                if s == "Unnamed sketch" {
+                    tr!(lang, "Unnamed sketch")
+                } else {
+                    s
+                }
+            })
+            .unwrap_or(&row.name);
+        let _ = conflict;
+        format!("⚠ {label}").into()
+    } else {
+        phrases::model_tree_name(lang, &row.name)
+    };
+    let note = if let Some(hint) = row.input_hint.as_deref() {
+        if lang == Language::English {
+            std::borrow::Cow::Borrowed(hint)
+        } else {
+            let mut out = Vec::new();
+            let mut rest = hint;
+            if let Some(en_warn) = source.cut_warning(row.id.0, Language::English)
+                && let Some(after) = rest.strip_prefix(&en_warn)
+            {
+                out.push(
+                    source
+                        .cut_warning(row.id.0, lang)
+                        .expect("closed cut warning"),
+                );
+                rest = after.strip_prefix('\n').unwrap_or(after);
+            }
+            if let Some(after) = rest.strip_prefix(&row.note) {
+                out.push(phrases::model_tree_note(lang, &row.note).into_owned());
+                let tail = after.strip_prefix('\n').unwrap_or(after);
+                if !tail.is_empty() {
+                    out.push(tail.to_owned());
+                }
+            } else if !rest.is_empty() {
+                out.push(phrases::model_tree_note(lang, rest).into_owned());
+            }
+            std::borrow::Cow::Owned(out.join("\n"))
+        }
+    } else if !links.is_empty() {
+        let names = links
+            .iter()
+            .map(|&(_, id)| source.model_tree.labels.get(id))
+            .collect::<Vec<_>>()
+            .join(", ");
+        phrases::consumed_in_tree_note(lang, &names).into()
+    } else if let Some(conflict) = source.conflicts.iter().find(|c| c.sketch == row.id.0) {
+        phrases::constraint_conflict_note(lang, &conflict.summary).into()
+    } else {
+        phrases::model_tree_note(lang, &row.note)
+    };
+    (name, note)
 }
 
 #[cfg(test)]
@@ -816,7 +890,12 @@ fn part(ui: &mut egui::Ui, source: &ExtrudeEditSource) {
     let count = source.mass.bodies.len();
     ui.label(phrases::bodies_count(lang, count));
     if let Some(total) = source.mass.total {
-        ui.label(total.description(unit).lines().next().unwrap_or_default());
+        ui.label(
+            phrases::mass_properties_description(lang, total, unit)
+                .lines()
+                .next()
+                .unwrap_or_default(),
+        );
     } else if count > 0 {
         ui.label(if source.mass.bodies.iter().any(|b| b.material.is_none()) {
             tr!(
@@ -865,15 +944,14 @@ fn model_details(ui: &mut egui::Ui, view: &mut View<'_>, answers: &mut Answers) 
         if let Some(key) = key
             && let Some(row) = source.model_tree.rows.iter().find(|row| row.id == key)
         {
+            let (row_name, row_note) = display_tree_row(source, row, lang);
             if selected.is_none() {
-                ui.heading(phrases::model_tree_name(lang, &row.name).as_ref());
+                ui.heading(row_name.as_ref());
             }
             if !matches!(
                 row.note.as_str(),
                 "History reference" | "Stored object; references do not imply ownership"
-            ) && ui
-                .label(phrases::model_tree_note(lang, &row.note).as_ref())
-                .hovered()
+            ) && ui.label(row_note.as_ref()).hovered()
             {
                 crate::references::tree(ui, key.0);
             }
@@ -896,7 +974,7 @@ fn model_details(ui: &mut egui::Ui, view: &mut View<'_>, answers: &mut Answers) 
                 });
             }
             if !sketching && let Some((tab, nav)) = &sections.model {
-                let offers = commands::offers_in(source, key, sections.model_available, lang);
+                let offers = commands::offers(source, key, sections.model_available, lang);
                 if !offers.is_empty() {
                     ui.menu_button(tr!(lang, "Actions"), |ui| {
                         if let Some(edit) = ferritecad_ui::model_commands(ui, &offers) {

@@ -20,11 +20,16 @@ fn a_face_with_several_meanings_cannot_supply_a_reference() {
         ..name.clone()
     };
     assert_eq!(
-        Kind::Face.pick(Some(v), Some(v), Some(&[name, other])),
+        Kind::Face.pick(
+            Some(v),
+            Some(v),
+            Some(&[name, other]),
+            ferritecad_ui::Language::English
+        ),
         Err("the selected face has no single stored meaning".into())
     );
     assert_eq!(
-        Kind::Face.pick(Some(v), Some(v), None),
+        Kind::Face.pick(Some(v), Some(v), None, ferritecad_ui::Language::English),
         Err("select a face in the viewport first".into())
     );
 }
@@ -98,6 +103,7 @@ fn native_face_pixel_adds_its_stored_name_once_and_rejects_a_stale_scene() {
             Some(shown),
             Some(current),
             Some(scene.faces.of(face, &picture)),
+            ferritecad_ui::Language::English,
         );
         w.creates
             .sketch
@@ -345,10 +351,20 @@ fn unavailable_input_keeps_the_opening_list_editable() {
     let (address, reply) = crate::feature_input::tests::start(&mut input, &mut w, &accepted)
         .recv_timeout(std::time::Duration::from_secs(60))
         .expect("answer");
-    input.finish(address, reply, &mut renderer, &accepted);
-    input.sync(&mut w.creates.sketch, &mut w.sessions, &accepted, |_, _| {
-        panic!("retried")
-    });
+    input.finish(
+        address,
+        reply,
+        &mut renderer,
+        &accepted,
+        ferritecad_ui::Language::English,
+    );
+    input.sync(
+        &mut w.creates.sketch,
+        &mut w.sessions,
+        &accepted,
+        ferritecad_ui::Language::English,
+        |_, _| panic!("retried"),
+    );
     let mut ui = Ui::new(&mut w);
     let labels = text(&ui.settle(&mut w));
     assert!(

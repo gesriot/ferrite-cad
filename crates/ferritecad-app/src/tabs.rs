@@ -42,10 +42,15 @@ use crate::sketch::Editor;
 pub(crate) const MAX_TABS: usize = 8;
 
 /// The words of that refusal.
-pub(crate) fn full() -> String {
-    format!(
-        "{MAX_TABS} documents are open, the most one window keeps. Close one to open another; \
+pub(crate) fn full() -> crate::language::Localized {
+    crate::language::Localized::pair(
+        format!(
+            "{MAX_TABS} documents are open, the most one window keeps. Close one to open another; \
          nothing was opened."
+        ),
+        format!(
+            "Открыто максимальное число документов ({MAX_TABS}). Закройте один из них, чтобы открыть другой."
+        ),
     )
 }
 
@@ -214,7 +219,7 @@ pub(crate) enum Opening {
     /// Already this hidden tab's file: show that tab instead.
     Show(TabId),
     /// The window is full; nothing is read.
-    Refused(String),
+    Refused(crate::language::Localized),
 }
 
 /// What closing a tab needs first.
@@ -373,7 +378,7 @@ impl Tabs {
     }
 
     /// Whether another document may be opened, and if not, why.
-    pub(crate) fn room(&self) -> std::result::Result<(), String> {
+    pub(crate) fn room(&self) -> std::result::Result<(), crate::language::Localized> {
         if self.count() >= MAX_TABS {
             Err(full())
         } else {
@@ -428,11 +433,16 @@ impl Tabs {
     /// Why the shown tab may not be saved as `path`: another tab's file (by any
     /// name, on disk or not) would have two writers. `None` when nothing here
     /// objects; the save's own no-clobber and version guards still apply.
-    pub(crate) fn save_as_refusal(&self, active: &Sessions, path: &Path) -> Option<String> {
+    pub(crate) fn save_as_refusal(
+        &self,
+        active: &Sessions,
+        path: &Path,
+    ) -> Option<crate::language::Localized> {
         self.owner_of(active, path, Some(active.tab())).map(|_| {
-            format!(
-                "Not saved: {} is open in another tab. Save it there, or choose another name.",
-                path.file_name().unwrap_or_default().to_string_lossy()
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
+            crate::language::Localized::pair(
+                format!("Not saved: {name} is open in another tab. Save it there, or choose another name."),
+                format!("Не сохранено. Файл «{name}» открыт в другой вкладке. Сохраните его там или укажите другое имя."),
             )
         })
     }
@@ -449,12 +459,7 @@ impl Tabs {
         }
     }
 
-    #[cfg(test)]
-    pub(crate) fn description(&self, active: &Sessions, tab: TabId) -> String {
-        self.description_in(active, tab, ferritecad_ui::Language::English)
-    }
-
-    pub(crate) fn description_in(
+    pub(crate) fn description(
         &self,
         active: &Sessions,
         tab: TabId,
@@ -465,7 +470,7 @@ impl Tabs {
             .and_then(Sessions::export_source)
             .map(|snapshot| {
                 let accepted = crate::dates::unix_ms(snapshot.accepted_at);
-                let date = crate::dates::Date::new_in(accepted, crate::dates::now(), lang);
+                let date = crate::dates::Date::new(accepted, crate::dates::now(), lang);
                 crate::language::phrases::tab_description(lang, &snapshot.contents, &date.short)
             })
             .unwrap_or_default()
@@ -528,7 +533,8 @@ impl Tabs {
         checkpoint_name: &mut String,
         forms: &mut Editor,
     ) -> Result<()> {
-        self.room().map_err(CadError::input)?;
+        self.room()
+            .map_err(|why| CadError::input(why.to_string()))?;
         if let Some(path) = session.logical_path()
             && self.owner_of(active, path, None).is_some()
         {
@@ -709,12 +715,13 @@ impl Tabs {
                     generation: pass.generation,
                 }),
         });
-        active.status = format!(
-            "Showing {}…",
-            self.hidden(target)
-                .and_then(|hidden| hidden.sessions.name())
-                .unwrap_or_default()
-        );
+        let shown_name = self
+            .hidden(target)
+            .and_then(|hidden| hidden.sessions.name())
+            .unwrap_or_default();
+        active.status = crate::language::Localized::from_phrase(|lang| {
+            crate::language::phrases::showing_tab(lang, &shown_name)
+        });
         Ok(generation)
     }
 
@@ -835,9 +842,13 @@ impl Tabs {
         if let Err(error) = shown {
             active.finish_switch(generation);
             active.status = if error.kind() == ferritecad_types::ErrorKind::Cancellation {
-                "Switching tabs cancelled; this document stays.".to_owned()
+                crate::language::text!("Switching tabs cancelled; this document stays.").into()
             } else {
-                format!("The other document could not be shown; this one stays: {error}")
+                let error_text = error.to_string();
+                crate::language::Localized::pair(
+                    format!("The other document could not be shown; this one stays: {error_text}"),
+                    format!("Не удалось открыть другой документ; остался текущий: {error_text}"),
+                )
             };
             if switch.after == Some(After::Quit) {
                 self.abort_quit();

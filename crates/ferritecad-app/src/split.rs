@@ -48,6 +48,7 @@ struct Form {
     saved: Option<(Ref, Side)>,
     plane: Option<Ref>,
     side: Side,
+    lang: ferritecad_ui::Language,
     problem: Option<String>,
     read: Option<Read>,
     index: Option<usize>,
@@ -66,7 +67,13 @@ impl Editor {
     pub(crate) fn target(&self) -> Option<Target> {
         self.form.as_ref()?.target
     }
-    pub(crate) fn begin(&mut self, path: &Path, source: &Source, body: ObjectId) -> bool {
+    pub(crate) fn begin(
+        &mut self,
+        path: &Path,
+        source: &Source,
+        body: ObjectId,
+        lang: ferritecad_ui::Language,
+    ) -> bool {
         if self.active() {
             return false;
         }
@@ -76,7 +83,7 @@ impl Editor {
             version: source.version,
             body,
             object,
-            name: crate::object_names::next(&source.objects, "Split"),
+            name: crate::object_names::next(&source.objects, "Split", lang),
             names: source.model_tree.labels.clone(),
             history: History::before(source, object),
             planes: source
@@ -89,6 +96,7 @@ impl Editor {
             saved: None,
             plane: None,
             side: Side::Both,
+            lang,
             problem: None,
             read: None,
             index: None,
@@ -96,7 +104,13 @@ impl Editor {
         true
     }
 
-    pub(crate) fn edit(&mut self, path: &Path, source: &Source, id: ObjectId) -> bool {
+    pub(crate) fn edit(
+        &mut self,
+        path: &Path,
+        source: &Source,
+        id: ObjectId,
+        lang: ferritecad_ui::Language,
+    ) -> bool {
         let Some(ObjectPayload::SplitBody(split)) = source
             .objects
             .iter()
@@ -108,7 +122,7 @@ impl Editor {
         let Some(body) = source.body_of(id) else {
             return false;
         };
-        if !self.begin(path, source, body) {
+        if !self.begin(path, source, body, lang) {
             return false;
         }
         let f = self.form.as_mut().expect("just opened");
@@ -200,7 +214,9 @@ impl Editor {
             f.planes
                 .contains(&id)
                 .then_some(Ref::Plane { object: id })
-                .ok_or_else(|| "Pick a datum plane or a planar face.".into())
+                .ok_or_else(|| {
+                    crate::language::tr!(f.lang, "Pick a datum plane or a planar face.").into()
+                })
         }));
     }
 
@@ -249,10 +265,16 @@ impl Editor {
         preview: &mut Preview,
     ) {
         let Some(f) = self.form.as_mut() else { return };
+        use crate::language::tr;
+        let lang = ferritecad_ui::Language::from_ui(ui);
+        f.lang = lang;
         let title = if f.saved.is_some() {
-            format!("Edit Split · {}", f.name)
+            match lang {
+                ferritecad_ui::Language::English => format!("Edit Split · {}", f.name),
+                ferritecad_ui::Language::Russian => format!("Правка разделения · {}", f.name),
+            }
         } else {
-            "Split".into()
+            crate::language::phrases::object_prefix(lang, "Split").into()
         };
         let panel = Panel::fields(ui, &title, running, |ui| {
             ui.add_enabled_ui(self.blocked.is_none(), |ui| f.fields(ui));
@@ -283,9 +305,12 @@ impl Editor {
             if let Some(s) = &self.blocked {
                 ui.label(s);
             } else if let Some(Err(_)) = f.answer() {
-                ui.label("The selected plane is unavailable. Pick a datum plane or a flat face.");
+                ui.label(tr!(
+                    lang,
+                    "The selected plane is unavailable. Pick a datum plane or a flat face."
+                ));
             } else if matches!(&changes,Ok(c) if c.is_empty()) {
-                ui.small("No changes.");
+                ui.small(tr!(lang, "No changes."));
             }
             message(ui, f.problem.as_deref(), Some(&outcome));
         });
@@ -306,41 +331,54 @@ impl Editor {
 
 impl Form {
     fn fields(&mut self, ui: &mut egui::Ui) {
-        ui.label(format!("Body · {}", self.names.get(self.body)));
+        use crate::language::{text, tr};
+        let lang = ferritecad_ui::Language::from_ui(ui);
+        self.lang = lang;
+        ui.label(format!(
+            "{} · {}",
+            tr!(lang, "Body"),
+            self.names.get(self.body)
+        ));
         let label = self.plane.map_or_else(
-            || "Pick…".into(),
-            |p| crate::planes::reference_label(&self.names, &Default::default(), p),
+            || tr!(lang, "Pick…").into(),
+            |p| crate::planes::reference_label(&self.names, &Default::default(), p, lang),
         );
+        let plane_label = format!("{} · {label}", tr!(lang, "Plane"));
         let clear = if let Some(r) = self.plane {
-            crate::references::link(ui, &format!("Plane · {label}"), r, false);
-            ui.small_button("Clear plane").clicked()
+            crate::references::link(ui, &plane_label, r, false);
+            ui.small_button(tr!(lang, "Clear plane")).clicked()
         } else {
-            ui.button(format!("Plane · {label}")).clicked()
+            ui.button(plane_label).clicked()
         };
         if clear {
             self.plane = None;
             self.problem = None;
             self.read = None;
         }
-        ui.small("Pick a datum plane or a planar face. The plane extends through the entire Body.");
+        ui.small(tr!(
+            lang,
+            "Pick a datum plane or a planar face. The plane extends through the entire Body."
+        ));
         ui.horizontal(|ui| {
-            ui.label("Keep");
+            ui.label(tr!(lang, "Keep"));
             for (side, name) in [
-                (Side::Both, "Both"),
-                (Side::Positive, "Positive"),
-                (Side::Negative, "Negative"),
+                (Side::Both, text!("Both")),
+                (Side::Positive, text!("Positive")),
+                (Side::Negative, text!("Negative")),
             ] {
-                ui.selectable_value(&mut self.side, side, name);
+                ui.selectable_value(&mut self.side, side, name.get(lang));
             }
         });
         ui.small(match self.side {
-            Side::Both => "Keep all pieces in one Body.",
-            Side::Positive => {
+            Side::Both => tr!(lang, "Keep all pieces in one Body."),
+            Side::Positive => tr!(
+                lang,
                 "Keep the side along the plane normal. Orange material will be removed."
-            }
-            Side::Negative => {
+            ),
+            Side::Negative => tr!(
+                lang,
                 "Keep the side opposite the plane normal. Orange material will be removed."
-            }
+            ),
         });
     }
 
@@ -353,10 +391,15 @@ impl Form {
     }
     fn independent(&self, id: ObjectId) -> std::result::Result<(), String> {
         if self.history.blocked(id) {
-            return Err(format!(
-                "{} depends on this Split. Choose an earlier input.",
-                self.names.get(id)
-            ));
+            let name = self.names.get(id);
+            return Err(match self.lang {
+                ferritecad_ui::Language::English => {
+                    format!("{name} depends on this Split. Choose an earlier input.")
+                }
+                ferritecad_ui::Language::Russian => {
+                    format!("«{name}» зависит от этого разделения. Выберите более ранний объект.")
+                }
+            });
         }
         Ok(())
     }
@@ -375,13 +418,14 @@ impl Form {
         snapshot: &RenderSnapshot,
         hit: Hovered,
     ) -> std::result::Result<Ref, String> {
+        use crate::language::tr;
         if scene.edit_source.as_ref().map(|s| s.version) != Some(self.version) {
-            return Err("Wait for the current document.".into());
+            return Err(tr!(self.lang, "Wait for the current document.").into());
         }
         let Hovered::Face(id) = hit else {
-            return Err("Pick a datum plane or a planar face.".into());
+            return Err(tr!(self.lang, "Pick a datum plane or a planar face.").into());
         };
-        let name = Kind::Face.unique(scene.faces.of(id, snapshot))?;
+        let name = Kind::Face.unique(scene.faces.of(id, snapshot), self.lang)?;
         self.independent(name.feature)?;
         self.independent(name.producer)?;
         Ok(Ref::Model {
@@ -390,9 +434,9 @@ impl Form {
         })
     }
     fn changes(&self) -> Result<Vec<EditChange>> {
-        let plane = self
-            .plane
-            .ok_or_else(|| CadError::input("Pick a cutting plane."))?;
+        let plane = self.plane.ok_or_else(|| {
+            CadError::input(crate::language::tr!(self.lang, "Pick a cutting plane."))
+        })?;
         let side = self.side;
         let object = self.object;
         if let Some(saved) = self.saved {

@@ -165,10 +165,11 @@ impl Lesson {
                 creates::open_form
             ));
         }
+        let lang = ferritecad_ui::Language::of(&self.frame.ctx);
         let content = c
             .example
             .map(|e| e.content())
-            .or_else(|| creates::answer_form(&mut w.creates, &mut w.input, answers.asked));
+            .or_else(|| creates::answer_form(&mut w.creates, &mut w.input, answers.asked, lang));
         if let Some(content) = content {
             let (_, candidate) = creates::tests::run_to_completion(
                 &mut w.creates,
@@ -199,6 +200,7 @@ impl Lesson {
                 &self.exports,
                 &w.input,
                 false,
+                lang,
             )
             .expect("edit feature");
             assert!(matches!(launch, commands::Launch::Opened(true)));
@@ -214,7 +216,8 @@ impl Lesson {
                     Some(lease.clone()),
                     (stl_bodies(&w.scene), None),
                     w.scene.edit_source.as_ref().expect("model").sketch_units,
-                    &mut w.input
+                    &mut w.input,
+                    lang,
                 ));
             }
             ferritecad_ui::StlChoice::Save => self.export = true,
@@ -511,7 +514,8 @@ impl Lesson {
             }
             "Write" => {
                 assert!(std::mem::take(&mut self.export), "STL dialog");
-                let intent = self.exports.stl_intent().expect("STL options");
+                let lang = ferritecad_ui::Language::of(&self.frame.ctx);
+                let intent = self.exports.stl_intent(lang).expect("STL options");
                 assert_eq!(intent.separate, name == "box");
                 assert_eq!(intent.alias, self.files.path().join(format!("{name}.fcad")));
                 let path = if intent.separate {
@@ -849,7 +853,8 @@ fn start_outline(l: &mut Lesson, drawing: &str) {
     assert!(w.creates.sketch.viewport.begin_base(
         w.scene.document.as_ref().expect("document"),
         w.scene.edit_source.as_ref().expect("source"),
-        sketch_mode::BasePlane::Xy
+        sketch_mode::BasePlane::Xy,
+        ferritecad_ui::Language::English
     ));
     l.settle();
     let button = l.rect("Import outline…");

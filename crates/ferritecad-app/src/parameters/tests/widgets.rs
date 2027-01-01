@@ -40,7 +40,7 @@ impl Ui {
                 creating: false,
                 stl_form: None,
                 can_edit: false,
-                document_outcome: w.sessions.outcome(),
+                document_outcome: w.sessions.outcome(ferritecad_ui::Language::English),
                 export: None,
                 replacing: None,
                 form,
@@ -586,6 +586,7 @@ fn table_and_tree_delete_offers_have_one_address_and_confirmation_preserves_the_
                 &w.sessions,
                 &w.tabs,
                 available,
+                ferritecad_ui::Language::English,
             )
             .expect("current question");
         if let Some((expected, changes)) = result {

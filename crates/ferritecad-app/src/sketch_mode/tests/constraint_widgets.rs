@@ -1163,7 +1163,7 @@ fn unavailable_solver_leaves_constraint_controls_disabled_and_drawing_usable() {
         assert_eq!(constraint_count(&w), 0);
     }
     assert_eq!(
-        rules::Button::Distance.rule(&[], &[], false),
+        rules::Button::Distance.rule(&[], &[], false, ferritecad_ui::Language::English),
         Err("This build has no sketch solver, so constraints cannot be added.".into())
     );
     ui.press(&mut w, "Point", false);

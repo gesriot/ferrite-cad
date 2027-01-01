@@ -142,14 +142,19 @@ fn release(neighbour: Neighbour) -> TestResult {
     assert!((first_position.x - after.x).abs() <= 1e-6);
     assert!((first_position.y - after.y).abs() <= 1e-6);
     let mut predictions = Vec::new();
-    let geometry =
-        super::super::prediction::geometry_changes(f.sketch, Some(&original), &drawing, |seed| {
+    let geometry = super::super::prediction::geometry_changes(
+        f.sketch,
+        Some(&original),
+        &drawing,
+        ferritecad_ui::Language::English,
+        |seed| {
             let (solved, _) = ferritecad_eval::solve_sketch(seed, f.sketch)
                 .map_err(|e| e.to_string())?
                 .expect("remaining constraints");
             predictions.push(solved.clone());
             Ok(Some(solved))
-        });
+        },
+    );
     if let Err(reason) = &geometry {
         for (i, c) in drawing.curves.iter().enumerate() {
             eprintln!(
@@ -230,13 +235,18 @@ fn inconsistent_second_prediction_refuses_without_a_request() {
         constraints: vec![],
     };
     let mut calls = 0;
-    let actual =
-        super::super::prediction::geometry_changes(d.sketch, Some(original), &drawing, |s| {
+    let actual = super::super::prediction::geometry_changes(
+        d.sketch,
+        Some(original),
+        &drawing,
+        ferritecad_ui::Language::English,
+        |s| {
             calls += 1;
             let mut answer = s.clone();
             answer.curves[0].geometry = line([1., 1.], [3., 4.]).geometry;
             Ok(Some(answer))
-        });
+        },
+    );
     assert_eq!(calls, 2);
     assert_eq!(
         actual,
@@ -261,12 +271,17 @@ fn prediction_writes_only_beyond_the_display_tolerance_per_coordinate() {
     for (offset, write) in [(0., false), (1e-7, false), (1e-6, false), (1.01e-6, true)] {
         let sketch = drawing(offset);
         let mut calls = 0;
-        let changes =
-            super::super::prediction::geometry_changes(d.sketch, Some(original), &sketch, |_| {
+        let changes = super::super::prediction::geometry_changes(
+            d.sketch,
+            Some(original),
+            &sketch,
+            ferritecad_ui::Language::English,
+            |_| {
                 calls += 1;
                 Ok(None)
-            })
-            .expect("fixture operation");
+            },
+        )
+        .expect("fixture operation");
         let want = if write {
             vec![EditChange::SetCurveGeometry {
                 sketch: d.sketch,
@@ -295,7 +310,12 @@ fn new_curve_precedes_its_constraint_and_cancelled_rule_addition_is_omitted() {
     d.click(point(10., 0.));
     let curve = d.state.curves[0].clone();
     let rule = rules::Button::Horizontal
-        .rule(&d.state.curves, &[Selection::Curve(curve.id)], true)
+        .rule(
+            &d.state.curves,
+            &[Selection::Curve(curve.id)],
+            true,
+            ferritecad_ui::Language::English,
+        )
         .expect("fixture operation");
     d.add_rule(rule, rules::Button::Horizontal);
     let constraint = d.state.constraints[0].clone();
@@ -426,8 +446,12 @@ fn predict_linked_lines(second_agrees: bool, third_agrees: bool) {
     };
     shown.constraints = vec![join(4, 2), join(1, 4), join(0, 1)];
     let mut calls = 0;
-    let result =
-        super::super::prediction::geometry_changes(d.sketch, Some(original), &shown, |s| {
+    let result = super::super::prediction::geometry_changes(
+        d.sketch,
+        Some(original),
+        &shown,
+        ferritecad_ui::Language::English,
+        |s| {
             calls += 1;
             let mut answer = shown.clone();
             for i in 0..4 {
@@ -452,10 +476,14 @@ fn predict_linked_lines(second_agrees: bool, third_agrees: bool) {
                 answer.curves[3] = original.curves[3].clone();
             }
             Ok(Some(answer))
-        });
+        },
+    );
     assert_eq!(calls, if second_agrees { 2 } else { 3 });
     if !second_agrees && !third_agrees {
-        assert_eq!(result, Err(super::super::prediction::ELSEWHERE.into()));
+        assert_eq!(
+            result,
+            Err(super::super::prediction::elsewhere(ferritecad_ui::Language::English).into())
+        );
         return;
     }
     let count = if second_agrees { 1 } else { 3 };

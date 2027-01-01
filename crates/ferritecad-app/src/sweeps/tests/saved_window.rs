@@ -353,10 +353,15 @@ fn a_missing_drawing_keeps_the_command_and_names_the_sketch_to_repair() {
                 extent: RevolveExtent::FullTurn,
             });
         }
-        let offer = commands::offers(source, key, Ok(commands::Access::Idle))
-            .into_iter()
-            .find(|o| o.command == commands::Command::Edit(edit))
-            .expect("visible command");
+        let offer = commands::offers(
+            source,
+            key,
+            Ok(commands::Access::Idle),
+            ferritecad_ui::Language::English,
+        )
+        .into_iter()
+        .find(|o| o.command == commands::Command::Edit(edit))
+        .expect("visible command");
         assert_eq!(
             offer.available,
             Err(
@@ -419,7 +424,7 @@ fn native_refused_axis_edit_keeps_the_draft_and_cancel_keeps_both_files() {
                     Also not built: Body 1."
         .to_owned();
     assert_eq!(
-        w.sessions.outcome().details,
+        w.sessions.outcome(ferritecad_ui::Language::English).details,
         Some(format!("{feature}: {reason}\n{body}: depends on {feature}").as_str())
     );
     assert_eq!(w.sessions.status, expected);
@@ -513,12 +518,13 @@ fn saved_region_counts_and_angle_formulas_are_displayed_in_the_same_form() {
                 angle: Expression::new("swing * 2", 2.4).expect("angle"),
             },
         });
-        assert!(
-            w.creates
-                .sketch
-                .sweeps
-                .begin_edit(&f.path, source, &w.scene.sketches, key)
-        );
+        assert!(w.creates.sketch.sweeps.begin_edit(
+            &f.path,
+            source,
+            &w.scene.sketches,
+            key,
+            ferritecad_ui::Language::English
+        ));
         let labels = text(&ui.settle(&mut w));
         assert!(labels.iter().any(|s| s == sentence));
         assert!(labels.iter().any(|s| s == "swing * 2"));
@@ -540,12 +546,18 @@ fn an_open_sketch_editor_holds_the_saved_sweep_command() {
         &crate::exports::Exports::default(),
         &w.input,
         false,
+        ferritecad_ui::Language::English,
     );
     let source = w.scene.edit_source.as_ref().expect("catalogue");
-    let offer = commands::offers(source, row(&w, f.feature), idle)
-        .into_iter()
-        .find(|o| o.command == commands::Command::Edit(ModelEdit::EditExtrude))
-        .expect("command");
+    let offer = commands::offers(
+        source,
+        row(&w, f.feature),
+        idle,
+        ferritecad_ui::Language::English,
+    )
+    .into_iter()
+    .find(|o| o.command == commands::Command::Edit(ModelEdit::EditExtrude))
+    .expect("command");
     assert_eq!(
         offer.available,
         Err("Apply or Cancel the open form before opening another editor.".into())

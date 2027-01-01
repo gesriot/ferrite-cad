@@ -20,12 +20,17 @@ fn centres(object: &ObjectRecord) -> usize {
 }
 
 use crate::feature_field::{Field, targets};
-pub(crate) fn available(source: &Source, object: &ObjectRecord) -> std::result::Result<(), String> {
+pub(crate) fn available(
+    source: &Source,
+    object: &ObjectRecord,
+    lang: ferritecad_ui::Language,
+) -> std::result::Result<(), String> {
+    use crate::language::tr;
     match centres(object) {
-        0 => Err("Select a sketch with a non-construction point.".into()),
-        1001.. => Err("A Hole can use at most 1000 non-construction points.".into()),
+        0 => Err(tr!(lang, "Select a sketch with a non-construction point.").into()),
+        1001.. => Err(tr!(lang, "A Hole can use at most 1000 non-construction points.").into()),
         _ if targets(source).next().is_none() => {
-            Err("Hole needs a body with a built solid.".into())
+            Err(tr!(lang, "Hole needs a body with a built solid.").into())
         }
         _ => Ok(()),
     }
@@ -117,7 +122,7 @@ impl Form {
         })
     }
 
-    fn changes(&self) -> Result<Vec<EditChange>> {
+    fn changes(&self, lang: ferritecad_ui::Language) -> Result<Vec<EditChange>> {
         let p = self.profile;
         if let Some(screw) = p.screw {
             screw.dimensions(p.head)?;
@@ -125,9 +130,9 @@ impl Form {
         let Some((object, original)) = self.saved else {
             return Ok(vec![EditChange::AddFeature {
                 object: self.new_feature,
-                body: self
-                    .body
-                    .ok_or_else(|| CadError::input("Choose a body for the hole."))?,
+                body: self.body.ok_or_else(|| {
+                    CadError::input(crate::language::tr!(lang, "Choose a body for the hole."))
+                })?,
                 name: Some(self.name.clone()),
                 feature: if let Some(screw) = p.screw {
                     FeatureAddition::ScrewHole {
@@ -224,13 +229,13 @@ impl Editor {
         let f = self.form.as_mut()?;
         match slot {
             0 => Some(Field::length(
-                "Diameter",
+                crate::language::text!("Diameter"),
                 &mut f.diameter,
                 Anchor::Diameter(f.sketch),
                 &mut f.refusal,
             )),
             1 if f.profile.blind => Some(Field::length(
-                "Depth",
+                crate::language::text!("Depth"),
                 &mut f.depth,
                 Anchor::Axial(f.sketch, if f.profile.reversed { 1. } else { -1. }),
                 &mut f.refusal,
@@ -249,8 +254,14 @@ impl Editor {
         self.pending.take()
     }
 
-    pub(crate) fn begin(&mut self, path: &Path, source: &Source, sketch: ObjectId) -> bool {
-        self.open(path, source, sketch, None)
+    pub(crate) fn begin(
+        &mut self,
+        path: &Path,
+        source: &Source,
+        sketch: ObjectId,
+        lang: ferritecad_ui::Language,
+    ) -> bool {
+        self.open(path, source, sketch, None, lang)
     }
 
     pub(crate) fn begin_on(
@@ -259,8 +270,9 @@ impl Editor {
         source: &Source,
         sketch: ObjectId,
         body: ObjectId,
+        lang: ferritecad_ui::Language,
     ) -> bool {
-        if !targets(source).any(|id| id == body) || !self.begin(path, source, sketch) {
+        if !targets(source).any(|id| id == body) || !self.begin(path, source, sketch, lang) {
             return false;
         }
         self.form.as_mut().expect("opened hole").body = Some(body);
@@ -279,6 +291,7 @@ impl Editor {
             source,
             hole.sketch,
             Some((row, Profile::from_hole(hole))),
+            ferritecad_ui::Language::English,
         )
     }
 
@@ -288,6 +301,7 @@ impl Editor {
         source: &Source,
         sketch: ObjectId,
         edit: Option<(ModelKey, Profile)>,
+        lang: ferritecad_ui::Language,
     ) -> bool {
         if self.active() || source.refusal.is_some() {
             return false;
@@ -312,7 +326,7 @@ impl Editor {
                 .filter(|id| bodies.iter().any(|b| b.0 == *id))
                 .or_else(|| (bodies.len() == 1).then(|| bodies[0].0));
             (
-                crate::object_names::next(&source.objects, "Hole"),
+                crate::object_names::next(&source.objects, "Hole", lang),
                 bodies,
                 body,
                 Profile {

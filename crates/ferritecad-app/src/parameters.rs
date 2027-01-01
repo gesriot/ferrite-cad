@@ -97,11 +97,12 @@ impl Editor {
         picker: Picker,
         path: std::path::PathBuf,
         sessions: &sessions::Sessions,
+        lang: ferritecad_ui::Language,
     ) {
         if self.active() {
             self.sizes
                 .files
-                .chosen(picker, path, sessions, &mut self.sizes.message);
+                .chosen(picker, path, sessions, &mut self.sizes.message, lang);
         }
     }
 
@@ -126,6 +127,7 @@ impl Editor {
         available: commands::Availability,
         source: &Source,
         request: Request,
+        lang: ferritecad_ui::Language,
         deliver: impl FnOnce(sessions::Address, Result<ProducedStep>) + Send + 'static,
     ) -> Option<sessions::Address> {
         if request.field == Field::Sizes && self.draft.is_none() {
@@ -136,7 +138,7 @@ impl Editor {
             return sessions.apply(request.expected, vec![request.change], deliver);
         }
         let draft = self.draft.as_mut()?;
-        if let Err(reason) = draft.can_apply(available, source) {
+        if let Err(reason) = draft.can_apply(available, source, lang) {
             sessions.status = reason.into();
             return None;
         }
@@ -175,13 +177,17 @@ impl Draft {
         &self,
         available: commands::Availability,
         source: &'a Source,
+        lang: ferritecad_ui::Language,
     ) -> std::result::Result<(), &'a str> {
         available.and_then(commands::Access::operation)?;
         if let Some(reason) = source.refusal.as_deref() {
             return Err(reason);
         }
         if self.pending.is_some() {
-            return Err("Wait for the pending parameter edit.");
+            return Err(crate::language::tr!(
+                lang,
+                "Wait for the pending parameter edit."
+            ));
         }
         Ok(())
     }
@@ -299,6 +305,7 @@ impl App {
             &self.exports,
             &self.input,
             self.model_confirmation.is_some(),
+            self.language(),
         );
         let Some(source) = self
             .live
@@ -308,11 +315,13 @@ impl App {
             return;
         };
         let proxy = self.proxy.clone();
+        let lang = self.language();
         self.creates.sketch.parameters.apply(
             &mut self.sessions,
             available,
             source,
             request,
+            lang,
             move |generation, result| {
                 let _ = proxy.send_event(AppEvent::Applied {
                     generation,
@@ -324,13 +333,19 @@ impl App {
     }
 
     pub(crate) fn finish_parameters(&mut self, address: sessions::Address, accepted: bool) {
+        let lang = self
+            .live
+            .as_ref()
+            .map_or(ferritecad_ui::Language::English, |live| {
+                ferritecad_ui::Language::of(&live.egui)
+            });
         self.creates.sketch.parameters.finished(
             address,
             accepted,
             self.live
                 .as_ref()
                 .and_then(|live| live.scene.edit_source.as_ref()),
-            self.sessions.outcome(),
+            self.sessions.outcome(lang),
         );
     }
 }

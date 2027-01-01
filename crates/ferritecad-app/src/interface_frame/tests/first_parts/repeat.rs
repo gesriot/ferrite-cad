@@ -92,7 +92,8 @@ fn reference_geometry_and_curve_markers() {
     assert!(w.creates.sketch.placement.scale(
         &file,
         w.scene.edit_source.as_ref().expect("part"),
-        id(2)
+        id(2),
+        ferritecad_ui::Language::English
     ));
     l.settle();
     l.click(l.rect("Compensate for shrinkage"));

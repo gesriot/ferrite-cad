@@ -1,38 +1,46 @@
 // SPDX-License-Identifier: MIT
 use ferritecad_document::{ExpressionSlot, ObjectPayload};
 use ferritecad_types::{Dimension, ObjectId};
+use ferritecad_ui::{Language, Text};
 
+use crate::language::tr;
 use crate::sketch_facts::Source;
 
 pub(super) fn value(
     units: ferritecad_document::SketchUnits,
     value: f64,
     dimension: Dimension,
+    lang: Language,
 ) -> String {
     match dimension {
         Dimension::Length => units.length(value),
         Dimension::Angle => units.angle(value),
         Dimension::Scalar => value.to_string(),
         // Dimension is non-exhaustive; never assign an unknown dimension a known unit.
-        _ => "Unsupported dimension".into(),
+        _ => tr!(lang, "Unsupported dimension").into(),
     }
 }
 
 /// The same slot words in Values and in the list of parameter consumers.
-pub(super) fn slot(source: &Source, object: ObjectId, slot: ExpressionSlot) -> String {
+pub(super) fn slot(
+    source: &Source,
+    object: ObjectId,
+    slot: ExpressionSlot,
+    lang: Language,
+) -> String {
     let (label, constraint) = match slot {
-        ExpressionSlot::DatumX => ("Datum X", None),
-        ExpressionSlot::DatumY => ("Datum Y", None),
-        ExpressionSlot::DatumZ => ("Datum Z", None),
-        ExpressionSlot::ScaleX => ("Scale X", None),
-        ExpressionSlot::ScaleY => ("Scale Y", None),
-        ExpressionSlot::ScaleZ => ("Scale Z", None),
-        ExpressionSlot::PatternOffset => ("Start offset", None),
+        ExpressionSlot::DatumX => (tr!(lang, "Datum X"), None),
+        ExpressionSlot::DatumY => (tr!(lang, "Datum Y"), None),
+        ExpressionSlot::DatumZ => (tr!(lang, "Datum Z"), None),
+        ExpressionSlot::ScaleX => (tr!(lang, "Scale X"), None),
+        ExpressionSlot::ScaleY => (tr!(lang, "Scale Y"), None),
+        ExpressionSlot::ScaleZ => (tr!(lang, "Scale Z"), None),
+        ExpressionSlot::PatternOffset => (tr!(lang, "Start offset"), None),
         ExpressionSlot::TextHeight { curve } | ExpressionSlot::TextAngle { curve } => {
             let field = if matches!(slot, ExpressionSlot::TextHeight { .. }) {
-                "height"
+                Text::new("height", "высота").get(lang)
             } else {
-                "angle"
+                Text::new("angle", "угол").get(lang)
             };
             if let Some(row) = source.objects.iter().find(|r| r.id == object)
                 && let ObjectPayload::Sketch(sketch) = &row.payload
@@ -40,86 +48,99 @@ pub(super) fn slot(source: &Source, object: ObjectId, slot: ExpressionSlot) -> S
                 let labels = ferritecad_document::SketchLabels::new(sketch, source.sketch_units);
                 return format!("{} {field}", labels.curve(curve));
             }
-            return format!("Text {field}");
+            return format!("{} {field}", tr!(lang, "Text"));
         }
-        ExpressionSlot::ExtrudeDistance => ("Extrude distance", None),
-        ExpressionSlot::ExtrudeEndOffset => ("Extrude end offset", None),
-        ExpressionSlot::DatumAngle => ("Datum plane angle", None),
-        ExpressionSlot::DatumOffset => ("Datum plane offset", None),
-        ExpressionSlot::FilletRadius => ("Fillet radius", None),
-        ExpressionSlot::FilletEndRadius => ("Fillet end radius", None),
-        ExpressionSlot::RibThickness => ("Rib thickness", None),
-        ExpressionSlot::RibDraft => ("Rib draft", None),
-        ExpressionSlot::BossDiameter => ("Boss diameter", None),
-        ExpressionSlot::BossBore => ("Boss bore", None),
-        ExpressionSlot::BossDraft => ("Boss draft", None),
-        ExpressionSlot::BossFillet => ("Boss fillet", None),
-        ExpressionSlot::BossHeight => ("Boss height", None),
-        ExpressionSlot::HoleDiameter => ("Hole diameter", None),
-        ExpressionSlot::HoleDepth => ("Hole depth", None),
-        ExpressionSlot::HoleTipAngle => ("Hole tip angle", None),
-        ExpressionSlot::HoleHeadDiameter => ("Hole head diameter", None),
-        ExpressionSlot::HoleHeadDepth => ("Hole head depth", None),
-        ExpressionSlot::HoleHeadAngle => ("Hole head angle", None),
-        ExpressionSlot::PatternCount => ("Pattern count", None),
-        ExpressionSlot::PatternRowCount => ("Pattern row count", None),
-        ExpressionSlot::PatternRowSpacing => ("Pattern row spacing", None),
-        ExpressionSlot::PatternSpacing => ("Pattern spacing", None),
-        ExpressionSlot::PatternAngle => ("Pattern angle", None),
-        ExpressionSlot::PipeDiameter => ("Pipe diameter", None),
-        ExpressionSlot::PipeThickness => ("Wall thickness", None),
-        ExpressionSlot::BendRadius => ("Bend radius", None),
-        ExpressionSlot::PointRadius { point } => ("Bend radius", Some(point)),
-        ExpressionSlot::PointX { point } => ("Point X", Some(point)),
-        ExpressionSlot::PointY { point } => ("Point Y", Some(point)),
-        ExpressionSlot::PointZ { point } => ("Point Z", Some(point)),
-        ExpressionSlot::HelixPitch => ("Helix pitch", None),
-        ExpressionSlot::HelixTurns => ("Helix turns", None),
-        ExpressionSlot::MoveX => ("Move x", None),
-        ExpressionSlot::MoveY => ("Move y", None),
-        ExpressionSlot::MoveZ => ("Move z", None),
-        ExpressionSlot::MoveAngle => ("Move angle", None),
-        ExpressionSlot::DraftAngle => ("Draft angle", None),
-        ExpressionSlot::MoveFacesDistance => ("Move faces distance", None),
-        ExpressionSlot::SnapX => ("Snap X", None),
-        ExpressionSlot::SnapY => ("Snap Y", None),
-        ExpressionSlot::SnapDirection => ("Snap direction", None),
-        ExpressionSlot::SnapLength => ("Snap length", None),
-        ExpressionSlot::SnapThickness => ("Snap thickness", None),
-        ExpressionSlot::SnapWidth => ("Snap width", None),
-        ExpressionSlot::SnapReach => ("Snap reach", None),
-        ExpressionSlot::SnapEntry => ("Snap entry", None),
-        ExpressionSlot::SnapRelease => ("Snap release", None),
-        ExpressionSlot::SnapClearance => ("Snap clearance", None),
-        ExpressionSlot::SnapCount => ("Snap count", None),
-        ExpressionSlot::SnapPitch => ("Snap pitch", None),
-        ExpressionSlot::GridSize => ("Grid size", None),
-        ExpressionSlot::GridWall => ("Grid wall", None),
-        ExpressionSlot::GridMargin => ("Grid margin", None),
-        ExpressionSlot::GridDepth => ("Grid depth", None),
-        ExpressionSlot::JointCount => ("Joint count", None),
-        ExpressionSlot::JointWidth => ("Joint width", None),
-        ExpressionSlot::JointClearance => ("Joint clearance", None),
-        ExpressionSlot::JointRadius => ("Joint radius", None),
-        ExpressionSlot::LipHeight => ("Lip height", None),
-        ExpressionSlot::LipThickness => ("Lip thickness", None),
-        ExpressionSlot::LipClearance => ("Lip clearance", None),
-        ExpressionSlot::LipDraft => ("Lip draft", None),
-        ExpressionSlot::LipFillet => ("Lip fillet", None),
-        ExpressionSlot::ShellThickness => ("Shell thickness", None),
-        ExpressionSlot::ChamferDistance => ("Chamfer distance", None),
-        ExpressionSlot::RevolveAngle => ("Revolve angle", None),
-        ExpressionSlot::SketchCount { constraint } => ("Count", Some(constraint)),
-        ExpressionSlot::SketchRows { constraint } => ("Rows", Some(constraint)),
-        ExpressionSlot::SketchStepX { constraint } => ("X step", Some(constraint)),
-        ExpressionSlot::SketchStepY { constraint } => ("Y step", Some(constraint)),
-        ExpressionSlot::SketchStepAngle { constraint } => ("Angle step", Some(constraint)),
-        ExpressionSlot::BoltDiameter { constraint } => ("Bolt circle diameter", Some(constraint)),
-        ExpressionSlot::Distance { constraint } => ("Distance", Some(constraint)),
-        ExpressionSlot::Radius { constraint } => ("Radius", Some(constraint)),
-        ExpressionSlot::DirectedAngle { constraint } => ("Directed angle", Some(constraint)),
-        ExpressionSlot::FixedX { constraint } => ("Fixed X", Some(constraint)),
-        ExpressionSlot::FixedY { constraint } => ("Fixed Y", Some(constraint)),
+        ExpressionSlot::ExtrudeDistance => (tr!(lang, "Extrude distance"), None),
+        ExpressionSlot::ExtrudeEndOffset => (tr!(lang, "Extrude end offset"), None),
+        ExpressionSlot::DatumAngle => (tr!(lang, "Datum plane angle"), None),
+        ExpressionSlot::DatumOffset => (tr!(lang, "Datum plane offset"), None),
+        ExpressionSlot::FilletRadius => (tr!(lang, "Fillet radius"), None),
+        ExpressionSlot::FilletEndRadius => (tr!(lang, "Fillet end radius"), None),
+        ExpressionSlot::RibThickness => (tr!(lang, "Rib thickness"), None),
+        ExpressionSlot::RibDraft => (tr!(lang, "Rib draft"), None),
+        ExpressionSlot::BossDiameter => (tr!(lang, "Boss diameter"), None),
+        ExpressionSlot::BossBore => (tr!(lang, "Boss bore"), None),
+        ExpressionSlot::BossDraft => (tr!(lang, "Boss draft"), None),
+        ExpressionSlot::BossFillet => (tr!(lang, "Boss fillet"), None),
+        ExpressionSlot::BossHeight => (tr!(lang, "Boss height"), None),
+        ExpressionSlot::HoleDiameter => (tr!(lang, "Hole diameter"), None),
+        ExpressionSlot::HoleDepth => (tr!(lang, "Hole depth"), None),
+        ExpressionSlot::HoleTipAngle => (tr!(lang, "Hole tip angle"), None),
+        ExpressionSlot::HoleHeadDiameter => (tr!(lang, "Hole head diameter"), None),
+        ExpressionSlot::HoleHeadDepth => (tr!(lang, "Hole head depth"), None),
+        ExpressionSlot::HoleHeadAngle => (tr!(lang, "Hole head angle"), None),
+        ExpressionSlot::PatternCount => (tr!(lang, "Pattern count"), None),
+        ExpressionSlot::PatternRowCount => (tr!(lang, "Pattern row count"), None),
+        ExpressionSlot::PatternRowSpacing => (tr!(lang, "Pattern row spacing"), None),
+        ExpressionSlot::PatternSpacing => (tr!(lang, "Pattern spacing"), None),
+        ExpressionSlot::PatternAngle => (tr!(lang, "Pattern angle"), None),
+        ExpressionSlot::PipeDiameter => (tr!(lang, "Pipe diameter"), None),
+        ExpressionSlot::PipeThickness => (tr!(lang, "Wall thickness"), None),
+        ExpressionSlot::BendRadius => (tr!(lang, "Bend radius"), None),
+        ExpressionSlot::PointRadius { point } => (tr!(lang, "Bend radius"), Some(point)),
+        ExpressionSlot::PointX { point } => (tr!(lang, "Point X"), Some(point)),
+        ExpressionSlot::PointY { point } => (tr!(lang, "Point Y"), Some(point)),
+        ExpressionSlot::PointZ { point } => (tr!(lang, "Point Z"), Some(point)),
+        ExpressionSlot::HelixPitch => (tr!(lang, "Helix pitch"), None),
+        ExpressionSlot::HelixTurns => (tr!(lang, "Helix turns"), None),
+        ExpressionSlot::MoveX => (tr!(lang, "Move x"), None),
+        ExpressionSlot::MoveY => (tr!(lang, "Move y"), None),
+        ExpressionSlot::MoveZ => (tr!(lang, "Move z"), None),
+        ExpressionSlot::MoveAngle => (tr!(lang, "Move angle"), None),
+        ExpressionSlot::DraftAngle => (tr!(lang, "Draft angle"), None),
+        ExpressionSlot::MoveFacesDistance => (tr!(lang, "Move faces distance"), None),
+        ExpressionSlot::SnapX => (tr!(lang, "Snap X"), None),
+        ExpressionSlot::SnapY => (tr!(lang, "Snap Y"), None),
+        ExpressionSlot::SnapDirection => (tr!(lang, "Snap direction"), None),
+        ExpressionSlot::SnapLength => (tr!(lang, "Snap length"), None),
+        ExpressionSlot::SnapThickness => (tr!(lang, "Snap thickness"), None),
+        ExpressionSlot::SnapWidth => (tr!(lang, "Snap width"), None),
+        ExpressionSlot::SnapReach => (tr!(lang, "Snap reach"), None),
+        ExpressionSlot::SnapEntry => (tr!(lang, "Snap entry"), None),
+        ExpressionSlot::SnapRelease => (tr!(lang, "Snap release"), None),
+        ExpressionSlot::SnapClearance => (tr!(lang, "Snap clearance"), None),
+        ExpressionSlot::SnapCount => (tr!(lang, "Snap count"), None),
+        ExpressionSlot::SnapPitch => (tr!(lang, "Snap pitch"), None),
+        ExpressionSlot::GridSize => (tr!(lang, "Grid size"), None),
+        ExpressionSlot::GridWall => (tr!(lang, "Grid wall"), None),
+        ExpressionSlot::GridMargin => (tr!(lang, "Grid margin"), None),
+        ExpressionSlot::GridDepth => (tr!(lang, "Grid depth"), None),
+        ExpressionSlot::JointCount => (tr!(lang, "Joint count"), None),
+        ExpressionSlot::JointWidth => (tr!(lang, "Joint width"), None),
+        ExpressionSlot::JointClearance => (tr!(lang, "Joint clearance"), None),
+        ExpressionSlot::JointRadius => (tr!(lang, "Joint radius"), None),
+        ExpressionSlot::LipHeight => (tr!(lang, "Lip height"), None),
+        ExpressionSlot::LipThickness => (tr!(lang, "Lip thickness"), None),
+        ExpressionSlot::LipClearance => (tr!(lang, "Lip clearance"), None),
+        ExpressionSlot::LipDraft => (tr!(lang, "Lip draft"), None),
+        ExpressionSlot::LipFillet => (tr!(lang, "Lip fillet"), None),
+        ExpressionSlot::ShellThickness => (tr!(lang, "Shell thickness"), None),
+        ExpressionSlot::ChamferDistance => (tr!(lang, "Chamfer distance"), None),
+        ExpressionSlot::RevolveAngle => (tr!(lang, "Revolve angle"), None),
+        ExpressionSlot::SketchCount { constraint } => (tr!(lang, "Count"), Some(constraint)),
+        ExpressionSlot::SketchRows { constraint } => (tr!(lang, "Rows"), Some(constraint)),
+        ExpressionSlot::SketchStepX { constraint } => (tr!(lang, "X step"), Some(constraint)),
+        ExpressionSlot::SketchStepY { constraint } => (tr!(lang, "Y step"), Some(constraint)),
+        ExpressionSlot::SketchStepAngle { constraint } => (
+            Text::new("Angle step", "Угловой шаг").get(lang),
+            Some(constraint),
+        ),
+        ExpressionSlot::BoltDiameter { constraint } => (
+            Text::new("Bolt circle diameter", "Диаметр окружности").get(lang),
+            Some(constraint),
+        ),
+        ExpressionSlot::Distance { constraint } => (tr!(lang, "Distance"), Some(constraint)),
+        ExpressionSlot::Radius { constraint } => (tr!(lang, "Radius"), Some(constraint)),
+        ExpressionSlot::DirectedAngle { constraint } => (
+            Text::new("Directed angle", "Направленный угол").get(lang),
+            Some(constraint),
+        ),
+        ExpressionSlot::FixedX { constraint } => {
+            (Text::new("Fixed X", "Фикс. X").get(lang), Some(constraint))
+        }
+        ExpressionSlot::FixedY { constraint } => {
+            (Text::new("Fixed Y", "Фикс. Y").get(lang), Some(constraint))
+        }
     };
     let Some(id) = constraint else {
         return label.into();
@@ -132,5 +153,6 @@ pub(super) fn slot(source: &Source, object: ObjectId, slot: ExpressionSlot) -> S
             ferritecad_document::SketchLabels::from_parts(&sketch.curves, &[], source.sketch_units);
         return format!("{label} · {}", labels.rule(&constraint.rule));
     }
-    format!("{label} – missing constraint")
+    let missing = Text::new("missing constraint", "отсутствующее ограничение").get(lang);
+    format!("{label} – {missing}")
 }

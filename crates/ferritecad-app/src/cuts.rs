@@ -44,6 +44,7 @@ impl Subject {
         &self,
         cut: CircularCut,
         end: ferritecad_document::EndCondition,
+        lang: ferritecad_ui::Language,
     ) -> Result<Vec<ferritecad_document::EditChange>> {
         match self {
             Self::Add {
@@ -57,6 +58,7 @@ impl Subject {
                 *sketch,
                 *circle,
                 *feature,
+                lang,
             ),
             Self::Edit(c) => cut.edit(c.saved.as_ref().expect("form has saved cut"), end),
         }
@@ -65,7 +67,7 @@ impl Subject {
 
 #[derive(Debug, Clone)]
 struct Draft {
-    warning: Option<String>,
+    closed_cut: Option<String>,
     inputs: crate::quantity::Inputs,
     names: ferritecad_document::ObjectLabels,
     body_label: String,
@@ -90,13 +92,14 @@ pub(crate) struct Editor {
 }
 
 pub(crate) fn edit_note(ui: &mut egui::Ui, source: &ExtrudeEditSource, id: ObjectId) {
+    let lang = ferritecad_ui::Language::from_ui(ui);
     if let Some(reason) = source
         .cut_features
         .iter()
         .find(|cut| cut.feature == id)
-        .and_then(|cut| cut.refusal.as_deref())
+        .and_then(|cut| cut.refusal.as_ref())
     {
-        ui.label(reason);
+        ui.label(reason.as_str(lang));
     }
 }
 
@@ -229,9 +232,11 @@ impl Editor {
             return false;
         }
         self.draft = Some(Draft {
-            warning: match &subject {
-                Subject::Edit(choice) => source.cut_warning(choice.feature),
-                Subject::Add { .. } => None,
+            closed_cut: match &subject {
+                Subject::Edit(choice) if source.closed_cuts.contains(&choice.feature) => {
+                    Some(source.object_name(choice.feature).to_owned())
+                }
+                _ => None,
             },
             inputs: source.inputs(),
             names: source.model_tree.labels.clone(),
@@ -260,58 +265,89 @@ impl Editor {
         let Some(shown) = draft.subject.shown() else {
             return;
         };
+        use crate::language::tr;
+        let lang = ferritecad_ui::Language::from_ui(ui);
         let editing = shown.editing.is_some();
         let title = if editing {
-            "Edit circular cut"
+            tr!(lang, "Edit circular cut")
         } else {
-            "Add circular cut"
+            tr!(lang, "Add circular cut")
         };
         let unit = draft.inputs.length();
         let panel = Panel::fields(ui, title, running, |ui| {
-            ui.label(format!("Body {}", draft.body_label));
-            ui.small(format!(
-                "Part {}, {} tall",
-                part_outline(&shown.boundary),
-                draft.inputs.units.length(shown.height_mm)
+            ui.label(crate::language::phrases::body_target(
+                lang,
+                &draft.body_label,
             ));
-            ui.small("Centre and radius take numbers only.");
-            for (label, field) in [
-                (format!("Centre X ({unit}):"), &mut draft.typed.center_x),
-                (format!("Centre Y ({unit}):"), &mut draft.typed.center_y),
-                (format!("Radius ({unit}):"), &mut draft.typed.radius),
+            ui.small(match lang {
+                ferritecad_ui::Language::English => format!(
+                    "Part {}, {} tall",
+                    part_outline(&shown.boundary, lang),
+                    draft.inputs.units.length(shown.height_mm)
+                ),
+                ferritecad_ui::Language::Russian => format!(
+                    "Деталь: {}, высота {}",
+                    part_outline(&shown.boundary, lang),
+                    draft.inputs.units.length(shown.height_mm)
+                ),
+            });
+            ui.small(tr!(lang, "Centre and radius take numbers only."));
+            for (salt, label, field) in [
+                (
+                    "cut-center-x",
+                    format!("{} ({unit}):", tr!(lang, "Centre X")),
+                    &mut draft.typed.center_x,
+                ),
+                (
+                    "cut-center-y",
+                    format!("{} ({unit}):", tr!(lang, "Centre Y")),
+                    &mut draft.typed.center_y,
+                ),
+                (
+                    "cut-radius",
+                    format!("{} ({unit}):", tr!(lang, "Radius")),
+                    &mut draft.typed.radius,
+                ),
             ] {
                 ui.horizontal(|ui| {
                     ui.label(&label);
                     ui.add(ferritecad_ui::number(
                         egui::TextEdit::singleline(field)
-                            .id_salt(label)
-                            .desired_width(110.),
+                            .id_salt(salt)
+                            .desired_width(86.),
                     ));
                 });
             }
             ui.horizontal(|ui| {
-                ui.label("End:");
-                ui.radio_value(&mut draft.typed.through_all, false, "Blind depth");
-                ui.radio_value(&mut draft.typed.through_all, true, "Through all");
+                ui.label(format!("{}:", tr!(lang, "End")));
+                ui.radio_value(
+                    &mut draft.typed.through_all,
+                    false,
+                    tr!(lang, "Blind depth"),
+                );
+                ui.radio_value(&mut draft.typed.through_all, true, tr!(lang, "Through all"));
             });
             ui.horizontal(|ui| {
-                ui.label(format!("Depth ({unit}):"));
+                ui.label(format!("{} ({unit}):", tr!(lang, "Depth")));
                 ui.add_enabled(
                     !draft.typed.through_all,
                     egui::TextEdit::singleline(&mut draft.typed.depth)
-                        .id_salt(format!("Depth ({unit}):"))
-                        .desired_width(110.),
+                        .id_salt("cut-depth")
+                        .desired_width(86.),
                 );
             });
             if draft.typed.through_all {
-                ui.small(
-                    "Through all has no depth: its length follows the target along the \
-                             sketch normal at every rebuild.",
-                );
+                ui.small(tr!(
+                    lang,
+                    "Through all has no depth: its length follows the target along the sketch normal at every rebuild."
+                ));
             }
 
-            ui.collapsing("Cut details", |ui| {
-                ui.label("The tool starts on the base XY plane and cuts along its normal (+Z).");
+            ui.collapsing(tr!(lang, "Cut details"), |ui| {
+                ui.label(tr!(
+                    lang,
+                    "The tool starts on the base XY plane and cuts along its normal (+Z)."
+                ));
                 crate::references::link(
                     ui,
                     draft.names.get(shown.plane),
@@ -320,8 +356,15 @@ impl Editor {
                     },
                     false,
                 );
-                ui.small(format!("Modifies {}", draft.names.get(shown.modifies)));
-                ui.collapsing("Identifiers", |ui| {
+                ui.small(match lang {
+                    ferritecad_ui::Language::English => {
+                        format!("Modifies {}", draft.names.get(shown.modifies))
+                    }
+                    ferritecad_ui::Language::Russian => {
+                        format!("Изменяет: {}", draft.names.get(shown.modifies))
+                    }
+                });
+                ui.collapsing(tr!(lang, "Identifiers"), |ui| {
                     ui.monospace(shown.plane.to_string());
                     ui.monospace(shown.modifies.to_string());
                     if let Some(editing) = &shown.editing {
@@ -332,29 +375,36 @@ impl Editor {
                 });
                 match &shown.editing {
                     None => {
-                        ui.label(
-                            "A Blind depth equal to the part's height cuts through it; less \
-                             leaves a pocket opening on the base side. Through all stays \
-                             through whatever height the part is later given.",
-                        );
+                        ui.label(tr!(
+                            lang,
+                            "A Blind depth equal to the part's height cuts through it; less leaves a pocket opening on the base side. Through all stays through whatever height the part is later given."
+                        ));
                     }
                     Some(editing) => {
                         ui.label(draft.edit_label.as_deref().expect("saved cut"));
-                        if let Some(warning) = &draft.warning {
-                            ui.colored_label(ui.visuals().warn_fg_color, warning);
+                        if let Some(name) = &draft.closed_cut {
+                            ui.colored_label(
+                                ui.visuals().warn_fg_color,
+                                crate::language::phrases::closed_cut_warning(lang, name),
+                            );
                         }
-                        ui.small(format!(
-                            "Saved: circle ({}, {}) r{} {} – {}",
-                            crate::quantity::shown(editing.center_mm[0], unit),
-                            crate::quantity::shown(editing.center_mm[1], unit),
-                            crate::quantity::shown(editing.radius_mm, unit),
-                            describe(editing.extent, draft.inputs.units),
-                            if editing.leaves_a_floor {
-                                "a pocket with a floor"
-                            } else {
-                                "a hole through the part"
-                            },
-                        ));
+                        let floor = if editing.leaves_a_floor {
+                            tr!(lang, "a pocket with a floor")
+                        } else {
+                            tr!(lang, "a hole through the part")
+                        };
+                        let x = crate::quantity::shown(editing.center_mm[0], unit);
+                        let y = crate::quantity::shown(editing.center_mm[1], unit);
+                        let r = crate::quantity::shown(editing.radius_mm, unit);
+                        let extent = describe(editing.extent, draft.inputs.units, lang);
+                        ui.small(match lang {
+                            ferritecad_ui::Language::English => {
+                                format!("Saved: circle ({x}, {y}) r{r} {extent} – {floor}")
+                            }
+                            ferritecad_ui::Language::Russian => {
+                                format!("Сохранено: окружность ({x}, {y}) r{r}, {extent} – {floor}")
+                            }
+                        });
                     }
                 }
             });
@@ -371,7 +421,7 @@ impl Editor {
                     || *end != prior.cut.end_condition
             })
         });
-        let valid = parsed.and_then(|(cut, end)| draft.subject.changes(cut, end));
+        let valid = parsed.and_then(|(cut, end)| draft.subject.changes(cut, end, lang));
         let allowed = if editing {
             self.can_apply
         } else {
@@ -387,7 +437,10 @@ impl Editor {
                 if let Err(error) = &valid {
                     ui.colored_label(ui.visuals().error_fg_color, draft.inputs.units.error(error));
                 } else if !differs {
-                    ui.small("These are the stored numbers and end: there is nothing to apply.");
+                    ui.small(tr!(
+                        lang,
+                        "These are the stored numbers and end: there is nothing to apply."
+                    ));
                 }
                 message(ui, None, Some(&self.outcome));
             },
@@ -415,8 +468,18 @@ impl Editor {
 /// The part as the catalogue read it. A rectangle is named by its size; any
 /// other outline by its Lines and area, with the box around it named as
 /// bounds and never as the part.
-pub(crate) fn part_outline(boundary: &[[f64; 2]]) -> String {
-    format!("stored outline of {} Lines", boundary.len())
+pub(crate) fn part_outline(boundary: &[[f64; 2]], lang: ferritecad_ui::Language) -> String {
+    match lang {
+        ferritecad_ui::Language::English => format!("stored outline of {} Lines", boundary.len()),
+        ferritecad_ui::Language::Russian => {
+            let n = boundary.len();
+            let word = match ferritecad_ui::plural_ru(n as u64) {
+                ferritecad_ui::PluralRu::One => "отрезка",
+                ferritecad_ui::PluralRu::Few | ferritecad_ui::PluralRu::Many => "отрезков",
+            };
+            format!("сохранённый контур из {n} {word}")
+        }
+    }
 }
 
 /// What the open form says about the part, whichever operation it is for.
@@ -484,10 +547,20 @@ impl Subject {
 }
 
 /// How a form names one Cut's end: a depth, or through all.
-fn describe(extent: CutExtent, units: ferritecad_document::SketchUnits) -> String {
-    match extent {
-        CutExtent::Blind { depth_mm } => format!("cut {} deep", units.length(depth_mm)),
-        CutExtent::ThroughAll => "cut through all".to_owned(),
+fn describe(
+    extent: CutExtent,
+    units: ferritecad_document::SketchUnits,
+    lang: ferritecad_ui::Language,
+) -> String {
+    match (lang, extent) {
+        (ferritecad_ui::Language::English, CutExtent::Blind { depth_mm }) => {
+            format!("cut {} deep", units.length(depth_mm))
+        }
+        (ferritecad_ui::Language::English, CutExtent::ThroughAll) => "cut through all".to_owned(),
+        (ferritecad_ui::Language::Russian, CutExtent::Blind { depth_mm }) => {
+            format!("вырез глубиной {}", units.length(depth_mm))
+        }
+        (ferritecad_ui::Language::Russian, CutExtent::ThroughAll) => "сквозной вырез".to_owned(),
     }
 }
 

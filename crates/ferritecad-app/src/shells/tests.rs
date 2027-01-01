@@ -148,7 +148,12 @@ fn pick(w: &mut Window, ui: &mut Ui, reference: EntityReference) {
     let v = Some(version(w));
     w.creates.sketch.shells.picker().expect("picker").receive(
         Kind::Face,
-        Kind::Face.pick(v, v, Some(scene.faces.of(face, &scene.snapshot))),
+        Kind::Face.pick(
+            v,
+            v,
+            Some(scene.faces.of(face, &scene.snapshot)),
+            ferritecad_ui::Language::English,
+        ),
     );
     ui.settle(w);
 }
@@ -407,7 +412,7 @@ fn native_edit_switches_direction_and_opens_or_closes_in_one_transaction() {
                 .form
                 .as_ref()
                 .expect("draft")
-                .changes()
+                .changes(ferritecad_ui::Language::English)
                 .expect("unchanged")
                 .is_empty()
         );
@@ -433,7 +438,11 @@ fn native_edit_switches_direction_and_opens_or_closes_in_one_transaction() {
                 .as_ref()
                 .expect("changed draft");
             assert!(!form.unchanged());
-            assert_eq!(form.changes().expect("direction only"), expected);
+            assert_eq!(
+                form.changes(ferritecad_ui::Language::English)
+                    .expect("direction only"),
+                expected
+            );
         }
         let faces = if opening {
             pick(&mut w, &mut ui, f.top);
@@ -771,9 +780,13 @@ fn clear_forms_12_edit_wall_and_switch_between_step_and_whole_part() {
     ui.type_value(&mut w, "2", "3");
     let step = crate::sessions::preview::tests::compute(&mut w, &mut ui).expect("wall preview");
     ui.press(&mut w, "Whole part", false);
-    input.sync(&mut w.creates.sketch, &mut w.sessions, &scene, |_, _| {
-        panic!("whole part needs no picking scene")
-    });
+    input.sync(
+        &mut w.creates.sketch,
+        &mut w.sessions,
+        &scene,
+        ferritecad_ui::Language::English,
+        |_, _| panic!("whole part needs no picking scene"),
+    );
     assert!(!input.active());
     crate::edge_selection::update(
         &mut w.creates.sketch,

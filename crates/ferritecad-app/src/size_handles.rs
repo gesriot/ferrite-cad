@@ -36,7 +36,7 @@ pub(crate) enum Anchor {
 }
 
 pub(crate) struct Field<'a> {
-    pub label: &'static str,
+    pub label: ferritecad_ui::Text,
     pub text: &'a mut String,
     pub unit: Unit,
     pub saved: Option<&'a ferritecad_document::Expression>,
@@ -46,7 +46,7 @@ pub(crate) struct Field<'a> {
 
 impl<'a> Field<'a> {
     pub(crate) fn length(
-        label: &'static str,
+        label: ferritecad_ui::Text,
         field: &'a mut crate::feature_field::Field,
         anchor: Anchor,
         refusal: &'a mut Option<String>,

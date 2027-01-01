@@ -265,6 +265,7 @@ impl Arrow {
             if editable { color } else { INK },
             Stroke::new(1.5, if editable { INK } else { color }),
         );
+        let lang = ferritecad_ui::Language::of(p.ctx());
         let label = if editable {
             let mut value = ferritecad_types::display_value(f.number().unwrap_or_default(), f.unit);
             if matches!(f.anchor, Anchor::Snap(_)) {
@@ -274,11 +275,17 @@ impl Arrow {
                 let scale = 10_f64.powi(places);
                 value = (value * scale).round() / scale + 0.;
             }
-            format!("{}  {value} {}", f.label, f.unit)
+            format!("{}  {value} {}", f.label.get(lang), f.unit)
         } else if hot {
-            "Formula · Edit the field to change it".into()
+            ferritecad_ui::Text::new(
+                "Formula · Edit the field to change it",
+                "Формула · Измените значение в поле",
+            )
+            .get(lang)
+            .into()
         } else {
-            format!("{} · Formula", f.label)
+            let formula = ferritecad_ui::Text::new("Formula", "Формула").get(lang);
+            format!("{} · {formula}", f.label.get(lang))
         };
         let galley = p.layout(label, egui::FontId::proportional(13.), color, 190.);
         let size = galley.size() + vec2(12., 6.);

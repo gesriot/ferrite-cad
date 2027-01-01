@@ -67,7 +67,7 @@ impl Panel {
             .auto_shrink([false, true])
             .show(ui, |ui| {
                 ui.set_max_width((size.x - 16.).max(32.));
-                ui.spacing_mut().text_edit_width = (ui.available_width() - 110.).clamp(56., 140.);
+                ui.spacing_mut().text_edit_width = (ui.available_width() - 110.).clamp(60., 140.);
                 let key = focus_id(ui);
                 let focus = ui.data_mut(|d| d.remove_temp::<bool>(key)).unwrap_or(false);
                 ui.add_enabled_ui(!running, |ui| {
@@ -107,6 +107,7 @@ impl Panel {
         enabled: bool,
         message: impl FnOnce(&mut Ui),
     ) -> Action {
+        let lang = ferritecad_ui::Language::from_ui(ui);
         ui.separator();
         preview.checkbox(ui);
         egui::ScrollArea::vertical()
@@ -115,7 +116,7 @@ impl Panel {
             .auto_shrink([false, true])
             .show(ui, |ui| {
                 if self.running {
-                    ui.label("Working…");
+                    ui.label(crate::language::tr!(lang, "Working…"));
                 } else {
                     preview.show(ui, expected, changes);
                     message(ui);
@@ -128,14 +129,23 @@ impl Panel {
         }
         ui.horizontal(|ui| {
             if ui
-                .add_enabled(!self.running && enabled, egui::Button::new("Apply"))
-                .on_hover_text("Enter applies the current values. Escape cancels.")
+                .add_enabled(
+                    !self.running && enabled,
+                    egui::Button::new(crate::language::tr!(lang, "Apply")),
+                )
+                .on_hover_text(crate::language::tr!(
+                    lang,
+                    "Enter applies the current values. Escape cancels."
+                ))
                 .clicked()
             {
                 action = Action::Apply;
             }
             if ui
-                .add_enabled(!self.running, egui::Button::new("Cancel"))
+                .add_enabled(
+                    !self.running,
+                    egui::Button::new(crate::language::tr!(lang, "Cancel")),
+                )
                 .clicked()
             {
                 action = Action::Cancel;
@@ -167,17 +177,20 @@ pub(crate) fn message(
 /// The support normal points out of a face. Holes use the opposite
 /// convention to bosses and extrusions in the document.
 pub(crate) fn direction(ui: &mut Ui, reversed: &mut bool, on_face: bool, drill: bool) -> bool {
+    let lang = ferritecad_ui::Language::from_ui(ui);
     ui.horizontal_wrapped(|ui| {
-        let flip = ui.button("Flip direction").clicked();
+        let flip = ui
+            .button(crate::language::tr!(lang, "Flip direction"))
+            .clicked();
         if flip {
             *reversed = !*reversed;
         }
         let inward = *reversed != drill;
         ui.label(match (on_face, inward) {
-            (true, true) => "Into part",
-            (true, false) => "Out of part",
-            (false, true) => "Against normal",
-            (false, false) => "Along normal",
+            (true, true) => crate::language::tr!(lang, "Into part"),
+            (true, false) => crate::language::tr!(lang, "Out of part"),
+            (false, true) => crate::language::tr!(lang, "Against normal"),
+            (false, false) => crate::language::tr!(lang, "Along normal"),
         });
         flip
     })
@@ -186,21 +199,30 @@ pub(crate) fn direction(ui: &mut Ui, reversed: &mut bool, on_face: bool, drill: 
 
 /// Keep the engine's full explanation in Identifiers. Only an editor with
 /// a direction button can offer this recovery.
-pub(crate) fn direction_refusal(text: &str) -> Option<&'static str> {
+pub(crate) fn direction_refusal(lang: ferritecad_ui::Language, text: &str) -> Option<&'static str> {
     if text.contains("a drill point produced no hole face") {
-        Some("No material on this side. Flip direction to drill into the part.")
+        Some(crate::language::tr!(
+            lang,
+            "No material on this side. Flip direction to drill into the part."
+        ))
     } else if text.contains("the cut removes no material")
         || text.contains("nothing ahead of the sketch plane")
         || text.contains("nothing next ahead of the sketch plane")
     {
-        Some("No material on this side. Flip direction or check the cut depth.")
+        Some(crate::language::tr!(
+            lang,
+            "No material on this side. Flip direction or check the cut depth."
+        ))
     } else if text.contains("needs a supporting face under its centre")
         || text.contains("needs a supporting face under each post")
         || text.contains("a boss is detached")
         || text.contains("lost its outer wall")
         || text.contains("no room above the root")
     {
-        Some("The boss cannot join the part on this side. Flip direction or check its position.")
+        Some(crate::language::tr!(
+            lang,
+            "The boss cannot join the part on this side. Flip direction or check its position."
+        ))
     } else {
         None
     }

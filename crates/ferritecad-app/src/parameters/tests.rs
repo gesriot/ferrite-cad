@@ -95,6 +95,7 @@ fn availability(window: &Window, confirming: bool) -> commands::Availability {
         &crate::exports::Exports::default(),
         &window.input,
         confirming,
+        ferritecad_ui::Language::English,
     )
 }
 
@@ -117,6 +118,7 @@ fn launch(window: &mut Window, command: Command) -> Result<Launch, String> {
         &crate::exports::Exports::default(),
         &window.input,
         false,
+        ferritecad_ui::Language::English,
     )
 }
 
@@ -140,6 +142,7 @@ fn apply_observing(
             available,
             window.scene.edit_source.as_ref().expect("source"),
             request,
+            ferritecad_ui::Language::English,
             move |_, reply| {
                 tx.send(reply).expect("reply");
             },
@@ -166,7 +169,7 @@ fn apply_observing(
         address,
         accepted,
         window.scene.edit_source.as_ref(),
-        window.sessions.outcome(),
+        window.sessions.outcome(ferritecad_ui::Language::English),
     );
     if let Some(error) = kernel_error {
         assert_eq!(
@@ -185,7 +188,10 @@ fn apply_observing(
                 .as_ref()
                 .expect("field refusal")
                 .1,
-            window.sessions.outcome().saved()
+            window
+                .sessions
+                .outcome(ferritecad_ui::Language::English)
+                .saved()
         );
     }
     accepted
@@ -276,7 +282,7 @@ fn parameters_catalogue_exception_checks_both_command_and_kind_then_operation() 
         assert_eq!(allowed, Ok(Access::Parameters { operation: Ok(()) }));
         let is_parameter = parameter(source, id).is_some();
         for command in all {
-            let offered = commands::offers(source, row, allowed);
+            let offered = commands::offers(source, row, allowed, ferritecad_ui::Language::English);
             if let Some(offer) = offered.iter().find(|offer| offer.command == command) {
                 assert_eq!(
                     offer.available.is_ok(),
@@ -425,7 +431,12 @@ fn accepted_parameter_steps_keep_the_form_and_only_reset_the_submitted_field() {
         assert!(draft.add_name.is_empty() && draft.add_text.is_empty());
     }
     assert_eq!(
-        words::value(Default::default(), 30_f64.to_radians(), Dimension::Angle),
+        words::value(
+            Default::default(),
+            30_f64.to_radians(),
+            Dimension::Angle,
+            ferritecad_ui::Language::English
+        ),
         "30°"
     );
 }
@@ -780,7 +791,14 @@ fn parameters_park_with_their_tab_and_keep_the_existing_close_undo_checkpoint_gu
     );
     let current = w.sessions.export_source().expect("snapshot");
     assert_eq!(
-        crate::checkpoints::availability(true, form_open, Some(&current), "test").create,
+        crate::checkpoints::availability(
+            true,
+            form_open,
+            Some(&current),
+            "test",
+            ferritecad_ui::Language::English
+        )
+        .create,
         Err(
             "Close the open form first: a checkpoint keeps the accepted model, not a draft.".into()
         )
@@ -827,11 +845,11 @@ fn parameter_apply_checks_the_current_source_and_pending_field_before_sending() 
     let source = w.scene.edit_source.as_mut().expect("source");
     let editor = &mut w.creates.sketch.parameters;
     assert_eq!(
-        editor
-            .draft
-            .as_ref()
-            .expect("form")
-            .can_apply(available, source),
+        editor.draft.as_ref().expect("form").can_apply(
+            available,
+            source,
+            ferritecad_ui::Language::English
+        ),
         Ok(())
     );
     let expected = source.version;
@@ -846,9 +864,14 @@ fn parameter_apply_checks_the_current_source_and_pending_field_before_sending() 
     source.refusal = Some("The accepted source is unavailable.".into());
     assert!(
         editor
-            .apply(&mut w.sessions, available, source, asked(), |_, _| {
-                panic!("source refusal dispatched a request")
-            })
+            .apply(
+                &mut w.sessions,
+                available,
+                source,
+                asked(),
+                ferritecad_ui::Language::English,
+                |_, _| { panic!("source refusal dispatched a request") },
+            )
             .is_none()
     );
     assert_eq!(w.sessions.status, "The accepted source is unavailable.");
@@ -863,9 +886,14 @@ fn parameter_apply_checks_the_current_source_and_pending_field_before_sending() 
     editor.draft.as_mut().expect("form").pending = Some(pending);
     assert!(
         editor
-            .apply(&mut w.sessions, available, source, asked(), |_, _| {
-                panic!("pending field dispatched a second request")
-            })
+            .apply(
+                &mut w.sessions,
+                available,
+                source,
+                asked(),
+                ferritecad_ui::Language::English,
+                |_, _| { panic!("pending field dispatched a second request") },
+            )
             .is_none()
     );
     assert_eq!(w.sessions.status, "Wait for the pending parameter edit.");
@@ -896,7 +924,8 @@ fn parameter_apply_uses_the_catalogue_operation_guard_and_ignores_other_addresse
                 available,
                 w.scene.edit_source.as_ref().expect("source"),
                 asked,
-                |_, _| panic!("held draft dispatched a worker")
+                ferritecad_ui::Language::English,
+                |_, _| panic!("held draft dispatched a worker"),
             )
             .is_none()
     );

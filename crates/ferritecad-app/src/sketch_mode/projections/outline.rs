@@ -23,10 +23,12 @@ impl Links {
         scene: &LiveScene<P>,
         picture: &RenderSnapshot,
         face: FacePickId,
+        lang: ferritecad_ui::Language,
     ) -> Result<Vec<Projection>, String> {
+        use crate::language::tr;
         let definition = picture
             .definition_of_face(face)
-            .ok_or("Pick a model face.")?;
+            .ok_or_else(|| tr!(lang, "Pick a model face."))?;
         let mut sources = Vec::new();
         for ordinal in 0..picture.edge_count() {
             let Some(edge) = picture.edge_of(definition, ordinal) else {
@@ -35,12 +37,12 @@ impl Links {
             if !picture.edge_bounds_face(edge, face) {
                 continue;
             }
-            let (kind, name, _) = self.target(scene, picture, Hovered::Edge(edge))?;
+            let (kind, name, _) = self.target(scene, picture, Hovered::Edge(edge), lang)?;
             // A surviving edge can have an earlier producer than the operation
             // that trimmed it. All edges must come from the pictured result.
             let result = name.feature;
             if self.history.blocked(result) {
-                return Err("The face depends on this sketch.".into());
+                return Err(tr!(lang, "The face depends on this sketch.").into());
             }
             sources.push(Projection {
                 result,
@@ -48,14 +50,20 @@ impl Links {
             });
         }
         if sources.is_empty() {
-            return Err("The face has no named boundary.".into());
+            return Err(tr!(lang, "The face has no named boundary.").into());
         }
         Ok(sources)
     }
 }
 
 impl Boundary {
-    pub(super) fn apply(self, d: &mut Draft, results: Vec<Resolved>) -> Result<(), String> {
+    pub(super) fn apply(
+        self,
+        d: &mut Draft,
+        results: Vec<Resolved>,
+        lang: ferritecad_ui::Language,
+    ) -> Result<(), String> {
+        use crate::language::tr;
         let mut curves = Vec::new();
         for (link, result) in results {
             curves.push(SketchCurve {
@@ -73,12 +81,13 @@ impl Boundary {
         let profile = ferritecad_eval::profile_from_sketch(
             &sketch,
             d.sketch,
-            d.frame().ok_or("Choose a built plane first.")?,
+            d.frame()
+                .ok_or_else(|| tr!(lang, "Choose a built plane first."))?,
         )
         .and_then(|drawing| drawing.profile)
         .map_err(|e| e.to_string())?;
         if profile.regions().len() != 1 {
-            return Err("Choose one planar face with one outer boundary.".into());
+            return Err(tr!(lang, "Choose one planar face with one outer boundary.").into());
         }
         let mut ids = BTreeSet::new();
         if self != Self::Holes {
@@ -94,7 +103,7 @@ impl Boundary {
             );
         }
         if ids.is_empty() {
-            return Err("This face has no holes.".into());
+            return Err(tr!(lang, "This face has no holes.").into());
         }
         let mut next = d.state.clone();
         next.selected.clear();
@@ -109,7 +118,9 @@ impl Boundary {
                     .as_ref()
                     .is_some_and(|p| p.result != source.result)
                 {
-                    return Err("An edge already uses a different feature result.".into());
+                    return Err(
+                        tr!(lang, "An edge already uses a different feature result.").into(),
+                    );
                 }
                 c.construction = false;
                 c.id

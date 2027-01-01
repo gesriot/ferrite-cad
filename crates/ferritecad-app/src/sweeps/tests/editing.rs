@@ -97,20 +97,27 @@ fn every_saved_end_opens_at_its_value_and_returning_to_it_keeps_the_exact_end() 
         assert_eq!(d.distance, distance);
         assert!(d.reversed);
         assert_eq!(d.saved.as_ref().expect("saved").regions, 1);
-        assert_eq!(d.changes(&[]).expect("unchanged"), []);
+        assert_eq!(
+            d.changes(&[], ferritecad_ui::Language::English)
+                .expect("unchanged"),
+            []
+        );
         d.end = if end == End::Symmetric {
             End::Blind
         } else {
             End::Symmetric
         };
         assert!(matches!(
-            d.changes(&[]).expect("different end").as_slice(),
+            d.changes(&[], ferritecad_ui::Language::English)
+                .expect("different end")
+                .as_slice(),
             [EditChange::SetEndCondition { .. }]
         ));
         d.end = end;
         d.reversed = false;
         assert_eq!(
-            d.changes(&[]).expect("only direction"),
+            d.changes(&[], ferritecad_ui::Language::English)
+                .expect("only direction"),
             [EditChange::SetReversed {
                 object: feature.id,
                 reversed: false
@@ -133,13 +140,15 @@ fn a_changed_distance_and_all_extrude_fields_follow_transaction_order() {
         },
     };
     assert_eq!(
-        d.changes(&[]).expect("changed text"),
+        d.changes(&[], ferritecad_ui::Language::English)
+            .expect("changed text"),
         std::slice::from_ref(&end)
     );
     d.operation = SolidOperation::Cut;
     d.reversed = false;
     assert_eq!(
-        d.changes(&[]).expect("ordered fields"),
+        d.changes(&[], ferritecad_ui::Language::English)
+            .expect("ordered fields"),
         [
             EditChange::SetOperation {
                 object: feature.id,
@@ -164,7 +173,8 @@ fn distance_formula_moves_to_symmetric_without_changing_its_source_or_value() {
     assert_eq!(d.distance, "width * 2");
     d.end = End::Symmetric;
     assert_eq!(
-        d.changes(&[]).expect("symmetric"),
+        d.changes(&[], ferritecad_ui::Language::English)
+            .expect("symmetric"),
         [EditChange::SetEndCondition {
             object: feature.id,
             end_condition: EndCondition::Symmetric { distance }
@@ -209,21 +219,30 @@ fn editing_only_the_axis_preserves_partial_radians_and_the_by_angle_variant() {
             let saved = d.saved.as_ref().expect("saved");
             assert_eq!(saved.regions, 0);
 
-            assert_eq!(d.changes(&[]).expect("unchanged"), []);
+            assert_eq!(
+                d.changes(&[], ferritecad_ui::Language::English)
+                    .expect("unchanged"),
+                []
+            );
             d.axis = if axis == line {
                 RevolveAxis::SketchX
             } else {
                 line
             };
             assert_eq!(
-                d.changes(&[]).expect("axis only"),
+                d.changes(&[], ferritecad_ui::Language::English)
+                    .expect("axis only"),
                 [EditChange::SetRevolveAxis {
                     object: feature.id,
                     axis: d.axis
                 }]
             );
             d.axis = axis;
-            assert_eq!(d.changes(&[]).expect("restored axis"), []);
+            assert_eq!(
+                d.changes(&[], ferritecad_ui::Language::English)
+                    .expect("restored axis"),
+                []
+            );
         }
     }
 }
@@ -235,7 +254,8 @@ fn changed_axis_precedes_extent_and_a_saved_angle_can_switch_to_full() {
     d.axis = RevolveAxis::SketchX;
     d.full_turn = false;
     assert_eq!(
-        d.changes(&[]).expect("two changes"),
+        d.changes(&[], ferritecad_ui::Language::English)
+            .expect("two changes"),
         [
             EditChange::SetRevolveAxis {
                 object: feature.id,
@@ -256,7 +276,8 @@ fn changed_axis_precedes_extent_and_a_saved_angle_can_switch_to_full() {
     let mut d = draft(&feature);
     d.full_turn = true;
     assert_eq!(
-        d.changes(&[]).expect("full turn"),
+        d.changes(&[], ferritecad_ui::Language::English)
+            .expect("full turn"),
         [EditChange::SetRevolveExtent {
             object: feature.id,
             extent: RevolveExtent::FullTurn
@@ -278,10 +299,15 @@ fn equivalent_angles_keep_the_saved_extent_and_a_different_angle_replaces_it() {
         let feature = revolve(RevolveAxis::SketchY, extent);
         let mut d = draft(&feature);
         d.angle = "137.500".into();
-        assert_eq!(d.changes(&[]).expect("same angle"), []);
+        assert_eq!(
+            d.changes(&[], ferritecad_ui::Language::English)
+                .expect("same angle"),
+            []
+        );
         d.angle = "137.6".into();
         assert_eq!(
-            d.changes(&[]).expect("changed angle"),
+            d.changes(&[], ferritecad_ui::Language::English)
+                .expect("changed angle"),
             [EditChange::SetRevolveExtent {
                 object: feature.id,
                 extent: RevolveExtent::Partial {
@@ -306,10 +332,15 @@ fn equivalent_distances_keep_the_literal_when_switching_between_blind_and_symmet
         let feature = extrude(initial);
         let mut d = draft(&feature);
         d.distance = "8.0".into();
-        assert_eq!(d.changes(&[]).expect("same length"), []);
+        assert_eq!(
+            d.changes(&[], ferritecad_ui::Language::English)
+                .expect("same length"),
+            []
+        );
         d.end = next;
         assert_eq!(
-            d.changes(&[]).expect("only end changed"),
+            d.changes(&[], ferritecad_ui::Language::English)
+                .expect("only end changed"),
             [EditChange::SetEndCondition {
                 object: feature.id,
                 end_condition: expected,
@@ -327,7 +358,8 @@ fn one_bit_of_distance_is_an_edit() {
     let next = 8_f64.next_up();
     d.distance = next.to_string();
     assert_eq!(
-        d.changes(&[]).expect("adjacent length"),
+        d.changes(&[], ferritecad_ui::Language::English)
+            .expect("adjacent length"),
         [EditChange::SetEndCondition {
             object: feature.id,
             end_condition: EndCondition::Blind {
@@ -355,10 +387,10 @@ fn opened_distances_and_angles_keep_their_source_in_both_unit_systems()
         });
         let mut d = Draft::open(inputs.clone(), &end, None).expect("extrusion");
         assert_eq!(d.distance, (base / length.per_base_unit()).to_string());
-        assert!(d.changes(&[])?.is_empty());
+        assert!(d.changes(&[], ferritecad_ui::Language::English)?.is_empty());
         d.distance = "1/4 in".into();
         assert_eq!(
-            d.changes(&[])?,
+            d.changes(&[], ferritecad_ui::Language::English)?,
             [EditChange::SetEndCondition {
                 object: end.id,
                 end_condition: EndCondition::Blind {
@@ -373,13 +405,13 @@ fn opened_distances_and_angles_keep_their_source_in_both_unit_systems()
             },
         );
         let mut d = Draft::open(inputs, &turn, None).expect("revolution");
-        assert!(d.changes(&[])?.is_empty());
+        assert!(d.changes(&[], ferritecad_ui::Language::English)?.is_empty());
         if angle == Radian {
             assert_eq!(d.angle, "0.12345678901234568");
         }
         d.angle = "1,5 rad".into();
         assert_eq!(
-            d.changes(&[])?,
+            d.changes(&[], ferritecad_ui::Language::English)?,
             [EditChange::SetRevolveExtent {
                 object: turn.id,
                 extent: RevolveExtent::Partial { angle: number(1.5) }

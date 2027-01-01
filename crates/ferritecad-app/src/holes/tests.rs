@@ -182,7 +182,7 @@ fn native_sketch_requires_a_main_point_and_a_solid() -> Result<()> {
             .target
             .as_mut()
             .expect("choose a sketch")
-            .drawing(Some(sketch));
+            .drawing(Some(sketch), ferritecad_ui::Language::English);
         let labels = text(&ui.settle(&mut w));
         assert!(
             labels
@@ -342,7 +342,7 @@ fn native_multiple_bodies_require_a_choice_and_longest_profile_fits() -> Result<
         .find(|o| o.id == id(6))
         .expect("centres");
     assert_eq!(
-        available(&unbuilt, drawing),
+        available(&unbuilt, drawing, ferritecad_ui::Language::English),
         Err("Hole needs a body with a built solid.".into())
     );
     select(&mut w, id(6));
@@ -447,7 +447,7 @@ fn inch_drill_reopens_in_inches_and_matches_an_explicit_cli_edit() -> Result<()>
     assert_eq!(form.diameter.text, (6f64 / 25.4).to_string());
     assert_eq!(form.depth.text, (8f64 / 25.4).to_string());
     assert_eq!(form.tip_angle.text, "118");
-    assert!(form.changes()?.is_empty());
+    assert!(form.changes(ferritecad_ui::Language::English)?.is_empty());
     form.diameter.text = "1/4 in".into();
     form.depth.text = "0,25".into();
     let mut ui = Ui::new(&mut w);

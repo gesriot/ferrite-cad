@@ -83,11 +83,7 @@ const GROUPS: &[Group<Action>] = &[
     ),
 ];
 
-pub(crate) fn shortcuts() -> impl Iterator<Item = (&'static str, &'static str)> {
-    shortcuts_in(Language::English)
-}
-
-pub(crate) fn shortcuts_in(lang: Language) -> impl Iterator<Item = (&'static str, &'static str)> {
+pub(crate) fn shortcuts(lang: Language) -> impl Iterator<Item = (&'static str, &'static str)> {
     GROUPS
         .iter()
         .flat_map(|g| g.1)
@@ -108,7 +104,7 @@ pub(crate) fn shortcuts_in(lang: Language) -> impl Iterator<Item = (&'static str
 }
 
 pub(crate) fn has_key(c: char) -> bool {
-    shortcuts().any(|(key, _)| key.starts_with(c.to_ascii_uppercase()))
+    shortcuts(Language::English).any(|(key, _)| key.starts_with(c.to_ascii_uppercase()))
 }
 
 impl Action {
@@ -368,9 +364,8 @@ impl Action {
                 Some(tr!(lang, "Driving dimensions need a sketch solver.").into())
             }
             Rule(button) => button
-                .rule(&draft.state.curves, &draft.state.selected, solver)
-                .err()
-                .map(|e| phrases::translate_refusal(lang, &e).into_owned()),
+                .rule(&draft.state.curves, &draft.state.selected, solver, lang)
+                .err(),
             Delete if draft.state.selected.is_empty() => {
                 Some(tr!(lang, "Select a curve, point or rule.").into())
             }
@@ -427,16 +422,14 @@ pub(super) fn reference(ui: &egui::Ui, draft: &mut Draft, pressed: bool) -> bool
                 Button::Angle,
             ] {
                 let answer = button
-                    .rule(&draft.state.curves, &draft.state.selected, true)
+                    .rule(&draft.state.curves, &draft.state.selected, true, lang)
                     .and_then(|r| r.as_reference().map_err(|e| e.to_string()));
                 let response =
                     ui.add_enabled(answer.is_ok(), egui::Button::new(button.text().get(lang)));
                 match answer {
                     Ok(rule) if response.clicked() => selected = Some((rule, button)),
                     Err(why) => {
-                        response.on_disabled_hover_text(
-                            phrases::translate_refusal(lang, &why).as_ref(),
-                        );
+                        response.on_disabled_hover_text(why);
                     }
                     _ => {}
                 }

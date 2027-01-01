@@ -61,26 +61,6 @@ use ferritecad_ui::{
     ExportOutcome, OmittedDefinition, PublishedFile, ReplaceChoice, ViewportInput,
 };
 
-/// What the window says while an export is running.
-const EXPORTING: &str = "Exporting…";
-/// And after it has been asked to stop but has not stopped yet.
-const CANCELLING: &str = "Cancelling…";
-/// A published file that is the whole document.
-///
-/// Deliberately without a word of the vocabulary below it: somebody scanning a
-/// window for what went wrong must not find anything here.
-const EXPORTED: &str = "Exported";
-/// A published file that is not the whole document.
-///
-/// Said in the status itself rather than only in the list underneath, because
-/// the list can be scrolled past and this cannot.
-const EXPORTED_WITH_OMISSIONS: &str = "Exported with missing geometry";
-/// An export the user, or an Open, gave up on. No file was published.
-const EXPORT_CANCELLED: &str = "Export cancelled";
-/// An export that could not be done. Whatever was at the destination is still
-/// there, and the model on screen is untouched.
-const EXPORT_FAILED: &str = "Export failed";
-
 /// What the window tells a person when a file appears at the destination
 /// between their choosing it and the writer finishing.
 ///
@@ -225,7 +205,11 @@ pub(crate) enum ExportStatus {
         file: WroteFile,
         omissions: Vec<OmittedWords>,
     },
-    WroteThreeMf(String),
+    WroteThreeMf {
+        destination: String,
+        triangles: usize,
+        open_failed: bool,
+    },
     WroteDxf {
         destination: String,
         paths: usize,
@@ -248,15 +232,13 @@ pub(crate) enum ExportStatus {
     WroteStl {
         complete: bool,
         destination: String,
-        body: String,
+        body: crate::language::Localized,
         triangles: usize,
         bytes: usize,
     },
     /// Given up on. Nothing was published and nothing at the destination
     /// changed.
-    Cancelled {
-        destination: String,
-    },
+    Cancelled { destination: String },
     /// Could not be done. Whatever was at the destination is still there.
     Failed {
         destination: String,
@@ -281,36 +263,75 @@ impl ExportStatus {
     }
 
     /// The line to put in front of the user.
-    fn line(&self) -> String {
+    pub(crate) fn line(&self, lang: ferritecad_ui::Language) -> String {
+        use ferritecad_ui::{Language, PluralRu, plural_ru};
         match self {
             Self::Idle => String::new(),
-            Self::WroteThreeMf(line) => line.clone(),
+            Self::WroteThreeMf {
+                destination,
+                triangles,
+                open_failed,
+            } => {
+                let mut line = match lang {
+                    Language::English => {
+                        format!("Exported 3MF {destination} ({triangles} triangles)")
+                    }
+                    Language::Russian => {
+                        let tri = match plural_ru(*triangles as u64) {
+                            PluralRu::One => "треугольник",
+                            PluralRu::Few => "треугольника",
+                            PluralRu::Many => "треугольников",
+                        };
+                        format!("Экспортирован 3MF {destination} ({triangles} {tri})")
+                    }
+                };
+                if *open_failed {
+                    line.push_str(match lang {
+                        Language::English => " – could not open the default 3MF application.",
+                        Language::Russian => " – не удалось открыть приложение 3MF по умолчанию.",
+                    });
+                }
+                line
+            }
             Self::Running {
                 destination,
                 giving_up: false,
                 ..
-            } => format!("{EXPORTING} {destination}"),
+            } => format!("{} {destination}", crate::language::tr!(lang, "Exporting…")),
             Self::Running {
                 destination,
                 giving_up: true,
                 ..
-            } => format!("{CANCELLING} {destination}"),
-            // The one place the difference between a whole export and a
-            // partial one is decided, and it is decided by whether anything is
-            // missing rather than by anything a caller passed in.
+            } => format!(
+                "{} {destination}",
+                crate::language::tr!(lang, "Cancelling…")
+            ),
             Self::Wrote {
                 destination,
                 omissions,
                 ..
-            } if omissions.is_empty() => format!("{EXPORTED} {destination}"),
-            Self::Wrote { destination, .. } => {
-                format!("{EXPORTED_WITH_OMISSIONS}: {destination}")
+            } if omissions.is_empty() => {
+                format!("{} {destination}", crate::language::tr!(lang, "Exported"))
             }
+            Self::Wrote { destination, .. } => format!(
+                "{}: {destination}",
+                crate::language::tr!(lang, "Exported with missing geometry")
+            ),
             Self::WroteDxf {
                 destination,
                 paths,
                 unit,
-            } => format!("Exported DXF ({paths} paths, {unit}) {destination}"),
+            } => match lang {
+                Language::English => format!("Exported DXF ({paths} paths, {unit}) {destination}"),
+                Language::Russian => {
+                    let word = match plural_ru(*paths as u64) {
+                        PluralRu::One => "контур",
+                        PluralRu::Few => "контура",
+                        PluralRu::Many => "контуров",
+                    };
+                    format!("Экспортирован DXF ({paths} {word}, {unit}) {destination}")
+                }
+            },
             Self::WroteDrawing {
                 destination,
                 views,
@@ -318,44 +339,93 @@ impl ExportStatus {
                 missing,
                 missing_dimensions,
             } => {
-                let warning = if *missing_dimensions > 0 {
-                    format!(" – {missing_dimensions} missing dimensions")
-                } else if *missing == 0 {
-                    String::new()
-                } else {
-                    format!(" – {missing} missing STEP definitions")
-                };
                 let format = if destination.to_ascii_lowercase().ends_with(".pdf") {
                     "PDF"
                 } else {
                     "SVG"
                 };
-                format!("Exported {format} {destination} ({views} views, {bytes} bytes){warning}")
+                match lang {
+                    Language::English => {
+                        let warning = if *missing_dimensions > 0 {
+                            format!(" – {missing_dimensions} missing dimensions")
+                        } else if *missing == 0 {
+                            String::new()
+                        } else {
+                            format!(" – {missing} missing STEP definitions")
+                        };
+                        format!(
+                            "Exported {format} {destination} ({views} views, {bytes} bytes){warning}"
+                        )
+                    }
+                    Language::Russian => {
+                        let warning = if *missing_dimensions > 0 {
+                            format!(" – пропущено размеров: {missing_dimensions}")
+                        } else if *missing == 0 {
+                            String::new()
+                        } else {
+                            format!(" – пропущено деталей STEP: {missing}")
+                        };
+                        let views_word = match plural_ru(*views as u64) {
+                            PluralRu::One => "вид",
+                            PluralRu::Few => "вида",
+                            PluralRu::Many => "видов",
+                        };
+                        let bytes_word = match plural_ru(*bytes as u64) {
+                            PluralRu::One => "байт",
+                            PluralRu::Few => "байта",
+                            PluralRu::Many => "байт",
+                        };
+                        format!(
+                            "Экспортирован {format} {destination} ({views} {views_word}, {bytes} {bytes_word}){warning}"
+                        )
+                    }
+                }
             }
             Self::WroteStep {
                 destination,
                 complete,
                 ..
-            } => {
-                let state = if *complete {
-                    "Exported STEP"
-                } else {
-                    "Partial STEP export"
-                };
-                format!("{state}: {destination}")
-            }
+            } => match (lang, *complete) {
+                (Language::English, true) => format!("Exported STEP: {destination}"),
+                (Language::English, false) => format!("Partial STEP export: {destination}"),
+                (Language::Russian, true) => format!("Экспортирован STEP: {destination}"),
+                (Language::Russian, false) => format!("Частичный экспорт STEP: {destination}"),
+            },
             Self::WroteStl {
                 destination,
                 body,
                 complete: false,
                 ..
-            } => format!("Partial STL export: omitted {body}; no file written to {destination}"),
-            Self::WroteStl { destination, .. } => format!("Exported STL {destination}"),
-            Self::Cancelled { destination } => format!("{EXPORT_CANCELLED}: {destination}"),
+            } => {
+                let body = body.as_str(lang);
+                match lang {
+                    Language::English => {
+                        format!(
+                            "Partial STL export: omitted {body}; no file written to {destination}"
+                        )
+                    }
+                    Language::Russian => {
+                        format!(
+                            "Частичный экспорт STL: пропущено «{body}»; файл {destination} не записан"
+                        )
+                    }
+                }
+            }
+            Self::WroteStl { destination, .. } => match lang {
+                Language::English => format!("Exported STL {destination}"),
+                Language::Russian => format!("Экспортирован STL {destination}"),
+            },
+            Self::Cancelled { destination } => format!(
+                "{}: {destination}",
+                crate::language::tr!(lang, "Export cancelled")
+            ),
             Self::Failed {
                 destination,
                 message,
-            } => format!("{EXPORT_FAILED}: {destination}: {message}"),
+            } => format!(
+                "{}: {destination}: {message}",
+                crate::language::tr!(lang, "Export failed")
+            ),
         }
     }
 
@@ -376,6 +446,7 @@ impl ExportStatus {
         &'a self,
         line: &'a str,
         omissions: &'a [OmittedDefinition<'a>],
+        lang: ferritecad_ui::Language,
     ) -> Option<ExportOutcome<'a>> {
         if matches!(self, Self::Idle) {
             return None;
@@ -395,7 +466,7 @@ impl ExportStatus {
                     ..
                 } => Some(ferritecad_ui::PublishedStl {
                     destination,
-                    body,
+                    body: body.as_str(lang),
                     triangles: *triangles,
                     bytes: *bytes,
                 }),
@@ -990,13 +1061,17 @@ pub(crate) fn shown<'a>(
     status: &'a ExportStatus,
     line: &'a str,
     omissions: &'a [OmittedDefinition<'a>],
+    lang: ferritecad_ui::Language,
 ) -> Option<ExportOutcome<'a>> {
-    status.shown(line, omissions)
+    status.shown(line, omissions, lang)
 }
 
 /// The line and the omissions this frame borrows from.
-pub(crate) fn words(status: &ExportStatus) -> (String, Vec<OmittedDefinition<'_>>) {
-    (status.line(), status.omissions())
+pub(crate) fn words(
+    status: &ExportStatus,
+    lang: ferritecad_ui::Language,
+) -> (String, Vec<OmittedDefinition<'_>>) {
+    (status.line(lang), status.omissions())
 }
 
 /// A path as a person reads it: whole, because where a file went is the
@@ -1113,6 +1188,13 @@ mod step_tests;
 mod tests {
     use super::*;
     use std::sync::Arc;
+
+    const EXPORTING: &str = "Exporting…";
+    const CANCELLING: &str = "Cancelling…";
+    const EXPORTED: &str = "Exported";
+    const EXPORTED_WITH_OMISSIONS: &str = "Exported with missing geometry";
+    const EXPORT_CANCELLED: &str = "Export cancelled";
+    const EXPORT_FAILED: &str = "Export failed";
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::mpsc;
     use std::time::Duration;
@@ -1423,9 +1505,12 @@ mod tests {
 
         assert!(started.asked.is_empty(), "the document was exported over");
         assert!(
-            exports.status().line().contains(SOURCE_IS_DESTINATION),
+            exports
+                .status()
+                .line(ferritecad_ui::Language::English)
+                .contains(SOURCE_IS_DESTINATION),
             "{}",
-            exports.status().line()
+            exports.status().line(ferritecad_ui::Language::English)
         );
         // And the document is still a document.
         assert_eq!(
@@ -1457,7 +1542,12 @@ mod tests {
 
         assert!(generation.is_none(), "a confirmation exported the document");
         assert!(started.asked.is_empty());
-        assert!(exports.status().line().contains(SOURCE_IS_DESTINATION));
+        assert!(
+            exports
+                .status()
+                .line(ferritecad_ui::Language::English)
+                .contains(SOURCE_IS_DESTINATION)
+        );
         assert_eq!(std::fs::read(&document).expect("reads it"), before);
     }
 
@@ -1702,9 +1792,12 @@ mod tests {
         assert!(exports.accepts(generation));
         assert!(exports.running());
         assert!(
-            exports.status().line().starts_with(EXPORTING),
+            exports
+                .status()
+                .line(ferritecad_ui::Language::English)
+                .starts_with(EXPORTING),
             "{}",
-            exports.status().line()
+            exports.status().line(ferritecad_ui::Language::English)
         );
 
         exports.stop_all();
@@ -1824,7 +1917,7 @@ mod tests {
         }
         // A complete export says so without a word of the vocabulary a person
         // would search a log for.
-        let line = exports.status().line();
+        let line = exports.status().line(ferritecad_ui::Language::English);
         assert!(line.starts_with(EXPORTED), "{line}");
         assert!(!line.contains(EXPORTED_WITH_OMISSIONS), "{line}");
         assert!(!line.contains("missing"), "{line}");
@@ -1966,20 +2059,28 @@ mod tests {
             !exports.running(),
             "Cancel was offered for a refused request"
         );
-        assert!(exports.status().line().contains(SOURCE_IS_DESTINATION));
+        assert!(
+            exports
+                .status()
+                .line(ferritecad_ui::Language::English)
+                .contains(SOURCE_IS_DESTINATION)
+        );
         assert_eq!(
             exports.running.len(),
             1,
             "the superseded worker was dropped instead of being joined later"
         );
 
-        let refusal = exports.status().line();
+        let refusal = exports.status().line(ferritecad_ui::Language::English);
         let _ = input.take_redraw();
         assert!(
             !finish_export(&mut exports, &mut input, older, Err(CadError::Cancelled)),
             "the answer from the hidden export replaced the refusal"
         );
-        assert_eq!(exports.status().line(), refusal);
+        assert_eq!(
+            exports.status().line(ferritecad_ui::Language::English),
+            refusal
+        );
         assert!(!input.take_redraw(), "the stale answer asked for a frame");
 
         exports.stop_all();
@@ -2007,9 +2108,12 @@ mod tests {
         assert!(cancel_export(&mut exports, &mut input));
         assert!(started.cancels[0].is_cancelled());
         assert!(
-            exports.status().line().starts_with(CANCELLING),
+            exports
+                .status()
+                .line(ferritecad_ui::Language::English)
+                .starts_with(CANCELLING),
             "{}",
-            exports.status().line()
+            exports.status().line(ferritecad_ui::Language::English)
         );
         // Still the current request: it is its own answer that ends it.
         assert!(exports.accepts(generation));
@@ -2026,8 +2130,18 @@ mod tests {
                 destination: destination.display().to_string()
             }
         );
-        assert!(exports.status().line().starts_with(EXPORT_CANCELLED));
-        assert!(!exports.status().line().contains(EXPORT_FAILED));
+        assert!(
+            exports
+                .status()
+                .line(ferritecad_ui::Language::English)
+                .starts_with(EXPORT_CANCELLED)
+        );
+        assert!(
+            !exports
+                .status()
+                .line(ferritecad_ui::Language::English)
+                .contains(EXPORT_FAILED)
+        );
         assert!(!destination.exists(), "a cancelled export published a file");
     }
 
@@ -2101,7 +2215,7 @@ mod tests {
             )),
         );
 
-        let line = exports.status().line();
+        let line = exports.status().line(ferritecad_ui::Language::English);
         assert!(line.starts_with(EXPORT_FAILED), "{line}");
         assert!(line.contains("part.fbx"), "{line}");
         assert!(!line.contains(EXPORT_CANCELLED), "{line}");
@@ -2115,7 +2229,7 @@ mod tests {
         let keys = ["#11", "#22", "#33"];
         let status = partial_status("/models/part.fbx", &partial_scene(&keys));
 
-        let line = status.line();
+        let line = status.line(ferritecad_ui::Language::English);
         assert!(line.starts_with(EXPORTED_WITH_OMISSIONS), "{line}");
         assert!(line.contains("/models/part.fbx"), "{line}");
 
@@ -2215,12 +2329,16 @@ mod tests {
             },
             omissions: Vec::new(),
         };
-        assert_eq!(status.line(), format!("{EXPORTED} part.fbx"));
+        assert_eq!(
+            status.line(ferritecad_ui::Language::English),
+            format!("{EXPORTED} part.fbx")
+        );
         assert!(status.omissions().is_empty());
 
-        let line = status.line();
+        let line = status.line(ferritecad_ui::Language::English);
         let omissions = status.omissions();
-        let shown = shown(&status, &line, &omissions).expect("a finished export is shown");
+        let shown = shown(&status, &line, &omissions, ferritecad_ui::Language::English)
+            .expect("a finished export is shown");
         assert!(shown.omissions.is_empty());
         assert_eq!(shown.file.expect("a published file is described").bytes, 12);
     }
@@ -2229,9 +2347,9 @@ mod tests {
     #[test]
     fn a_window_that_has_exported_nothing_says_nothing_about_exporting() {
         let status = ExportStatus::Idle;
-        let line = status.line();
+        let line = status.line(ferritecad_ui::Language::English);
         let omissions = status.omissions();
-        assert!(shown(&status, &line, &omissions).is_none());
+        assert!(shown(&status, &line, &omissions, ferritecad_ui::Language::English).is_none());
     }
 
     // ------------------------------------------ the real assembly, end to end
@@ -2297,7 +2415,7 @@ mod tests {
             "the published file is {written} bytes"
         );
 
-        let (line, omissions) = words(exports.status());
+        let (line, omissions) = words(exports.status(), ferritecad_ui::Language::English);
         assert!(line.starts_with(EXPORTED_WITH_OMISSIONS), "{line}");
         assert!(line.contains("assembly.fbx"), "{line}");
         assert!(
@@ -2379,9 +2497,10 @@ mod tests {
     fn the_panel_draws_what_a_finished_export_says() {
         let keys = ["#11", "#22"];
         let status = partial_status("part.fbx", &partial_scene(&keys));
-        let line = status.line();
+        let line = status.line(ferritecad_ui::Language::English);
         let omissions = status.omissions();
-        let outcome = shown(&status, &line, &omissions).expect("a finished export is shown");
+        let outcome = shown(&status, &line, &omissions, ferritecad_ui::Language::English)
+            .expect("a finished export is shown");
 
         let context = egui::Context::default();
         // A frame has to have run for the fonts to be loaded before anything

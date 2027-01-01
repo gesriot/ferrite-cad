@@ -157,11 +157,32 @@ fn inclined_dimension(command: &str, count: usize, reverse: Option<&str>) -> Res
         let editor = &mut w.creates.sketch;
         editor.set_model_apply(true);
         match command {
-            "Move" => assert!(editor.placement.begin(&path, source, id(2), None)),
+            "Move" => assert!(editor.placement.begin(
+                &path,
+                source,
+                id(2),
+                None,
+                ferritecad_ui::Language::English
+            )),
             "Extrude" => enter(&mut w, id(3), ModelEdit::EditExtrude),
-            "Hole" => assert!(editor.holes.begin(&path, source, id(6))),
-            "Boss" => assert!(editor.boss.begin(&path, source, id(6))),
-            "Rib" => assert!(editor.rib.begin(&path, source, id(7))),
+            "Hole" => assert!(editor.holes.begin(
+                &path,
+                source,
+                id(6),
+                ferritecad_ui::Language::English
+            )),
+            "Boss" => assert!(editor.boss.begin(
+                &path,
+                source,
+                id(6),
+                ferritecad_ui::Language::English
+            )),
+            "Rib" => assert!(editor.rib.begin(
+                &path,
+                source,
+                id(7),
+                ferritecad_ui::Language::English
+            )),
             "Shell" | "Offset" => {
                 let face = snapshot.face_of(0, 0).expect("face");
                 let picked = Kind::Face.reference(&picture.faces.of(face, snapshot)[0]);
@@ -308,7 +329,7 @@ fn stored_quotients_keep_their_expression() -> Result<()> {
     let saved = Expression::new("3/8", 0.375)?;
     let mut text = saved.source.clone();
     let mut field = Field {
-        label: "Length",
+        label: crate::language::text!("Length"),
         text: &mut text,
         saved: Some(&saved),
         unit: Unit::Millimeter,

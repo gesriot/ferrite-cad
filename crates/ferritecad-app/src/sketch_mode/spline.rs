@@ -51,8 +51,11 @@ impl Draft {
             .last()
             .is_some_and(|p| (at.x - p.x).hypot(at.y - p.y) <= Tolerance::DEFAULT_LINEAR)
         {
-            self.message =
-                "Pick a different point. Neighbouring spline points must be distinct.".into();
+            self.message = crate::language::tr!(
+                self.lang,
+                "Pick a different point. Neighbouring spline points must be distinct."
+            )
+            .into();
         } else {
             points.push(at);
         }
@@ -84,14 +87,13 @@ impl Draft {
     }
 
     pub(super) fn spline_panel(&mut self, ui: &mut egui::Ui, enabled: bool) {
+        use crate::language::{phrases, tr};
+        let lang = ferritecad_ui::Language::from_ui(ui);
         let count = match &self.pending {
             Some(Pending::Spline(p)) => p.len(),
             _ => 0,
         };
-        let noun = if count == 1 { "point" } else { "points" };
-        ui.label(format!(
-            "{count} {noun}. Press Enter to end or pick the first point to close."
-        ));
+        ui.label(phrases::spline_points_hint(lang, count));
         let key = |key| {
             enabled
                 && !ui.ctx().egui_wants_keyboard_input()
@@ -101,23 +103,26 @@ impl Draft {
         let back = key(egui::Key::Backspace);
         ui.horizontal_wrapped(|ui| {
             if ui
-                .add_enabled(count >= 2, egui::Button::new("End spline"))
-                .on_disabled_hover_text("Pick at least two points.")
+                .add_enabled(count >= 2, egui::Button::new(tr!(lang, "End spline")))
+                .on_disabled_hover_text(tr!(lang, "Pick at least two points."))
                 .clicked()
                 || end
             {
                 self.end_spline(false);
             }
             if ui
-                .add_enabled(count >= 3, egui::Button::new("Close spline"))
-                .on_disabled_hover_text("Pick at least three points.")
+                .add_enabled(count >= 3, egui::Button::new(tr!(lang, "Close spline")))
+                .on_disabled_hover_text(tr!(lang, "Pick at least three points."))
                 .clicked()
             {
                 self.end_spline(true);
             }
             if ui
-                .add_enabled(count > 0, egui::Button::new("Back"))
-                .on_hover_text("Remove the last point (Backspace)")
+                .add_enabled(
+                    count > 0,
+                    egui::Button::new(ferritecad_ui::Text::new("Back", "Назад").get(lang)),
+                )
+                .on_hover_text(tr!(lang, "Remove the last point (Backspace)"))
                 .clicked()
                 || back
             {
@@ -213,9 +218,9 @@ impl Draft {
                 .iter()
                 .find(|c| c.rule.points().contains(&reference))
             {
-                self.message = format!(
-                    "Remove {} before deleting this point.",
-                    self.labels().constraint(rule.id)
+                self.message = crate::language::phrases::remove_before_deleting_point(
+                    self.lang,
+                    self.labels().constraint(rule.id),
                 );
                 return;
             }

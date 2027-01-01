@@ -182,7 +182,7 @@ impl Editor {
         self.finish_session_change();
         // Follow the submitted identity, never the first or selected sketch.
         // A failed solve, unrelated publication or stale drawing cannot resume it.
-        if let Some((id, tool)) = follow
+        if let Some((id, tool, lang)) = follow
             && let Some(source) = source
             && source.built_sketches.contains(&id)
             && drawings.matches_version(source.version)
@@ -196,9 +196,10 @@ impl Editor {
                     drawings,
                     id,
                     crate::sweeps::Kind::Extrude,
+                    lang,
                 ),
-                Tool::Hole if crate::holes::available(source, object).is_ok() => {
-                    self.holes.begin(document, source, id)
+                Tool::Hole if crate::holes::available(source, object, lang).is_ok() => {
+                    self.holes.begin(document, source, id, lang)
                 }
                 _ => false,
             };
@@ -309,9 +310,10 @@ impl Editor {
             ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
         }
         self.preview.directional = self.directional();
+        let lang = ferritecad_ui::Language::from_ui(ui);
         let mut outcome = outcome;
         if self.preview.directional
-            && let Some(message) = crate::operation::direction_refusal(outcome.text)
+            && let Some(message) = crate::operation::direction_refusal(lang, outcome.text)
         {
             outcome.text = message;
         }
@@ -434,17 +436,29 @@ impl Preview {
     }
 
     pub(crate) fn checkbox(&mut self, ui: &mut egui::Ui) {
+        let lang = ferritecad_ui::Language::from_ui(ui);
         if self.step.is_some_and(|target| target.limit().is_some()) {
             ui.horizontal_wrapped(|ui| {
-                ui.selectable_value(&mut self.whole, false, "This step");
-                ui.selectable_value(&mut self.whole, true, "Whole part");
+                ui.selectable_value(
+                    &mut self.whole,
+                    false,
+                    crate::language::tr!(lang, "This step"),
+                );
+                ui.selectable_value(
+                    &mut self.whole,
+                    true,
+                    crate::language::tr!(lang, "Whole part"),
+                );
             });
             if self.whole {
-                ui.strong("View only · Return to This step to pick faces or edges.");
+                ui.strong(crate::language::tr!(
+                    lang,
+                    "View only · Return to This step to pick faces or edges."
+                ));
             }
         }
         let mut enabled = !self.off;
-        ui.checkbox(&mut enabled, "Preview");
+        ui.checkbox(&mut enabled, crate::language::tr!(lang, "Preview"));
         self.off = !enabled;
         self.input = None;
     }
@@ -468,7 +482,8 @@ impl Preview {
                 },
             };
             if self.translating {
-                ui.label("Release to rebuild.");
+                let lang = ferritecad_ui::Language::from_ui(ui);
+                ui.label(crate::language::tr!(lang, "Release to rebuild."));
             } else {
                 self.feedback.draw(ui, &input, self.directional);
             }

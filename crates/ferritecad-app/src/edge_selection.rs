@@ -30,11 +30,12 @@ impl Kind {
         }
     }
 
-    fn missing(self) -> &'static str {
+    fn missing(self, lang: ferritecad_ui::Language) -> &'static str {
+        use crate::language::tr;
         match self {
-            Self::Edge => "select an edge in the viewport first",
-            Self::Face => "select a face in the viewport first",
-            Self::Vertex => "select a vertex in the viewport first",
+            Self::Edge => tr!(lang, "select an edge in the viewport first"),
+            Self::Face => tr!(lang, "select a face in the viewport first"),
+            Self::Vertex => tr!(lang, "select a vertex in the viewport first"),
         }
     }
 
@@ -44,21 +45,42 @@ impl Kind {
         shown: Option<DocumentVersion>,
         current: Option<DocumentVersion>,
         meanings: Option<&[EntityMeaning]>,
+        lang: ferritecad_ui::Language,
     ) -> Result<PickedEntity, String> {
-        let current = current.ok_or("no open document")?;
-        let shown = shown.ok_or("the scene has no document version")?;
+        use crate::language::tr;
+        let current = current.ok_or_else(|| tr!(lang, "no open document"))?;
+        let shown = shown.ok_or_else(|| tr!(lang, "the scene has no document version"))?;
         if shown != current {
-            return Err("the scene is older than the document; wait for the current scene".into());
+            return Err(tr!(
+                lang,
+                "the scene is older than the document; wait for the current scene"
+            )
+            .into());
         }
-        Ok(self.reference(self.unique(meanings.ok_or(self.missing())?)?))
+        Ok(self.reference(self.unique(meanings.ok_or(self.missing(lang))?, lang)?))
     }
 
-    pub(crate) fn unique(self, names: &[EntityMeaning]) -> Result<&EntityMeaning, String> {
+    pub(crate) fn unique(
+        self,
+        names: &[EntityMeaning],
+        lang: ferritecad_ui::Language,
+    ) -> Result<&EntityMeaning, String> {
         let [meaning] = names else {
-            return Err(format!(
-                "the selected {} has no single stored meaning",
-                self.entity().as_str()
-            ));
+            return Err(match (lang, self) {
+                (ferritecad_ui::Language::English, _) => format!(
+                    "the selected {} has no single stored meaning",
+                    self.entity().as_str()
+                ),
+                (ferritecad_ui::Language::Russian, Self::Edge) => {
+                    "у выбранного ребра нет однозначного сохранённого имени".into()
+                }
+                (ferritecad_ui::Language::Russian, Self::Face) => {
+                    "у выбранной грани нет однозначного сохранённого имени".into()
+                }
+                (ferritecad_ui::Language::Russian, Self::Vertex) => {
+                    "у выбранной вершины нет однозначного сохранённого имени".into()
+                }
+            });
         };
         Ok(meaning)
     }
@@ -178,6 +200,7 @@ pub(crate) struct Picker {
     marks: Vec<Marked>,
     stale: bool,
     view_only: bool,
+    lang: ferritecad_ui::Language,
     rounds: Option<Rounds>,
 }
 
@@ -312,6 +335,7 @@ impl Picker {
             marks: Vec::new(),
             stale: false,
             view_only: false,
+            lang: ferritecad_ui::Language::English,
             rounds: None,
         }
     }
@@ -349,12 +373,17 @@ impl Picker {
         self.picture = None;
     }
 
+    pub(crate) fn set_lang(&mut self, lang: ferritecad_ui::Language) {
+        self.lang = lang;
+    }
+
     pub(crate) fn status(&self, ui: &mut egui::Ui) {
         if self.view_only {
             return;
         }
+        let lang = ferritecad_ui::Language::from_ui(ui);
         if let Some(target) = self.target {
-            ui.small(target.hint());
+            ui.small(target.hint(lang));
         }
         if let Some(text) = &self.blocked {
             ui.label(text);
@@ -382,7 +411,7 @@ impl Picker {
         if self.stale || self.picture != picture {
             self.rounds = None;
             if !self.pending.is_empty() {
-                self.pending = vec![(self.primary, Err(Self::STALE.into()))];
+                self.pending = vec![(self.primary, Err(Self::stale_msg(self.lang).into()))];
             }
             if let Some(groups) = &mut self.suggestions {
                 groups.clear();
@@ -483,7 +512,7 @@ impl Picker {
                     .map(|i| {
                         let id = snapshot.face_of(definition, i)?;
                         Kind::Face
-                            .unique(faces.of(id, snapshot))
+                            .unique(faces.of(id, snapshot), ferritecad_ui::Language::English)
                             .ok()
                             .map(|name| Kind::Face.meaning(name))
                     })
@@ -508,7 +537,12 @@ impl Picker {
         }
     }
 
-    const STALE: &'static str = "The document changed. Reopen this form to pick geometry.";
+    fn stale_msg(lang: ferritecad_ui::Language) -> &'static str {
+        crate::language::tr!(
+            lang,
+            "The document changed. Reopen this form to pick geometry."
+        )
+    }
 
     pub(crate) fn owns(
         &self,
@@ -529,16 +563,21 @@ impl Picker {
         matches!(names,[name] if self.names.get(&kind.meaning(name)) == Some(&mark))
     }
 
-    pub(crate) fn mismatch(&self, hit: Hovered) -> Option<&'static str> {
+    pub(crate) fn mismatch(
+        &self,
+        hit: Hovered,
+        lang: ferritecad_ui::Language,
+    ) -> Option<&'static str> {
+        use crate::language::tr;
         match (self.primary, hit) {
             (Kind::Face, Hovered::Face(_))
             | (Kind::Edge, Hovered::Edge(_))
             | (Kind::Vertex, Hovered::Vertex(_)) => None,
             (_, Hovered::Vertex(_)) if self.vertex => None,
-            (Kind::Edge, _) if self.vertex => Some("Click an edge or its start vertex."),
-            (Kind::Edge, _) => Some("Click edges on this body."),
-            (Kind::Face, _) => Some("Click faces on this body."),
-            (Kind::Vertex, _) => Some("Click a start vertex."),
+            (Kind::Edge, _) if self.vertex => Some(tr!(lang, "Click an edge or its start vertex.")),
+            (Kind::Edge, _) => Some(tr!(lang, "Click edges on this body.")),
+            (Kind::Face, _) => Some(tr!(lang, "Click faces on this body.")),
+            (Kind::Vertex, _) => Some(tr!(lang, "Click a start vertex.")),
         }
     }
 
@@ -580,15 +619,19 @@ impl Picker {
             return;
         }
         let mut kind = self.primary;
+        let lang = self.lang;
         let choice = (|| {
+            use crate::language::tr;
             if shown != current
                 || current != Some(self.version)
                 || self.picture != snapshot.pick_of(0)
             {
-                return Err(Self::STALE.into());
+                return Err(Self::stale_msg(lang).into());
             }
             let names = match mark {
-                Marked::Nothing => return Err("Click the model to choose geometry.".into()),
+                Marked::Nothing => {
+                    return Err(tr!(lang, "Click the model to choose geometry.").into());
+                }
                 Marked::Vertex(id) if self.vertex || kind == Kind::Vertex => {
                     kind = Kind::Vertex;
                     scene.vertices.of(id, snapshot)
@@ -597,17 +640,19 @@ impl Picker {
                 Marked::Face(id) if kind == Kind::Face => scene.faces.of(id, snapshot),
                 _ => {
                     return Err(match kind {
-                        Kind::Edge if self.vertex => "Choose an edge or its start vertex.",
-                        Kind::Edge => "Choose an edge on the original body.",
-                        Kind::Face => "Choose a face on the original body.",
-                        Kind::Vertex => "Choose the start vertex.",
+                        Kind::Edge if self.vertex => {
+                            tr!(lang, "Choose an edge or its start vertex.")
+                        }
+                        Kind::Edge => tr!(lang, "Choose an edge on the original body."),
+                        Kind::Face => tr!(lang, "Choose a face on the original body."),
+                        Kind::Vertex => tr!(lang, "Choose the start vertex."),
                     }
                     .into());
                 }
             };
-            let item = kind.pick(shown, current, Some(names))?;
+            let item = kind.pick(shown, current, Some(names), lang)?;
             if self.names.get(&item.reference.meaning) != Some(&mark) {
-                return Err("Choose geometry on this body.".into());
+                return Err(tr!(lang, "Choose geometry on this body.").into());
             }
             if kind == Kind::Face {
                 self.face_click = ray.map(|r| (item.reference, r));
@@ -628,20 +673,24 @@ impl Picker {
 
     /// Tab focuses this hint. Browse the accepted names with the arrows.
     pub(crate) fn input(&mut self, ui: &mut egui::Ui, kind: Kind) -> Vec<Choice> {
+        let lang = ferritecad_ui::Language::from_ui(ui);
+        self.lang = lang;
         if self.view_only || self.blocked.is_some() {
             return Vec::new();
         }
+        use crate::language::tr;
         use egui::{Key, Modifiers};
         let label = match kind {
-            Kind::Edge => "Click an edge in the viewport",
-            Kind::Face => "Click a face in the viewport",
-            Kind::Vertex => "Click the start vertex in the viewport",
+            Kind::Edge => tr!(lang, "Click an edge in the viewport"),
+            Kind::Face => tr!(lang, "Click a face in the viewport"),
+            Kind::Vertex => tr!(lang, "Click the start vertex in the viewport"),
         };
         let response = ui
             .add(egui::Label::new(label).sense(egui::Sense::focusable_noninteractive()))
-            .on_hover_text(
-                "Tab to focus. Left and Right browse. Enter or Space selects or removes.",
-            );
+            .on_hover_text(tr!(
+                lang,
+                "Tab to focus. Left and Right browse. Enter or Space selects or removes."
+            ));
         let clicks: Vec<_> = self
             .pending
             .extract_if(.., |(k, _)| *k == kind)
@@ -670,9 +719,9 @@ impl Picker {
         let options = &self.choices[kind as usize];
         if options.is_empty() {
             let reason = if self.stale {
-                Self::STALE
+                Self::stale_msg(lang)
             } else {
-                "No named geometry available."
+                tr!(lang, "No named geometry available.")
             };
             return select.then(|| Err(reason.to_owned())).into_iter().collect();
         }
@@ -681,9 +730,10 @@ impl Picker {
         let meaning = options[*index];
         self.hot = Some(self.names[&meaning]);
         ui.small(format!(
-            "{} / {}   Left or Right to browse, Enter to choose",
+            "{} / {}   {}",
             *index + 1,
-            options.len()
+            options.len(),
+            tr!(lang, "Left or Right to browse, Enter to choose")
         ));
         select
             .then(|| {
@@ -756,8 +806,22 @@ impl Picker {
             .iter()
             .flatten()
             .find(|g| g.iter().any(picked) && !g.iter().all(picked));
+        let lang = ferritecad_ui::Language::from_ui(ui);
         if let Some(group) = suggestion {
-            let suggest = ui.button(format!("Select group ({} faces)", group.len()));
+            let label = match lang {
+                ferritecad_ui::Language::English => {
+                    format!("Select group ({} faces)", group.len())
+                }
+                ferritecad_ui::Language::Russian => {
+                    let word = match ferritecad_ui::plural_ru(group.len() as u64) {
+                        ferritecad_ui::PluralRu::One => "грань",
+                        ferritecad_ui::PluralRu::Few => "грани",
+                        ferritecad_ui::PluralRu::Many => "граней",
+                    };
+                    format!("Выбрать группу ({} {word})", group.len())
+                }
+            };
+            let suggest = ui.button(label);
             if suggest.hovered() || suggest.has_focus() {
                 self.marks
                     .extend(group.iter().filter_map(|m| self.names.get(m).copied()));
@@ -789,7 +853,9 @@ impl Picker {
                     *page = (*page + 1) % entries.len()
                 }
             }
-            remove = ui.button("Remove face").clicked();
+            remove = ui
+                .button(crate::language::tr!(lang, "Remove face"))
+                .clicked();
         });
         if remove {
             entries.remove(*page);
@@ -857,10 +923,17 @@ fn consume(
         }
     }
     changed |= picker.expand(kind, entries, refusal);
+    let lang = ferritecad_ui::Language::from_ui(ui);
     ui.horizontal(|ui| {
-        ui.label(format!("{} selected", entries.len()));
+        ui.label(match lang {
+            ferritecad_ui::Language::English => format!("{} selected", entries.len()),
+            ferritecad_ui::Language::Russian => format!("Выбрано: {}", entries.len()),
+        });
         if ui
-            .add_enabled(!entries.is_empty(), egui::Button::new("Clear"))
+            .add_enabled(
+                !entries.is_empty(),
+                egui::Button::new(crate::language::tr!(lang, "Clear")),
+            )
             .clicked()
         {
             entries.clear();
@@ -879,11 +952,16 @@ pub(crate) fn draw(
     refusal: &mut Option<String>,
     labels: &Labels,
 ) -> bool {
+    let lang = ferritecad_ui::Language::from_ui(ui);
     let mut changed = consume(ui, kind, entries, picker, refusal);
     let mut removed = None;
     for (index, entry) in entries.iter().enumerate() {
         ui.horizontal(|ui| {
-            let label = format!("Remove {}", kind.entity().as_str());
+            let label = match kind {
+                Kind::Edge => crate::language::tr!(lang, "Remove edge"),
+                Kind::Face => crate::language::tr!(lang, "Remove face"),
+                Kind::Vertex => crate::language::tr!(lang, "Remove vertex"),
+            };
             let button = ui.push_id(index, |ui| ui.button(label)).inner;
             if button.clicked() {
                 removed = Some(index);

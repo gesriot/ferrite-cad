@@ -98,25 +98,30 @@ impl Form {
             })
     }
     pub fn draw(&mut self, ui: &mut egui::Ui) -> bool {
+        use crate::language::{text, tr};
+        let lang = ferritecad_ui::Language::from_ui(ui);
         let old = (self.cell, self.through);
-        ui.label("Keep clear of the outline, holes and mounting pads.");
+        ui.label(tr!(
+            lang,
+            "Keep clear of the outline, holes and mounting pads."
+        ));
         ui.horizontal_wrapped(|ui| {
             for (cell, label) in [
-                (CellShape::Hexagon, "Hexagon"),
-                (CellShape::Circle, "Circle"),
-                (CellShape::Square, "Square"),
-                (CellShape::Triangle, "Triangle"),
+                (CellShape::Hexagon, text!("Hexagon")),
+                (CellShape::Circle, text!("Circle")),
+                (CellShape::Square, text!("Square")),
+                (CellShape::Triangle, text!("Triangle")),
             ] {
-                ui.radio_value(&mut self.cell, cell, label);
+                ui.radio_value(&mut self.cell, cell, label.get(lang));
             }
         });
-        ui.checkbox(&mut self.through, "Through");
+        ui.checkbox(&mut self.through, tr!(lang, "Through"));
         let mut changed = (old != (self.cell, self.through))
-            | self.size.draw(ui, "Cell size")
-            | self.wall.draw(ui, "Wall")
-            | self.margin.draw(ui, "Margin");
+            | self.size.draw(ui, tr!(lang, "Cell size"))
+            | self.wall.draw(ui, tr!(lang, "Wall"))
+            | self.margin.draw(ui, tr!(lang, "Margin"));
         if !self.through {
-            changed |= self.depth.draw(ui, "Depth");
+            changed |= self.depth.draw(ui, tr!(lang, "Depth"));
         }
         changed
     }

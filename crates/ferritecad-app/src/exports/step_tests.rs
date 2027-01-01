@@ -35,7 +35,7 @@ fn step_suggestion_and_source_protection_use_the_selected_format() {
     assert!(
         exports
             .status()
-            .line()
+            .line(ferritecad_ui::Language::English)
             .ends_with("the native document cannot also be the STEP output")
     );
     assert_eq!(fs::read(&file).expect("source"), b"source");
@@ -132,8 +132,14 @@ fn native_step_replacement_reports_each_omission_and_cancel_keeps_the_previous_f
             assert!(matches!(exports.status(), ExportStatus::Cancelled { .. }));
             assert_eq!(fs::read(&output)?, b"previous");
         } else {
-            let (line, missing) = words(exports.status());
-            let view = shown(exports.status(), &line, &missing).expect("published");
+            let (line, missing) = words(exports.status(), ferritecad_ui::Language::English);
+            let view = shown(
+                exports.status(),
+                &line,
+                &missing,
+                ferritecad_ui::Language::English,
+            )
+            .expect("published");
             assert_eq!(line, format!("Partial STEP export: {}", output.display()));
             let size = fs::metadata(&output)?.len();
             let expected = format!(

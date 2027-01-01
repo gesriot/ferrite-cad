@@ -168,6 +168,7 @@ impl WindowFrame {
     ) -> (egui::FullOutput, workspace::Answers, Duration, Duration) {
         let w = &mut self.window;
         let tab = w.sessions.tab();
+        let lang = ferritecad_ui::Language::of(&self.ctx);
         let available = commands::availability(
             &w.creates,
             &w.sessions,
@@ -176,6 +177,7 @@ impl WindowFrame {
             exports,
             &w.input,
             confirmation.is_some(),
+            lang,
         );
         let tab_rows = w.tabs.labels(&w.sessions);
         let labels: Vec<_> = tab_rows
@@ -192,7 +194,9 @@ impl WindowFrame {
         // The panel is laid out before a click can open or finish a chooser.
         let operation = w.creates.sketch.operation_open();
         let settled = can_begin_new(&w.creates, &Loads::default(), exports) && !w.sessions.busy();
-        let (line, document_line) = w.sessions.activity_rows(&self.ctx, "Ready");
+        let (line, document_line) = w
+            .sessions
+            .activity_rows(&self.ctx, crate::language::tr!(lang, "Ready"));
         let activity = Activity {
             line: &line,
             can_open: can_open(
@@ -228,6 +232,7 @@ impl WindowFrame {
             exports,
             &w.sessions,
             &w.input,
+            lang,
         );
         let (form, sketch) = w.creates.forms();
         let sections = Sections {
@@ -238,7 +243,7 @@ impl WindowFrame {
             creating,
             stl_form: exports.presentation().1,
             can_edit: true,
-            document_outcome: w.sessions.outcome(),
+            document_outcome: w.sessions.outcome(lang),
             export: None,
             replacing: None,
             form,
@@ -611,6 +616,7 @@ fn scenarios(
         source,
         &w.scene.sketches,
         row.id,
+        ferritecad_ui::Language::English,
     ));
     let value = source
         .expression_slot(form_feature, ExpressionSlot::ExtrudeDistance)

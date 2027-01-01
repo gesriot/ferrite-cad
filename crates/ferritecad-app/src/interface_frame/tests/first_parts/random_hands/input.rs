@@ -182,12 +182,33 @@ impl Driver {
                 ferritecad_document::Point2::new(x, y).ok()?,
             )?
         } else {
+            let lang = ferritecad_ui::Language::of(&f.ctx);
             let items = self.lesson.visible();
             if let Some(row) = op.strip_prefix('@') {
-                return items
-                    .iter()
-                    .find(|(t, r)| r.left() < 260. && r.top() > 80. && t.starts_with(row))
-                    .map(|(_, r)| r.center());
+                let mut candidates = vec![row.to_owned()];
+                if lang == ferritecad_ui::Language::Russian {
+                    if let Some((prefix, rest)) = row.rsplit_once(' ')
+                        && rest.bytes().all(|b| b.is_ascii_digit())
+                    {
+                        let ru = crate::language::phrases::object_prefix(lang, prefix);
+                        if ru != prefix {
+                            candidates.push(format!("{ru} {rest}"));
+                        }
+                    } else {
+                        let ru = crate::language::phrases::object_prefix(lang, row);
+                        if ru != row {
+                            candidates.push(ru.to_owned());
+                        }
+                    }
+                }
+                return candidates.iter().find_map(|cand| {
+                    items
+                        .iter()
+                        .find(|(t, r)| {
+                            r.left() < 260. && r.top() > 80. && t.starts_with(cand.as_str())
+                        })
+                        .map(|(_, r)| r.center())
+                });
             }
             if let Some(name) = op.strip_prefix('!') {
                 let id = f
@@ -200,7 +221,38 @@ impl Driver {
                     .map(|r| r.interact_rect.center());
             }
             let label = op.trim_start_matches('+');
-            let at = items.iter().rev().find(|(t, _)| *t == label)?.1;
+            let mut candidates = vec![label.to_owned()];
+            if lang == ferritecad_ui::Language::Russian {
+                let lookup_ru = |en: &str| -> Option<&'static str> {
+                    match en {
+                        "Vertical cut" => Some("Вертикальный разрез"),
+                        "Horizontal cut" => Some("Горизонтальный разрез"),
+                        "Tolerance…" => Some("Допуск…"),
+                        _ => crate::language::ru::CATALOG
+                            .binary_search_by_key(&en, |&(k, _)| k)
+                            .ok()
+                            .map(|i| crate::language::ru::CATALOG[i].1)
+                            .or_else(|| ferritecad_ui::i18n::try_lookup(en)),
+                    }
+                };
+                if let Some(ru) = lookup_ru(label) {
+                    candidates.push(ru.to_owned());
+                }
+                if let Some(rest) = label.strip_prefix("Sheet ") {
+                    candidates.push(format!("Лист {rest}"));
+                }
+                for suffix in [" (mm):", " (mm)", " (deg):", " (deg)", ":"] {
+                    if let Some(base) = label.strip_suffix(suffix)
+                        && let Some(ru) = lookup_ru(base)
+                    {
+                        candidates.push(format!("{ru}{suffix}"));
+                    }
+                }
+            }
+            let at = candidates
+                .iter()
+                .find_map(|cand| items.iter().rev().find(|(t, _)| *t == cand.as_str()))?
+                .1;
             return Some(if op.starts_with('+') {
                 at.right_center() + vec2(18., 0.)
             } else {

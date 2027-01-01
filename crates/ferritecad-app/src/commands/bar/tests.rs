@@ -641,7 +641,7 @@ fn choose_a_profile_after_starting_or_cancel_without_changing_the_document() {
                 .target
                 .as_mut()
                 .expect("pick")
-                .drawing(Some(id));
+                .drawing(Some(id), ferritecad_ui::Language::English);
             ui.settle(&mut w);
             assert!(w.creates.sketch.sweeps.active());
         }

@@ -318,7 +318,7 @@ fn add_fillet_dirty_discovery_refusals_keep_draft_status_dismissal_and_full_plat
             .draft
             .as_ref()
             .expect("draft")
-            .fillet(&typed(e))
+            .fillet(&typed(e), ferritecad_ui::Language::English)
             .expect_err("refused")
             .to_string();
         assert!(shown.contains(why), "{text}: {shown}");

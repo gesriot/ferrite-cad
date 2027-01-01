@@ -34,29 +34,31 @@ impl Form {
     }
 
     fn screw_controls(&mut self, ui: &mut egui::Ui) {
+        use crate::language::tr;
+        let lang = ferritecad_ui::Language::from_ui(ui);
         let selected = &mut self.profile.screw;
         let size = selected.map_or(5., Screw::size);
         let Ok(row) = MetricSize::get(size) else {
             return;
         };
         let title = match selected {
-            None => "Custom",
-            Some(Screw::Clearance { .. }) => "Clearance for",
-            Some(Screw::Tapped { .. }) => "Tapped",
+            None => tr!(lang, "Custom"),
+            Some(Screw::Clearance { .. }) => tr!(lang, "Clearance for"),
+            Some(Screw::Tapped { .. }) => tr!(lang, "Tapped"),
         };
         ui.horizontal_wrapped(|ui| {
             egui::ComboBox::from_id_salt("hole type")
-                .width(110.)
+                .width(132.)
                 .selected_text(title)
                 .show_ui(ui, |ui| {
-                    ui.selectable_value(selected, None, "Custom");
+                    ui.selectable_value(selected, None, tr!(lang, "Custom"));
                     ui.selectable_value(
                         selected,
                         Some(Screw::Clearance {
                             size,
                             fit: Fit::Normal,
                         }),
-                        format!("Clearance for M{size}"),
+                        format!("{} M{size}", tr!(lang, "Clearance for")),
                     );
                     ui.selectable_value(
                         selected,
@@ -64,7 +66,7 @@ impl Form {
                             size,
                             pitch: row.taps[0].0,
                         }),
-                        format!("Tapped M{size}"),
+                        format!("{} M{size}", tr!(lang, "Tapped")),
                     );
                 });
             let Some(screw) = *selected else { return };
@@ -93,9 +95,17 @@ impl Form {
         match selected {
             Some(Screw::Clearance { fit, .. }) => {
                 ui.horizontal_wrapped(|ui| {
-                    ui.radio_value(fit, Fit::Close, "Close");
-                    ui.radio_value(fit, Fit::Normal, "Normal");
-                    ui.radio_value(fit, Fit::Loose, "Loose");
+                    ui.radio_value(
+                        fit,
+                        Fit::Close,
+                        ferritecad_ui::Text::new("Close", "Точная").get(lang),
+                    );
+                    ui.radio_value(
+                        fit,
+                        Fit::Normal,
+                        ferritecad_ui::Text::new("Normal", "Средняя").get(lang),
+                    );
+                    ui.radio_value(fit, Fit::Loose, tr!(lang, "Loose"));
                 });
             }
             Some(Screw::Tapped { size, pitch }) => {
@@ -103,11 +113,15 @@ impl Form {
                     return;
                 };
                 // The pitch belongs to the metric designation in any document.
-                egui::ComboBox::from_label("Pitch")
-                    .selected_text(format!("{pitch} mm"))
+                egui::ComboBox::from_label(tr!(lang, "Pitch"))
+                    .selected_text(format!("{pitch} {}", ferritecad_types::Unit::Millimeter))
                     .show_ui(ui, |ui| {
                         for &(p, _) in row.taps {
-                            ui.selectable_value(pitch, p, format!("{p} mm"));
+                            ui.selectable_value(
+                                pitch,
+                                p,
+                                format!("{p} {}", ferritecad_types::Unit::Millimeter),
+                            );
                         }
                     });
             }
@@ -116,12 +130,14 @@ impl Form {
     }
 
     fn controls(&mut self, ui: &mut egui::Ui) -> bool {
+        use crate::language::tr;
+        let lang = ferritecad_ui::Language::from_ui(ui);
         let previous = (self.body, self.profile);
         let selected = self
             .bodies
             .iter()
             .find(|b| Some(b.0) == self.body)
-            .map_or("Choose body…", |b| b.1.as_str());
+            .map_or(tr!(lang, "Choose body…"), |b| b.1.as_str());
         if self.bodies.len() > 1 {
             egui::ComboBox::from_id_salt("hole body")
                 .selected_text(selected)
@@ -131,7 +147,7 @@ impl Form {
                     }
                 });
         } else {
-            ui.label(format!("Body {selected}"));
+            ui.label(crate::language::phrases::body_target(lang, selected));
         }
         // A viewport size handle can also change the text between frames.
         if let Some(s) = self.profile.screw
@@ -145,39 +161,39 @@ impl Form {
         if self.profile.screw != before {
             self.fill_screw();
         }
-        let mut changed = self.diameter.draw(ui, "Diameter");
+        let mut changed = self.diameter.draw(ui, tr!(lang, "Diameter"));
         if changed {
             self.profile.screw = None;
         }
         let p = &mut self.profile;
         ui.horizontal(|ui| {
-            ui.radio_value(&mut p.blind, true, "Blind");
-            ui.radio_value(&mut p.blind, false, "Through all");
+            ui.radio_value(&mut p.blind, true, tr!(lang, "Blind"));
+            ui.radio_value(&mut p.blind, false, tr!(lang, "Through all"));
         });
         if p.blind {
-            changed |= self.depth.draw(ui, "Depth");
+            changed |= self.depth.draw(ui, tr!(lang, "Depth"));
             ui.horizontal(|ui| {
-                ui.radio_value(&mut p.drill, false, "Flat");
-                ui.radio_value(&mut p.drill, true, "Drill");
+                ui.radio_value(&mut p.drill, false, tr!(lang, "Flat"));
+                ui.radio_value(&mut p.drill, true, tr!(lang, "Drill"));
             });
             if p.drill {
-                changed |= self.tip_angle.draw(ui, "Drill angle");
+                changed |= self.tip_angle.draw(ui, tr!(lang, "Drill angle"));
             }
         }
         ui.horizontal_wrapped(|ui| {
-            ui.radio_value(&mut p.head, Head::Simple, "Simple");
-            ui.radio_value(&mut p.head, Head::Counterbore, "Counterbore");
-            ui.radio_value(&mut p.head, Head::Countersink, "Countersink");
+            ui.radio_value(&mut p.head, Head::Simple, tr!(lang, "Simple"));
+            ui.radio_value(&mut p.head, Head::Counterbore, tr!(lang, "Counterbore"));
+            ui.radio_value(&mut p.head, Head::Countersink, tr!(lang, "Countersink"));
         });
         if previous.1.head != p.head {
             self.fill_screw();
         }
         let p = &mut self.profile;
         if p.head != Head::Simple {
-            let mut custom = self.head_diameter.draw(ui, "Head diameter");
+            let mut custom = self.head_diameter.draw(ui, tr!(lang, "Head diameter"));
             custom |= match p.head {
-                Head::Counterbore => self.head_depth.draw(ui, "Head depth"),
-                Head::Countersink => self.head_angle.draw(ui, "Sink angle"),
+                Head::Counterbore => self.head_depth.draw(ui, tr!(lang, "Head depth")),
+                Head::Countersink => self.head_angle.draw(ui, tr!(lang, "Sink angle")),
                 Head::Simple => false,
             };
             if custom {
@@ -206,19 +222,37 @@ impl Editor {
         let Some(form) = self.form.as_mut() else {
             return;
         };
+        use crate::language::tr;
+        let lang = ferritecad_ui::Language::from_ui(ui);
         let adding = form.saved.is_none();
         let title = if adding {
-            "Hole".to_owned()
+            tr!(lang, "Hole").to_owned()
         } else {
-            format!("Edit Hole · {}", form.name)
+            match lang {
+                ferritecad_ui::Language::English => format!("Edit Hole · {}", form.name),
+                ferritecad_ui::Language::Russian => format!("Правка отверстия · {}", form.name),
+            }
         };
         let panel = Panel::fields(ui, &title, running, |ui| {
-            ui.label(format!("Centres in {}", form.drawing));
-            ui.label(format!(
-                "{} {}",
-                form.count,
-                if form.count == 1 { "hole" } else { "holes" }
-            ));
+            ui.label(match lang {
+                ferritecad_ui::Language::English => format!("Centres in {}", form.drawing),
+                ferritecad_ui::Language::Russian => format!("Центры в «{}»", form.drawing),
+            });
+            ui.label(match lang {
+                ferritecad_ui::Language::English => format!(
+                    "{} {}",
+                    form.count,
+                    if form.count == 1 { "hole" } else { "holes" }
+                ),
+                ferritecad_ui::Language::Russian => {
+                    let word = match ferritecad_ui::plural_ru(form.count as u64) {
+                        ferritecad_ui::PluralRu::One => "отверстие",
+                        ferritecad_ui::PluralRu::Few => "отверстия",
+                        ferritecad_ui::PluralRu::Many => "отверстий",
+                    };
+                    format!("{} {word}", form.count)
+                }
+            });
             if form.dismissed.as_deref() != Some(outcome.text) {
                 form.dismissed = None;
             }
@@ -227,7 +261,7 @@ impl Editor {
                 form.dismissed = Some(outcome.text.into());
             }
         });
-        let changes = form.changes();
+        let changes = form.changes(lang);
         let changed = if adding {
             form.body.is_some()
         } else {
@@ -245,7 +279,8 @@ impl Editor {
                     && let Err(error) = &changes
                 {
                     ui.label(format!(
-                        "Preview unavailable: {}",
+                        "{}: {}",
+                        tr!(lang, "Preview unavailable"),
                         form.diameter.inputs.units.error(error)
                     ));
                 }
@@ -266,7 +301,8 @@ impl Editor {
                 }
                 Err(error) => {
                     form.refusal = Some(format!(
-                        "Could not apply the change: {}",
+                        "{}: {}",
+                        tr!(lang, "Could not apply the change"),
                         form.diameter.inputs.units.error(&error)
                     ))
                 }

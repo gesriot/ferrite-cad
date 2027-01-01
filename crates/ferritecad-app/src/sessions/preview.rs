@@ -51,7 +51,7 @@ impl Feedback {
             }
             Self::Failed(old, reason) if **old == *input => {
                 let hint = directional
-                    .then(|| crate::operation::direction_refusal(&reason.text))
+                    .then(|| crate::operation::direction_refusal(lang, &reason.text))
                     .flatten();
                 ui.label(hint.unwrap_or(&reason.text));
                 reason.disclosure(ui);
@@ -118,10 +118,8 @@ impl Sessions {
     pub(crate) fn activity_line(&self, ctx: &egui::Context) -> std::borrow::Cow<'_, str> {
         let lang = ferritecad_ui::Language::of(ctx);
         if let Some(op) = &self.operation {
-            let status = crate::language::phrases::translate_status(lang, &self.status);
-            return crate::elapsed_line(ctx, &status, op.started)
-                .into_owned()
-                .into();
+            let status = self.status.as_str(lang);
+            return crate::elapsed_line(ctx, status, op.started);
         }
         if let Some(trial) = &self.trial
             && matches!(trial.phase, Phase::Computing(_) | Phase::Waiting(_))
@@ -132,7 +130,7 @@ impl Sessions {
                 trial.started,
             );
         }
-        crate::language::phrases::translate_status(lang, &self.status)
+        self.status.as_str(lang).into()
     }
 
     /// Keep the viewport height stable when a drag starts and finishes.
@@ -142,8 +140,6 @@ impl Sessions {
         ctx: &egui::Context,
         line: &'a str,
     ) -> (std::borrow::Cow<'a, str>, std::borrow::Cow<'a, str>) {
-        let lang = ferritecad_ui::Language::of(ctx);
-        let line = crate::language::phrases::translate_status(lang, line);
         let document = self.activity_line(ctx);
         if self.status.is_empty()
             && self.operation.is_none()
@@ -151,7 +147,7 @@ impl Sessions {
         {
             (format!("{line}   {document}").into(), "".into())
         } else {
-            (line, document)
+            (line.into(), document)
         }
     }
 

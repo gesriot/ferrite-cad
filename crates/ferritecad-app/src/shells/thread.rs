@@ -96,19 +96,30 @@ impl Form {
     }
 
     pub(super) fn draw(&mut self, ui: &mut egui::Ui) -> bool {
+        use crate::language::tr;
+        let lang = ferritecad_ui::Language::from_ui(ui);
         let old = (self.choice, self.full);
         if let Some(key) = self.selected {
             if let Some(c) = self.cylinders.get(&key) {
-                ui.label(format!(
-                    "{} · Ø{} {} · {} {} long",
-                    if c.internal { "Hole" } else { "Shaft" },
-                    crate::quantity::shown(c.diameter, self.unit),
-                    self.unit,
-                    crate::quantity::shown(c.length, self.unit),
-                    self.unit
-                ));
+                let kind = if c.internal {
+                    tr!(lang, "Hole")
+                } else {
+                    tr!(lang, "Shaft")
+                };
+                let d = crate::quantity::shown(c.diameter, self.unit);
+                let l = crate::quantity::shown(c.length, self.unit);
+                let u = self.unit;
+                ui.label(match lang {
+                    ferritecad_ui::Language::English => format!("{kind} · Ø{d} {u} · {l} {u} long"),
+                    ferritecad_ui::Language::Russian => {
+                        format!("{kind} · Ø{d} {u} · длина {l} {u}")
+                    }
+                });
             } else {
-                ui.label("Pick a full cylindrical wall with two circular rims.");
+                ui.label(tr!(
+                    lang,
+                    "Pick a full cylindrical wall with two circular rims."
+                ));
             }
         }
         let s = &mut self.choice;
@@ -129,21 +140,25 @@ impl Form {
             if let Ok(row) = MetricSize::get(s.size) {
                 egui::ComboBox::from_id_salt("thread pitch")
                     .width(100.)
-                    .selected_text(format!("× {} mm", s.pitch))
+                    .selected_text(format!("× {} {}", s.pitch, Unit::Millimeter))
                     .show_ui(ui, |ui| {
                         for &(p, _) in row.taps {
-                            ui.selectable_value(&mut s.pitch, p, format!("× {p} mm"));
+                            ui.selectable_value(
+                                &mut s.pitch,
+                                p,
+                                format!("× {p} {}", Unit::Millimeter),
+                            );
                         }
                     });
             }
         });
         ui.horizontal_wrapped(|ui| {
-            ui.radio_value(&mut s.cosmetic, false, "Modeled");
-            ui.radio_value(&mut s.cosmetic, true, "Designation only");
+            ui.radio_value(&mut s.cosmetic, false, tr!(lang, "Modeled"));
+            ui.radio_value(&mut s.cosmetic, true, tr!(lang, "Designation only"));
         });
         ui.horizontal_wrapped(|ui| {
-            ui.radio_value(&mut self.full, true, "Full face");
-            ui.radio_value(&mut self.full, false, "Length");
+            ui.radio_value(&mut self.full, true, tr!(lang, "Full face"));
+            ui.radio_value(&mut self.full, false, tr!(lang, "Length"));
         });
         let mut changed = false;
         let mut dimension = |ui: &mut egui::Ui, label: &str, value: &mut String| {
@@ -157,15 +172,15 @@ impl Form {
             });
         };
         if !self.full {
-            dimension(ui, "Length", &mut self.length);
+            dimension(ui, tr!(lang, "Length"), &mut self.length);
         }
         ui.horizontal_wrapped(|ui| {
-            ui.checkbox(&mut s.left_handed, "Left-handed");
-            ui.checkbox(&mut s.reversed, "Other end");
+            ui.checkbox(&mut s.left_handed, tr!(lang, "Left-handed"));
+            ui.checkbox(&mut s.reversed, tr!(lang, "Other end"));
         });
         if !s.cosmetic {
-            ui.checkbox(&mut s.chamfer, "Entry chamfer");
-            dimension(ui, "Gap per side", &mut self.gap);
+            ui.checkbox(&mut s.chamfer, tr!(lang, "Entry chamfer"));
+            dimension(ui, tr!(lang, "Gap per side"), &mut self.gap);
         }
         changed || old != (self.choice, self.full)
     }

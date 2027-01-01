@@ -154,7 +154,7 @@ fn rows(ui: &mut Ui, entries: &[Entry], enabled: bool, chosen: &mut Chosen, menu
             let full = line(&entry.path);
             let response = ui.add_sized([ui.available_width(), 42.], Button::new("").frame(false));
             let bounds = response.rect.shrink2(vec2(6., 2.));
-            let date = crate::dates::Date::new_in(entry.used_ms, now, lang);
+            let date = crate::dates::Date::new(entry.used_ms, now, lang);
             let split = bounds.right() - 122.;
             let mut label = |rect, text| {
                 ui.new_child(

@@ -23,7 +23,9 @@ fn window_frame(
     events: Vec<egui::Event>,
 ) -> (egui::FullOutput, OpenOverNewChoice, NewChoice) {
     let (mut over, mut asked) = (OpenOverNewChoice::Waiting, NewChoice::Waiting);
-    let losing = creates.asking().map(|(_, losing)| losing);
+    let losing = creates
+        .asking(ferritecad_ui::Language::English)
+        .map(|(_, losing)| losing);
     let mut output = ctx.run_ui(
         egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
@@ -207,7 +209,7 @@ fn the_question_beside_new_keeps_its_text_and_focus_and_both_buttons_answer() {
         sizes(&mut creates),
         [width.clone(), depth.clone(), height.clone()]
     );
-    assert!(creates.asking().is_some());
+    assert!(creates.asking(ferritecad_ui::Language::English).is_some());
 
     // Discard, offered: it answers, and the window ends New's form with it.
     let ask = Some((file, true));

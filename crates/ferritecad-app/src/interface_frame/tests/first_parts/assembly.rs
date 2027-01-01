@@ -452,6 +452,46 @@ fn assembly_window_displays_model_tree_and_3d_scene_in_en_and_ru() {
     };
     let asm_path = create_demo_assembly(lesson.files.path());
 
+    let error = ferritecad_jobs::drawing::prepare(
+        &asm_path,
+        &Default::default(),
+        OcctKernel::new,
+        &OperationContext::default(),
+    )
+    .expect_err("whole assembly drawing");
+    let message = crate::exports::drawing::drawing_error(&error);
+    assert_eq!(message.as_str(Language::English), error.to_string());
+    assert!(message.as_str(Language::Russian).contains("сборки"));
+    let mut assembly = Document::open_read_only(&asm_path)
+        .expect("assembly document")
+        .assembly()
+        .expect("assembly document")
+        .expect("assembly document");
+    for kind in [
+        MateKind::Rigid,
+        MateKind::Slider,
+        MateKind::Revolute,
+        MateKind::Cylindrical,
+        MateKind::Planar,
+    ] {
+        assembly.mates[0].kind = kind;
+        let mut tree = ferritecad_document::ModelTree::project(&[], &[]);
+        tree.append_assembly(&assembly, &Default::default());
+        for row in &tree.rows {
+            let translated =
+                crate::language::phrases::model_tree_note(Language::Russian, &row.note);
+            assert_ne!(translated, row.note);
+            assert!(!translated.contains("DOF"), "{translated}");
+        }
+    }
+    assembly.mates.clear();
+    let mut tree = ferritecad_document::ModelTree::project(&[], &[]);
+    tree.append_assembly(&assembly, &Default::default());
+    assert!(tree.rows.iter().any(|row| {
+        crate::language::phrases::model_tree_note(Language::Russian, &row.note)
+            .contains("не закреплён")
+    }));
+
     // Open assembly through the real window loader!
     let (scene, tab) = sessions::open_for_view(
         lesson.frame.window.private.path(),

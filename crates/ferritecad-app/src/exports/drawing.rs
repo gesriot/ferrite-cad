@@ -58,11 +58,24 @@ pub(crate) struct Form {
     fixed_scale: bool,
     work: Option<Work>,
     ready: Option<(Arc<Drawing>, egui::TextureHandle)>,
-    message: String,
+    message: crate::language::Localized,
     save: bool,
     create: bool,
     allow_sheet: bool,
     close: bool,
+}
+
+pub(crate) fn drawing_error(error: &CadError) -> crate::language::Localized {
+    let ru = match error {
+        CadError::Unsupported { message }
+            if message
+                == "A drawing of an assembly is not available yet. Choose the bodies to draw." =>
+        {
+            "Чертёж всей сборки пока недоступен. Выберите тела для чертежа."
+        }
+        _ => "Не удалось построить чертёж. Проверьте выбранные тела и виды.",
+    };
+    crate::language::Localized::pair(error.to_string(), ru)
 }
 
 impl Form {
@@ -76,7 +89,7 @@ impl Form {
             fixed_scale: false,
             work: None,
             ready: None,
-            message: String::new(),
+            message: Default::default(),
             save: false,
             create: false,
             allow_sheet: false,
@@ -92,12 +105,15 @@ impl Form {
         let scale = match drawing::scale(&self.scale) {
             Ok(scale) => scale,
             Err(error) => {
-                self.message = error.to_string();
+                self.message = crate::language::Localized::pair(
+                    error.to_string(),
+                    "Укажите положительный масштаб, например 1:2.",
+                );
                 return;
             }
         };
         if self.options.views.is_empty() {
-            self.message = "Choose at least one view.".into();
+            self.message = crate::language::text!("Choose at least one view.").into();
             return;
         }
         self.options.scale = scale;
@@ -147,26 +163,35 @@ impl Form {
                     ctx.load_texture("drawing", image, egui::TextureOptions::LINEAR),
                 ));
             }
-            Ok(Err(error)) => self.message = error.to_string(),
-            Err(_) => self.message = "Could not calculate the drawing.".into(),
+            Ok(Err(error)) => self.message = drawing_error(&error),
+            Err(_) => {
+                self.message = crate::language::text!("Could not calculate the drawing.").into()
+            }
         }
     }
 
     fn controls(&mut self, ui: &mut egui::Ui) {
+        let lang = ferritecad_ui::Language::from_ui(ui);
         let before = self.options.clone();
-        ui.strong("Bodies and STEP imports");
+        ui.strong(crate::language::tr!(lang, "Bodies and STEP imports"));
         let selected = &mut self.options.bodies;
         let selection = if selected.is_empty() {
-            "All".to_owned()
+            crate::language::tr!(lang, "All").to_owned()
         } else {
-            format!("{} selected", selected.len())
+            match lang {
+                ferritecad_ui::Language::English => format!("{} selected", selected.len()),
+                ferritecad_ui::Language::Russian => format!("Выбрано: {}", selected.len()),
+            }
         };
         ui.add_enabled_ui(!self.bodies.is_empty(), |ui| {
             egui::ComboBox::from_id_salt("drawing bodies")
                 .selected_text(selection)
                 .width(180.)
                 .show_ui(ui, |ui| {
-                    if ui.selectable_label(selected.is_empty(), "All").clicked() {
+                    if ui
+                        .selectable_label(selected.is_empty(), crate::language::tr!(lang, "All"))
+                        .clicked()
+                    {
                         selected.clear();
                     }
                     for (id, name) in &self.bodies {
@@ -182,12 +207,15 @@ impl Form {
                 });
         });
         ui.separator();
-        ui.strong("Views");
+        ui.strong(crate::language::tr!(lang, "Views"));
         for (view, name) in [
-            (View::Front, "Front"),
-            (View::Top, "Top"),
-            (View::Right, "Right"),
-            (View::Isometric, "Isometric"),
+            (View::Front, crate::language::tr!(lang, "Front")),
+            (View::Top, crate::language::tr!(lang, "Top")),
+            (View::Right, crate::language::tr!(lang, "Right")),
+            (
+                View::Isometric,
+                ferritecad_ui::Text::new("Isometric", "Изометрия").get(lang),
+            ),
         ] {
             let mut selected = self.options.views.contains(&view);
             if ui.checkbox(&mut selected, name).changed() {
@@ -199,7 +227,7 @@ impl Form {
             }
         }
         ui.separator();
-        ui.strong("Sheet");
+        ui.strong(crate::language::tr!(lang, "Sheet"));
         ui.horizontal(|ui| {
             for (paper, title) in [(Paper::A4, "A4"), (Paper::A3, "A3"), (Paper::A2, "A2")] {
                 if ui
@@ -212,7 +240,7 @@ impl Form {
         });
         let changed = ui
             .horizontal(|ui| {
-                ui.label("Scale");
+                ui.label(crate::language::tr!(lang, "Scale"));
                 ui.add(ferritecad_ui::number(
                     egui::TextEdit::singleline(&mut self.scale)
                         .desired_width(95.)
@@ -221,8 +249,14 @@ impl Form {
                 .changed()
             })
             .inner;
-        ui.checkbox(&mut self.options.hidden, "Hidden edges");
-        ui.checkbox(&mut self.options.smooth, "Tangent edges");
+        ui.checkbox(
+            &mut self.options.hidden,
+            crate::language::tr!(lang, "Hidden edges"),
+        );
+        ui.checkbox(
+            &mut self.options.smooth,
+            crate::language::tr!(lang, "Tangent edges"),
+        );
         if changed {
             self.fixed_scale = true;
         }
@@ -231,17 +265,24 @@ impl Form {
         }
         ui.add_space(8.);
         if let Some(work) = &self.work {
-            ui.label(crate::elapsed_line(ui.ctx(), "Calculating drawing…", work.started).as_ref());
+            ui.label(
+                crate::elapsed_line(
+                    ui.ctx(),
+                    crate::language::tr!(lang, "Calculating drawing…"),
+                    work.started,
+                )
+                .as_ref(),
+            );
             if ui
                 .add_enabled(
                     !work.cancel.is_cancelled(),
-                    egui::Button::new("Stop calculation"),
+                    egui::Button::new(crate::language::tr!(lang, "Stop calculation")),
                 )
                 .clicked()
             {
                 work.cancel.cancel();
             }
-        } else if ui.button("Preview").clicked() {
+        } else if ui.button(crate::language::tr!(lang, "Preview")).clicked() {
             self.start();
             ui.ctx().request_repaint();
         }
@@ -249,10 +290,11 @@ impl Form {
 
     pub(crate) fn show(&mut self, ctx: &egui::Context) {
         self.poll(ctx);
+        let lang = ferritecad_ui::Language::of(ctx);
         let width = (ctx.content_rect().width() - 60.).clamp(470., 880.);
         let modal = egui::Modal::new(egui::Id::new("drawing-sheet")).show(ctx, |ui| {
             ui.set_width(width);
-            ui.heading("Drawing views");
+            ui.heading(crate::language::tr!(lang, "Drawing views"));
             ui.separator();
             ui.horizontal_top(|ui| {
                 ui.vertical(|ui| {
@@ -267,9 +309,9 @@ impl Form {
                     preview::paint(painter, rect, sheet, texture);
                 } else {
                     let text = match &self.work {
-                        Some(w) if w.cancel.is_cancelled() => "Stopping…",
-                        Some(_) => "Calculating drawing…",
-                        None => "Choose Preview to see the sheet.",
+                        Some(w) if w.cancel.is_cancelled() => crate::language::tr!(lang, "Stopping…"),
+                        Some(_) => crate::language::tr!(lang, "Calculating drawing…"),
+                        None => crate::language::tr!(lang, "Choose Preview to see the sheet."),
                     };
                     painter.text(
                         rect.center(),
@@ -283,7 +325,12 @@ impl Form {
             ui.separator();
             ui.horizontal(|ui| {
                 if ui
-                    .add_enabled(self.ready.is_some(), egui::Button::new("Save SVG…"))
+                    .add_enabled(
+                        self.ready.is_some(),
+                        egui::Button::new(
+                            ferritecad_ui::Text::new("Save SVG…", "Сохранить SVG…").get(lang),
+                        ),
+                    )
                     .clicked()
                 {
                     self.save = true;
@@ -297,9 +344,14 @@ impl Form {
                                     .ready
                                     .as_ref()
                                     .is_none_or(|(s, _)| s.omissions.is_empty()),
-                            egui::Button::new("Create sheet"),
+                            egui::Button::new(
+                                ferritecad_ui::Text::new("Create sheet", "Создать лист").get(lang),
+                            ),
                         )
-                        .on_hover_text("Fit the saved sheet automatically unless you select paper or enter a scale. Preview shows the quick SVG.")
+                        .on_hover_text(crate::language::tr!(
+                            lang,
+                            "Fit the saved sheet automatically unless you select paper or enter a scale. Preview shows the quick SVG."
+                        ))
                         .clicked()
                 {
                     match drawing::scale(&self.scale) {
@@ -307,36 +359,43 @@ impl Form {
                             self.options.scale = scale;
                             self.create = true;
                         }
-                        Err(e) => self.message = e.to_string(),
+                        Err(e) => self.message = drawing_error(&e),
                     }
                 }
-                if ui.button("Cancel").clicked() {
+                if ui.button(crate::language::tr!(lang, "Cancel")).clicked() {
                     self.close = true;
                 }
                 if let Some((sheet, _)) = &self.ready {
                     ui.label(format!(
-                        "{} × {} mm   ·   {}",
-                        sheet.size[0], sheet.size[1], self.scale
+                        "{} × {} {}   ·   {}",
+                        sheet.size[0],
+                        sheet.size[1],
+                        ferritecad_types::Unit::Millimeter,
+                        self.scale
                     ));
                     if !sheet.omissions.is_empty() {
-                        ui.colored_label(
-                            ui.visuals().error_fg_color,
-                            format!(
+                        let missing_text = match lang {
+                            ferritecad_ui::Language::English => format!(
                                 "Incomplete drawing – {} missing STEP definitions",
                                 sheet.omissions.len()
                             ),
-                        )
-                        .on_hover_text(
-                            sheet
-                                .omissions
-                                .iter()
-                                .map(|(_, key, name)| format!("{name} ({key})"))
-                                .collect::<Vec<_>>()
-                                .join("\n"),
-                        );
+                            ferritecad_ui::Language::Russian => format!(
+                                "Неполный чертёж – пропущено деталей STEP: {}",
+                                sheet.omissions.len()
+                            ),
+                        };
+                        ui.colored_label(ui.visuals().error_fg_color, missing_text)
+                            .on_hover_text(
+                                sheet
+                                    .omissions
+                                    .iter()
+                                    .map(|(_, key, name)| format!("{name} ({key})"))
+                                    .collect::<Vec<_>>()
+                                    .join("\n"),
+                            );
                     }
                 } else if !self.message.is_empty() {
-                    ui.colored_label(ui.visuals().error_fg_color, &self.message);
+                    ui.colored_label(ui.visuals().error_fg_color, self.message.as_str(lang));
                 }
             });
         });

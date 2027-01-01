@@ -17,8 +17,11 @@ use std::{
 pub(super) struct Cache {
     pair: pair::Tool,
     version: Option<DocumentVersion>,
-    pending: Option<(MeasureTarget, mpsc::Receiver<Arc<str>>)>,
-    answers: BTreeMap<MeasureTarget, Arc<str>>,
+    pending: Option<(
+        MeasureTarget,
+        mpsc::Receiver<std::result::Result<Measured, String>>,
+    )>,
+    answers: BTreeMap<MeasureTarget, std::result::Result<Measured, String>>,
 }
 
 impl Cache {
@@ -33,6 +36,7 @@ impl Cache {
         target: MeasureTarget,
         ctx: &egui::Context,
     ) -> Arc<str> {
+        let lang = ferritecad_ui::Language::of(ctx);
         if self.version != Some(version) {
             self.answers.clear();
             self.pending = None;
@@ -45,7 +49,7 @@ impl Cache {
             self.pending = None;
         }
         if let Some(answer) = self.answers.get(&target) {
-            return Arc::clone(answer);
+            return format_answer(answer, lang).into();
         }
         // Coalesce rapid picks. The reply wakes the window, which checks the latest selection.
         if self.pending.is_none() {
@@ -53,17 +57,32 @@ impl Cache {
             self.pending = Some((target, rx));
             let wake = ctx.clone();
             port.measure(version, target, move |result| {
-                let message = match result {
-                    Ok(m) => lines(&m),
-                    Err(CadError::Input { message, .. }) => format!("Cannot measure: {message}"),
-                    Err(reason) => format!("Cannot measure: {reason}"),
+                let answer = match result {
+                    Ok(m) => Ok(m),
+                    Err(CadError::Input { message, .. }) => Err(message.to_string()),
+                    Err(reason) => Err(reason.to_string()),
                 };
-                if tx.send(message.into()).is_ok() {
+                if tx.send(answer).is_ok() {
                     wake.request_repaint();
                 }
             });
         }
-        "Measuring…".into()
+        ferritecad_ui::Text::new("Measuring…", "Измерение…")
+            .get(lang)
+            .into()
+    }
+}
+
+fn format_answer(
+    answer: &std::result::Result<Measured, String>,
+    lang: ferritecad_ui::Language,
+) -> String {
+    match answer {
+        Ok(m) => lines(m, lang),
+        Err(reason) => match lang {
+            ferritecad_ui::Language::English => format!("Cannot measure: {reason}"),
+            ferritecad_ui::Language::Russian => format!("Не удалось измерить: {reason}"),
+        },
     }
 }
 
@@ -136,9 +155,16 @@ impl Sessions {
             let Some(entry) = scene.catalogue.get(index) else {
                 return;
             };
+            let lang = ferritecad_ui::Language::of(ctx);
             let SceneItem::Body(body) = entry.item else {
-                nav.readout =
-                    Some("No retained solid geometry for this imported definition.".into());
+                nav.readout = Some(
+                    ferritecad_ui::Text::new(
+                        "No retained solid geometry for this imported definition.",
+                        "Для этого импортированного объекта нет твёрдой геометрии.",
+                    )
+                    .get(lang)
+                    .into(),
+                );
                 return;
             };
             let meanings = match &scene.selection {
@@ -153,18 +179,25 @@ impl Sessions {
                 Some([name]) => Some((name.feature, name.kind, name.digest)),
                 Some(_) => {
                     nav.readout = Some(
-                        "Cannot measure this selection without a unique geometric name.".into(),
+                        ferritecad_ui::Text::new(
+                            "Cannot measure this selection without a unique geometric name.",
+                            "Нельзя измерить выбор без однозначного имени элемента.",
+                        )
+                        .get(lang)
+                        .into(),
                     );
                     return;
                 }
             };
             MeasureTarget { body, entity }
         };
+        let lang = ferritecad_ui::Language::of(ctx);
         nav.readout = Some(match &mut self.owner {
             Some(owner) => owner
                 .measurements
                 .read(&owner.port, source.version, target, ctx),
-            None => "No live geometry is available for this selection.".into(),
+            None => crate::language::tr!(lang, "No live geometry is available for this selection.")
+                .into(),
         });
     }
 }
@@ -176,7 +209,7 @@ fn trimmed(text: String) -> String {
     text.trim_end_matches('0').trim_end_matches('.').to_owned()
 }
 
-fn lines(measured: &Measured) -> String {
+fn lines(measured: &Measured, lang: ferritecad_ui::Language) -> String {
     let unit = measured.unit.symbol();
     // Lengths are exact to 1e-7 mm. Print one digit less, so that a residue
     // such as 20.00000003 or 6e-16 does not look like geometry.
@@ -193,8 +226,12 @@ fn lines(measured: &Measured) -> String {
         let digits = if v == 0. { 0. } else { v.abs().log10().floor() };
         trimmed(format!("{v:.*}", (8. - digits).max(0.) as usize))
     };
-    let radius =
-        |r: Option<f64>| r.map_or_else(String::new, |r| format!("\nRadius  {} {unit}", number(r)));
+    let radius_word = crate::language::tr!(lang, "Radius");
+    let radius = |r: Option<f64>| {
+        r.map_or_else(String::new, |r| {
+            format!("\n{radius_word}  {} {unit}", number(r))
+        })
+    };
     match &measured.geometry {
         Measurement::Body {
             dimensions,
@@ -206,31 +243,66 @@ fn lines(measured: &Measured) -> String {
             ..
         } => {
             let [x, y, z] = dimensions.map(number);
-            format!(
-                "Size (X × Y × Z)\n{x} × {y} × {z} {unit}\n\
-                 Volume  {} {unit}³\nArea  {} {unit}²\n\
-                 Solids  {solids}\nCavities  {cavities}\nCavity volume  {} {unit}³",
-                amount(*volume),
-                amount(*area),
-                amount(*cavity_volume)
-            )
+            match lang {
+                ferritecad_ui::Language::English => format!(
+                    "Size (X × Y × Z)\n{x} × {y} × {z} {unit}\n\
+                     Volume  {} {unit}³\nArea  {} {unit}²\n\
+                     Solids  {solids}\nCavities  {cavities}\nCavity volume  {} {unit}³",
+                    amount(*volume),
+                    amount(*area),
+                    amount(*cavity_volume)
+                ),
+                ferritecad_ui::Language::Russian => format!(
+                    "Габариты (X × Y × Z)\n{x} × {y} × {z} {unit}\n\
+                     Объём  {} {unit}³\nПлощадь  {} {unit}²\n\
+                     Твёрдых тел  {solids}\nПолостей  {cavities}\nОбъём полостей  {} {unit}³",
+                    amount(*volume),
+                    amount(*area),
+                    amount(*cavity_volume)
+                ),
+            }
         }
         Measurement::Face {
             surface,
             area,
             radius: r,
-        } => format!(
-            "Surface  {surface}\nArea  {} {unit}²{}",
-            amount(*area),
+        } => match lang {
+            ferritecad_ui::Language::English => format!(
+                "Surface  {surface}\nArea  {} {unit}²{}",
+                amount(*area),
+                radius(*r)
+            ),
+            ferritecad_ui::Language::Russian => format!(
+                "Поверхность  {}\nПлощадь  {} {unit}²{}",
+                surface_ru(surface),
+                amount(*area),
+                radius(*r)
+            ),
+        },
+        Measurement::Edge { length, radius: r } => format!(
+            "{}  {} {unit}{}",
+            crate::language::tr!(lang, "Length"),
+            number(*length),
             radius(*r)
         ),
-        Measurement::Edge { length, radius: r } => {
-            format!("Length  {} {unit}{}", number(*length), radius(*r))
-        }
         Measurement::Vertex { point } => {
             let [x, y, z] = point.map(number);
             format!("X  {x} {unit}\nY  {y} {unit}\nZ  {z} {unit}")
         }
+    }
+}
+
+fn surface_ru(surface: &str) -> &str {
+    match surface {
+        "Plane" => "Плоскость",
+        "Cylinder" => "Цилиндр",
+        "Cone" => "Конус",
+        "Sphere" => "Сфера",
+        "Torus" => "Тор",
+        "Freeform" | "B-spline" | "BSpline" => "Свободная",
+        "Extrusion" => "Вытягивание",
+        "Revolution" => "Вращение",
+        other => other,
     }
 }
 

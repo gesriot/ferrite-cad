@@ -92,7 +92,7 @@ fn frame(
                     }],
                     navigation,
                     |_| {},
-                    |key| offers(source, key, idle),
+                    |key| offers(source, key, idle, ferritecad_ui::Language::English),
                 );
             });
         }
@@ -161,7 +161,12 @@ fn real_tree_buttons_context_menus_and_shortcuts_share_the_command_catalogue() {
             )
             .0;
         }
-        for offer in offers(&source, row, Ok(Access::Idle)) {
+        for offer in offers(
+            &source,
+            row,
+            Ok(Access::Idle),
+            ferritecad_ui::Language::English,
+        ) {
             assert!(rect(&output, offer.label, false).is_positive());
         }
         let at = rect(&output, "Delete", false).center();
@@ -257,7 +262,12 @@ fn real_tree_buttons_context_menus_and_shortcuts_share_the_command_catalogue() {
                 Ok(Access::Idle),
             )
             .0;
-            for offer in offers(&source, row, Ok(Access::Idle)) {
+            for offer in offers(
+                &source,
+                row,
+                Ok(Access::Idle),
+                ferritecad_ui::Language::English,
+            ) {
                 assert!(rect(&output, offer.label, true).is_positive());
             }
             let at = rect(&output, "Delete", true).center();
@@ -311,7 +321,12 @@ fn the_entity_menu_uses_the_same_parameter_form_exception_and_operation_guard() 
         for _ in 0..3 {
             output = frame(&ctx, vec![], &source, row, &mut navigation, true, available).0;
         }
-        let at = rect(&output, command.label(), false).center();
+        let at = rect(
+            &output,
+            command.label(ferritecad_ui::Language::English),
+            false,
+        )
+        .center();
         assert_eq!(
             frame(
                 &ctx,
@@ -357,7 +372,7 @@ fn the_entity_menu_uses_the_same_parameter_form_exception_and_operation_guard() 
         if t.galley.text()=="Edit…"))
     );
     assert_eq!(
-        super::super::editing_available(&source, available),
+        super::super::editing_available(&source, available, ferritecad_ui::Language::English),
         Err("Close the Parameters form before another command.".into())
     );
 }
@@ -485,7 +500,14 @@ fn delete_shortcut_respects_text_focus_and_a_disabled_model_panel() {
                             }],
                             &mut navigation,
                             |_| {},
-                            |key| offers(&source, key, Ok(Access::Idle)),
+                            |key| {
+                                offers(
+                                    &source,
+                                    key,
+                                    Ok(Access::Idle),
+                                    ferritecad_ui::Language::English,
+                                )
+                            },
                         );
                     });
                     if focused {

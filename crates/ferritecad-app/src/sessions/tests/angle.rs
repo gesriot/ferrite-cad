@@ -110,7 +110,7 @@ fn refuse(s: &mut Sessions, r: &EditRequest) -> String {
     );
     assert_eq!(s.export_path(), shown);
     assert_eq!(private_files(s), files);
-    s.status.clone()
+    s.status.as_str(ferritecad_ui::Language::English).to_owned()
 }
 fn saved(s: &mut Sessions, target: SaveTarget) {
     let (tx, rx) = mpsc::channel();

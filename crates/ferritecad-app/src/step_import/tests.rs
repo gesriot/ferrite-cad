@@ -56,7 +56,10 @@ fn wait(w: &mut Window, ui: &Ui) {
 fn read(w: &mut Window, ui: &mut Ui, path: &Path) {
     ui.press(w, "Import STEP…", false);
     assert!(w.creates.sketch.step.active());
-    w.creates.sketch.step.chosen(path.to_path_buf());
+    w.creates
+        .sketch
+        .step
+        .chosen(path.to_path_buf(), ferritecad_ui::Language::English);
     wait(w, ui);
 }
 
@@ -318,7 +321,10 @@ fn make_plate(w: &mut Window, ui: &mut Ui) -> Result<(ObjectId, ObjectId)> {
 fn replace(w: &mut Window, ui: &mut Ui, path: &Path) {
     select(w);
     ui.press(w, "Replace source…", false);
-    w.creates.sketch.step.chosen(path.to_owned());
+    w.creates
+        .sketch
+        .step
+        .chosen(path.to_owned(), ferritecad_ui::Language::English);
     wait(w, ui);
 }
 
@@ -476,6 +482,7 @@ fn repair_round(click: bool) -> Result<()> {
             &mut w.sessions,
             &accepted,
             &mut renderer,
+            ferritecad_ui::Language::English,
             |_, _| unreachable!("the revised input has already been read"),
         );
         let scene = input.scene(&accepted);
@@ -557,7 +564,10 @@ fn repair_round(click: bool) -> Result<()> {
 // Start the real read, then cancel before the next poll can accept its reply.
 fn cancel_read(w: &mut Window, ui: &mut Ui) {
     let step = &mut w.creates.sketch.step;
-    step.chosen(file("canonical/02-flat-assembly.step"));
+    step.chosen(
+        file("canonical/02-flat-assembly.step"),
+        ferritecad_ui::Language::English,
+    );
     step.inspect(&w.sessions, &ui.ctx);
     let token = step
         .form
@@ -909,7 +919,12 @@ fn clear_forms_05_make_body_and_continue_on_the_clicked_step_face() -> Result<()
         submit(&mut w, &mut ui);
         let mut converted = live_scene(&mut renderer, current(&w).path());
         resume
-            .open(&mut renderer, &mut converted, &mut w.creates.sketch)
+            .open(
+                &mut renderer,
+                &mut converted,
+                &mut w.creates.sketch,
+                ferritecad_ui::Language::English,
+            )
             .expect("same face");
         assert!(w.creates.sketch.viewport.active());
         assert!(
@@ -938,7 +953,12 @@ fn clear_forms_05_make_body_and_continue_on_the_clicked_step_face() -> Result<()
             assert!(apply(&mut w, request), "{}", w.sessions.status);
             let mut with_sketch = live_scene(&mut renderer, current(&w).path());
             after
-                .open(&mut renderer, &mut with_sketch, &mut w.creates.sketch)
+                .open(
+                    &mut renderer,
+                    &mut with_sketch,
+                    &mut w.creates.sketch,
+                    ferritecad_ui::Language::English,
+                )
                 .expect("continue with Hole");
             assert!(w.creates.sketch.holes.active());
         }

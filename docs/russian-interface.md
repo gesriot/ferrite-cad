@@ -15,10 +15,11 @@ forward-version guard.
 
 ## What changes and what stays unchanged
 
-- **Translated**: window controls, menus, ribbons, tooltips, refusals, tabs,
-  start page, model tree labels and notes, status bar, dates and newly created
-  default object names (for example `Эскиз 1` and `Плоскость 1` when created in
-  Russian).
+- **Translated**: window controls, menus, ribbons, tooltips, forms, dialogs,
+  3D feature editors, sketch mode, refusals, tabs, start page, model tree labels
+  and notes, status bar, dates and newly created default object names across all
+  creation forms (for example `Эскиз 1`, `Плоскость 1`, `Вытягивание 1`, `Блок 1`
+  when created in Russian).
 - **Unchanged**: existing object names stored in a document, file paths, native
   `.fcad` files, CLI arguments and output, JSON output, launch journals,
   keyboard shortcuts and expression units (`mm`, `in`, `ft`, `deg`, `rad`).
@@ -162,6 +163,9 @@ else):
 
 | English | Russian | Notes |
 | --- | --- | --- |
+| Assembly / Instance / Mate | Сборка / Экземпляр / Сопряжение | Read-only assembly rows |
+| Grounded / Ungrounded | Закреплён / Не закреплён | Instance mobility |
+| Rigid / Revolute / Slider / Cylindrical / Planar | Жёсткое / Вращательное / Поступательное / Цилиндрическое / Плоское | Mate types |
 | Body | Тело (tree kind: тело) | |
 | solid | твёрдое тело | |
 | Sketch | Эскиз (tree kind: эскиз) | |
@@ -183,3 +187,27 @@ else):
 | Grid (viewport step) | Сетка | Separate from Faces «Решётка» |
 | Selection filter / Select other | Фильтр выбора / Выбрать другое | Viewport overlay |
 | Restore (checkpoint) | Восстановить | Separate from Visibility «Вернуть» |
+
+### Forms, dialogs and 3D feature controls
+
+| English | Russian | Notes |
+| --- | --- | --- |
+| Apply / Cancel / Close | Применить / Отмена / Закрыть | Common form buttons |
+| Blind / Symmetric / Through all / Up to next | На глубину / Симметрично / Насквозь / До ближайшей | Extrude and hole extents |
+| Up to face / Up to vertex | До грани / До вершины | Referenced end conditions |
+| New body / Add / Cut / Intersect | Новое тело / Добавить / Вырезать / Пересечение | Solid operations |
+| Flip direction / Into part / Out of part | Сменить сторону / Внутрь детали / Из детали | Direction controls |
+| Along normal / Against normal | По нормали / Против нормали | Datum-plane directions |
+| Inward / Outward / Both sides / Whole part | Внутрь / Наружу / Обе стороны / Вся деталь | Shell, offset and rib modes |
+| Custom / Clearance for M… / Tapped M… | Свой / Под винт M… / Резьбовое M… | Hole presets (ISO designations stay M…) |
+| Simple / Counterbore / Countersink | Простое / Цековка / Зенковка | Hole head types |
+| Flat / Drill | Плоское / Сверло | Blind hole bottom |
+| Shaft / Hole / Modeled / Designation only | Вал / Отверстие / Модельная / Условная | Thread options |
+| Left-handed / Other end / Gap per side | Левая / С другого конца / Зазор на сторону | Thread options |
+| Linear / Circular / Along curve / Mirror | Линейный / Круговой / По кривой / Зеркало | Pattern types |
+| Translate / Rotate / Align / Compensate for shrinkage | Перенос / Поворот / Совместить / Учёт усадки | Move / Copy / Scale options |
+| Parameters / Expression / Value / Consumers / Sizes | Параметры / Выражение / Значение / Используется в / Размеры | Parameter and size-table dialog |
+| Export STL… / Separate files by body name / Open in slicer | Экспорт STL… / Отдельные файлы по именам тел / Открыть в слайсере | Mesh export dialog |
+| New document / Empty document / Sample plate | Новый документ / Пустой документ / Учебная пластина | Document creation dialog |
+| Degrees of freedom / Fully constrained | Степени свободы / Полностью определено | Sketch solver status |
+| Open ends / Import outline… / Lost projections | Открытые концы / Импорт контура… / Потерянные проекции | Sketch diagnostics and outline import |

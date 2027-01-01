@@ -35,8 +35,10 @@ pub(crate) fn intentional(mark: ProfileMark, open_path: bool) -> bool {
 const WARNING: Color32 = Color32::from_rgb(255, 176, 68);
 
 pub(crate) fn link(ui: &mut egui::Ui, mark: ProfileMark, units: SketchUnits) -> bool {
-    ui.link(egui::RichText::new(mark.label(units)).color(ui.visuals().warn_fg_color))
-        .on_hover_text("Zoom to the profile problem")
+    let lang = ferritecad_ui::Language::from_ui(ui);
+    let label = crate::language::phrases::profile_mark_label(lang, mark, units);
+    ui.link(egui::RichText::new(label).color(ui.visuals().warn_fg_color))
+        .on_hover_text(crate::language::tr!(lang, "Zoom to the profile problem"))
         .clicked()
 }
 
@@ -88,8 +90,12 @@ pub(crate) fn paint(
     painter.circle_stroke(a, 6., stroke);
     let mid = a.lerp(b, 0.5);
     if painter.clip_rect().contains(mid) {
-        let label =
-            painter.layout_no_wrap(mark.label(units), egui::FontId::proportional(13.), WARNING);
+        let lang = ferritecad_ui::Language::of(painter.ctx());
+        let label = painter.layout_no_wrap(
+            crate::language::phrases::profile_mark_label(lang, mark, units),
+            egui::FontId::proportional(13.),
+            WARNING,
+        );
         let rect = egui::Rect::from_center_size(mid - egui::vec2(0., 20.), label.size());
         let clip = painter.clip_rect().shrink(6.);
         let min = rect

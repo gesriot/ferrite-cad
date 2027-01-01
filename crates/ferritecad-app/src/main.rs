@@ -531,13 +531,7 @@ impl Status {
         }
     }
 
-    /// The line to put in front of the user.
-    #[cfg(test)]
-    fn line(&self) -> String {
-        self.line_in(ferritecad_ui::Language::English)
-    }
-
-    fn line_in(&self, lang: ferritecad_ui::Language) -> String {
+    pub(crate) fn line(&self, lang: ferritecad_ui::Language) -> String {
         match self {
             Self::Idle => language::tr!(lang, "No document").to_owned(),
             Self::Loading { file, fraction, .. } => {
@@ -1009,7 +1003,8 @@ fn can_open(
     input: &ViewportInput,
     restores: &restores::Restores,
 ) -> bool {
-    idle_but_for_new(creates, sessions, input).is_ok() && !restores.running()
+    idle_but_for_new(creates, sessions, input, ferritecad_ui::Language::English).is_ok()
+        && !restores.running()
 }
 
 /// §30R: whether Reopen saved files may start: what Recover waits for (nothing
@@ -1031,7 +1026,7 @@ fn can_restore(
     can_recover(creates, loads, exports, sessions, input, recoveries) && restores.can_begin()
 }
 
-fn clear_previous_status(status: &mut String, was_editing: bool, editing: bool) {
+fn clear_previous_status(status: &mut language::Localized, was_editing: bool, editing: bool) {
     if !was_editing && editing {
         status.clear();
     }
@@ -1043,8 +1038,10 @@ fn form_open(sketch: &sketch::Editor) -> bool {
 }
 
 /// §30P: why another tab cannot be shown or closed right now.
-const LEAVE_WAIT: &str = "Another tab can be shown or closed once the current operation, \
-                          export or New has finished. An open edit form stays with its tab.";
+const LEAVE_WAIT: ferritecad_ui::Text = ferritecad_ui::Text::new(
+    "Another tab can be shown or closed once the current operation, export or New has finished. An open edit form stays with its tab.",
+    "Переключить или закрыть вкладку можно после завершения текущей операции, экспорта или создания. Открытая форма правки остаётся со своей вкладкой.",
+);
 
 /// §30Q: whether the shown tab may be left for another document now — another tab
 /// shown, or a new one added by Open, New or Recover. The one answer the tab row,
@@ -1058,11 +1055,12 @@ fn may_leave_tab(
     creates: &creates::Creates,
     sessions: &sessions::Sessions,
     input: &ViewportInput,
+    lang: ferritecad_ui::Language,
 ) -> Result<(), ferritecad_ui::TabBlock<'static>> {
     if creates.making_new() {
-        return Err(ferritecad_ui::TabBlock::Operation(LEAVE_WAIT));
+        return Err(ferritecad_ui::TabBlock::Operation(LEAVE_WAIT.get(lang)));
     }
-    idle_but_for_new(creates, sessions, input)
+    idle_but_for_new(creates, sessions, input, lang)
 }
 
 /// What [`may_leave_tab`] asks besides New itself: no session operation
@@ -1072,9 +1070,10 @@ fn idle_but_for_new(
     creates: &creates::Creates,
     sessions: &sessions::Sessions,
     input: &ViewportInput,
+    lang: ferritecad_ui::Language,
 ) -> Result<(), ferritecad_ui::TabBlock<'static>> {
     if sessions.busy() {
-        Err(ferritecad_ui::TabBlock::Operation(LEAVE_WAIT))
+        Err(ferritecad_ui::TabBlock::Operation(LEAVE_WAIT.get(lang)))
     } else if creates.sketch.gesturing() || input.is_dragging() {
         Err(ferritecad_ui::TabBlock::Gesture)
     } else {
@@ -1090,11 +1089,12 @@ fn tab_availability(
     exports: &exports::Exports,
     sessions: &sessions::Sessions,
     input: &ViewportInput,
+    lang: ferritecad_ui::Language,
 ) -> Result<(), ferritecad_ui::TabBlock<'static>> {
     if !document_io_idle(loads, exports) {
-        return Err(ferritecad_ui::TabBlock::Operation(LEAVE_WAIT));
+        return Err(ferritecad_ui::TabBlock::Operation(LEAVE_WAIT.get(lang)));
     }
-    may_leave_tab(creates, sessions, input)
+    may_leave_tab(creates, sessions, input, lang)
 }
 
 fn can_leave_tab(
@@ -1104,7 +1104,15 @@ fn can_leave_tab(
     sessions: &sessions::Sessions,
     input: &ViewportInput,
 ) -> bool {
-    tab_availability(creates, loads, exports, sessions, input).is_ok()
+    tab_availability(
+        creates,
+        loads,
+        exports,
+        sessions,
+        input,
+        ferritecad_ui::Language::English,
+    )
+    .is_ok()
 }
 
 /// §30U: the narrow Close-form entry, using the same foreground guards as ×.
@@ -1158,10 +1166,14 @@ fn end_new(
 /// §30T: why a file cannot be opened while New is unfinished, if it cannot: the
 /// window is full, or the shown tab already is that file. A file a hidden tab names
 /// is no refusal: showing it leaves New, so it is asked about like any other.
-fn open_refusal(tabs: &tabs::Tabs, sessions: &sessions::Sessions, path: &Path) -> Option<String> {
+fn open_refusal(
+    tabs: &tabs::Tabs,
+    sessions: &sessions::Sessions,
+    path: &Path,
+) -> Option<language::Localized> {
     match tabs.opening(sessions, path) {
         tabs::Opening::Refused(reason) => Some(reason),
-        tabs::Opening::Shown => Some("That document is already open here.".to_owned()),
+        tabs::Opening::Shown => Some(language::text!("That document is already open here.").into()),
         tabs::Opening::Load | tabs::Opening::Show(_) => None,
     }
 }
@@ -1207,12 +1219,13 @@ fn stop_new_for_open(
     input: &mut ViewportInput,
     restores: &restores::Restores,
 ) -> Option<PathBuf> {
-    let (path, _) = creates.asking()?;
+    let (path, _) = creates.asking(ferritecad_ui::Language::English)?;
     let path = path.to_path_buf();
     if !can_open(creates, sessions, input, restores) {
-        sessions.status = "Wait for the current operation to finish before giving up New; \
-                           nothing was discarded."
-            .to_owned();
+        sessions.status = language::text!(
+            "Wait for the current operation to finish before giving up New; nothing was discarded."
+        )
+        .into();
         input.request_redraw();
         return None;
     }
@@ -1239,9 +1252,14 @@ fn open_after_new(
 ) -> Option<PathBuf> {
     let path = creates.new_ended()?;
     if !can_open(creates, sessions, input, restores) {
-        sessions.status = format!(
-            "{} was not opened: wait for the current operation to finish, then choose it again.",
-            short_name(&path)
+        let name = short_name(&path);
+        sessions.status = language::Localized::pair(
+            format!(
+                "{name} was not opened: wait for the current operation to finish, then choose it again."
+            ),
+            format!(
+                "Файл «{name}» не открыт: дождитесь завершения текущей операции и выберите его снова."
+            ),
         );
         input.request_redraw();
         return None;
@@ -1723,9 +1741,10 @@ fn begin_window_quit(
         || tabs.quitting()
         || !can_quit_window(creates, loads, exports, sessions, input)
     {
-        sessions.status = "Wait for the current operation to finish, or close the open form, \
-                           before quitting."
-            .to_owned();
+        sessions.status = language::text!(
+            "Wait for the current operation to finish, or close the open form, before quitting."
+        )
+        .into();
         return false;
     }
     if let Some(new) = creates.idle_new() {
@@ -1745,8 +1764,8 @@ fn can_quit_window(
     input: &ViewportInput,
 ) -> bool {
     creates.quit_idle()
-        && creates.asking().is_none()
-        && idle_but_for_new(creates, sessions, input).is_ok()
+        && creates.asking(ferritecad_ui::Language::English).is_none()
+        && idle_but_for_new(creates, sessions, input, ferritecad_ui::Language::English).is_ok()
         && document_io_idle(loads, exports)
 }
 
@@ -1763,7 +1782,9 @@ fn answer_window_quit_new(
     choice: ferritecad_ui::CloseFormChoice,
 ) -> bool {
     if tabs.quit_new_question() != Some(id)
-        || creates.quit_new_loss(id).is_none()
+        || creates
+            .quit_new_loss(id, ferritecad_ui::Language::English)
+            .is_none()
         || !can_quit_window(creates, loads, exports, sessions, input)
     {
         return false;
@@ -2896,8 +2917,14 @@ impl ApplicationHandler<AppEvent> for App {
             }
             AppEvent::InputReady { address, result } => {
                 if let Some(live) = self.live.as_mut() {
-                    live.feature_input
-                        .finish(address, *result, &mut live.renderer, &live.scene);
+                    let lang = ferritecad_ui::Language::of(&live.egui);
+                    live.feature_input.finish(
+                        address,
+                        *result,
+                        &mut live.renderer,
+                        &live.scene,
+                        lang,
+                    );
                     self.request_frame_now(event_loop);
                 }
             }
@@ -2958,15 +2985,17 @@ impl ApplicationHandler<AppEvent> for App {
                         if let Some(resume) = resume
                             && let Some(live) = &mut self.live
                         {
+                            let lang = ferritecad_ui::Language::of(&live.egui);
                             match resume.open(
                                 &mut live.renderer,
                                 &mut live.scene,
                                 &mut self.creates.sketch,
+                                lang,
                             ) {
                                 Ok(()) => {
                                     self.tabs.model_navigation(self.sessions.tab()).picture = true
                                 }
-                                Err(reason) => self.sessions.status = reason,
+                                Err(reason) => self.sessions.status = reason.into(),
                             }
                         }
                         // The forms described the picture that was replaced.
@@ -3297,7 +3326,10 @@ impl ApplicationHandler<AppEvent> for App {
                     &self.tabs,
                     self.model_confirmation.is_some()
                         || self.exports.pending().is_some()
-                        || self.creates.asking().is_some()
+                        || self
+                            .creates
+                            .asking(ferritecad_ui::Language::English)
+                            .is_some()
                         || ribbon::keys::open(&keys),
                     self.creates.sketch.viewport.active(),
                     self.can_open(),
@@ -3384,7 +3416,7 @@ impl ApplicationHandler<AppEvent> for App {
                     (Status::Ready { .. }, Some(name)) => {
                         language::phrases::display_tab_name(lang, &name).into_owned()
                     }
-                    (status, _) => status.line_in(lang),
+                    (status, _) => status.line(lang),
                 };
                 // Read from the fields rather than through `self`, which `live`
                 // holds: the same two questions `settled` and `document_idle` ask.
@@ -3402,6 +3434,7 @@ impl ApplicationHandler<AppEvent> for App {
                     &mut self.creates.sketch,
                     &mut self.sessions,
                     self.proxy.clone(),
+                    lang,
                 );
                 let leave = tab_availability(
                     &self.creates,
@@ -3409,6 +3442,7 @@ impl ApplicationHandler<AppEvent> for App {
                     &self.exports,
                     &self.sessions,
                     &self.input,
+                    lang,
                 );
                 let mut contours = Vec::new();
                 if let Some(source) = &live.scene.edit_source
@@ -3560,7 +3594,7 @@ impl ApplicationHandler<AppEvent> for App {
                         shown: *shown,
                     })
                     .collect();
-                let reopen_report = self.restores.report();
+                let reopen_report = self.restores.report(lang);
                 let model_available = commands::availability(
                     &self.creates,
                     &self.sessions,
@@ -3569,6 +3603,7 @@ impl ApplicationHandler<AppEvent> for App {
                     &self.exports,
                     &self.input,
                     self.model_confirmation.is_some(),
+                    lang,
                 );
                 let sketch_apply =
                     numeric::can_apply(&self.creates, &self.loads, &self.exports, &self.sessions);
@@ -3578,13 +3613,13 @@ impl ApplicationHandler<AppEvent> for App {
                 self.exports.count_triangles(&live.egui);
                 let export_started = self.exports.started();
                 let (export_status, stl_form) = self.exports.presentation();
-                let (export_line, export_omissions) = exports::words(export_status);
+                let (export_line, export_omissions) = exports::words(export_status, lang);
                 let export_line = match export_started {
                     Some(start) => elapsed_line(&live.egui, &export_line, start),
                     None => export_line.as_str().into(),
                 };
-                let export = exports::shown(export_status, &export_line, &export_omissions);
-                let create_line = creates::words(self.creates.status());
+                let export = exports::shown(export_status, &export_line, &export_omissions, lang);
+                let create_line = creates::words(self.creates.status(), lang);
                 let created = creates::shown(self.creates.status(), &create_line);
                 let creating = self.creates.running() || self.sessions.busy();
                 // Saved-object forms may open while the session is dirty; Apply waits
@@ -3608,11 +3643,15 @@ impl ApplicationHandler<AppEvent> for App {
                     [radius_apply, distance_apply],
                     [fillet_add, chamfer_add],
                 );
+                if let Some(picker) = self.creates.sketch.picker() {
+                    picker.set_lang(lang);
+                }
                 self.creates.set_can_create(creatable);
                 // §30M: the crash copies an earlier window left, and the open
                 // document's own copy, in words borrowed for this frame.
-                let recovery_offers = self.recoveries.offers_in(lang);
-                let recovery_line = self.sessions.recovery_line();
+                let recovery_offers = self.recoveries.offers(lang);
+                let recovery_refused = self.recoveries.refused(lang);
+                let recovery_line = self.sessions.recovery_line(lang);
                 // §30N: the current version's checkpoints, read when the version
                 // was made; nothing is read from disk for this frame.
                 let checkpoint_source = self.sessions.export_source();
@@ -3621,11 +3660,11 @@ impl ApplicationHandler<AppEvent> for App {
                         .as_ref()
                         .is_none_or(|snapshot| snapshot.version() != source.version)
                 }) {
-                    Err("Wait for the current document view.")
+                    Err(language::tr!(lang, "Wait for the current document view."))
                 } else {
                     model_available
                 };
-                let checkpoint_allowed = checkpoints::availability_in(
+                let checkpoint_allowed = checkpoints::availability(
                     settled && live.scene.document.is_some(),
                     form_open(&self.creates.sketch),
                     checkpoint_source.as_deref(),
@@ -3634,8 +3673,8 @@ impl ApplicationHandler<AppEvent> for App {
                 );
                 let checkpoint_words = checkpoint_source.as_deref().map(|current| {
                     (
-                        checkpoints::rows_in(current, lang),
-                        checkpoints::usage_in(current, lang),
+                        checkpoints::rows(current, lang),
+                        checkpoints::usage(current, lang),
                     )
                 });
                 let checkpoint_rows: Vec<ferritecad_ui::CheckpointRow<'_>> = checkpoint_words
@@ -3655,7 +3694,7 @@ impl ApplicationHandler<AppEvent> for App {
                 let tab_rows = self.tabs.labels(&self.sessions);
                 let descriptions: Vec<_> = tab_rows
                     .iter()
-                    .map(|(tab, ..)| self.tabs.description_in(&self.sessions, *tab, lang))
+                    .map(|(tab, ..)| self.tabs.description(&self.sessions, *tab, lang))
                     .collect();
                 let tab_labels: Vec<ferritecad_ui::TabLabel<'_>> = tab_rows
                     .iter()
@@ -3677,14 +3716,15 @@ impl ApplicationHandler<AppEvent> for App {
                 // §30T: the question borrows nothing of `creates` past this line.
                 let asking = self
                     .creates
-                    .asking()
+                    .asking(lang)
                     .map(|(path, losing)| (short_name(path), losing));
                 let can_discard =
                     can_open(&self.creates, &self.sessions, &self.input, &self.restores);
                 let close_question = self.tabs.form_close_question(&self.sessions);
                 let quit_question = self.tabs.quit_form_question(&self.sessions);
                 let quit_new_question = self.tabs.quit_new_question();
-                let quit_new_loss = quit_new_question.and_then(|id| self.creates.quit_new_loss(id));
+                let quit_new_loss =
+                    quit_new_question.and_then(|id| self.creates.quit_new_loss(id, lang));
                 let closing_form = self.tabs.closing_form() || self.tabs.quitting();
                 let model = self.sessions.has_session().then(|| {
                     (
@@ -3693,7 +3733,7 @@ impl ApplicationHandler<AppEvent> for App {
                     )
                 });
                 let (form, sketch) = self.creates.forms();
-                let (dialog_failure, path_entry) = self.dialogs.view();
+                let (dialog_failure, path_entry) = self.dialogs.view(lang);
                 let feedback = self.sessions.preview_feedback();
                 sketch.bind_handles(
                     self.sessions
@@ -3716,7 +3756,7 @@ impl ApplicationHandler<AppEvent> for App {
                         dialog_failure,
                         path_entry,
                         can_edit,
-                        document_outcome: self.sessions.outcome(),
+                        document_outcome: self.sessions.outcome(lang),
                         stl_form,
                         export,
                         replacing: replacing.as_deref(),
@@ -3749,16 +3789,16 @@ impl ApplicationHandler<AppEvent> for App {
                         created,
                         reopen: ferritecad_ui::ReopenPanel {
                             rows: &reopen_rows,
-                            refused: self.restores.refused(),
+                            refused: self.restores.refused(lang),
                             can_act: can_restore,
                             running: self.restores.running(),
                             report: &reopen_report,
                         },
                         recovery: ferritecad_ui::RecoveryPanel {
                             offers: &recovery_offers,
-                            refused: self.recoveries.refused(),
+                            refused: &recovery_refused,
                             can_act: can_recover,
-                            outcome: self.recoveries.outcome(),
+                            outcome: self.recoveries.outcome(lang),
                             line: recovery_line.as_ref().map(|(line, _)| line.as_str()),
                             exact: recovery_line.as_ref().and_then(|(_, time)| time.as_deref()),
                         },
@@ -3869,7 +3909,7 @@ impl ApplicationHandler<AppEvent> for App {
                         // acquired surface texture would keep that texture for
                         // as long as the user browsed.
                         if let Some(path) = chosen.recent.take() {
-                            match self.recent.choose(path) {
+                            match self.recent.choose(path, lang) {
                                 Ok(path) => self.open_chosen(path),
                                 Err(message) => {
                                     self.sessions.status = message;
@@ -3969,7 +4009,7 @@ impl ApplicationHandler<AppEvent> for App {
                             self.apply_parameter(request);
                         }
                         if let Some(reason) = chosen.tool_refusal.take() {
-                            self.sessions.status = reason;
+                            self.sessions.status = reason.into();
                             self.input.request_redraw();
                         }
                         if let Some(asked) = chosen.model {
@@ -4012,9 +4052,16 @@ impl ApplicationHandler<AppEvent> for App {
                             self.creates.cancel(&mut self.input);
                         }
                         if let Some(content) =
-                            creates::answer_form(&mut self.creates, &mut self.input, asked)
+                            creates::answer_form(&mut self.creates, &mut self.input, asked, lang)
                         {
                             self.create_new(content);
+                        }
+                        if self
+                            .live
+                            .as_ref()
+                            .is_some_and(|live| ferritecad_ui::Language::of(&live.egui) != lang)
+                        {
+                            self.refresh_title();
                         }
                         // §30Q: New closed this frame (its form's Cancel):
                         // the shown tab's forms come back.
@@ -4393,15 +4440,24 @@ impl App {
                     .map(|s| s.sketch_units)
                     .unwrap_or_default(),
                 &mut self.input,
+                ferritecad_ui::Language::of(&live.egui),
             );
         }
+    }
+
+    pub(crate) fn language(&self) -> ferritecad_ui::Language {
+        self.live
+            .as_ref()
+            .map_or(ferritecad_ui::Language::English, |live| {
+                ferritecad_ui::Language::of(&live.egui)
+            })
     }
 
     fn ask_where_to_export_stl(&mut self) {
         if self.creates.busy() {
             return;
         }
-        let Some(intent) = self.exports.stl_intent() else {
+        let Some(intent) = self.exports.stl_intent(self.language()) else {
             self.input.request_redraw();
             return;
         };
@@ -4619,17 +4675,39 @@ impl App {
             return;
         };
         let confirmed = self.live.as_ref().is_some_and(|live| {
+            let lang = ferritecad_ui::Language::of(&live.egui);
             self.dialogs
-                .confirm_delete_recovery(&summary.name, &live.window)
+                .confirm_delete_recovery(&summary.name, &live.window, lang)
         });
         if !confirmed {
             return;
         }
+        let lang = self
+            .live
+            .as_ref()
+            .map_or(ferritecad_ui::Language::English, |live| {
+                ferritecad_ui::Language::of(&live.egui)
+            });
         let proxy = self.proxy.clone();
         let _ = std::thread::spawn(move || {
             let outcome = match store.delete(summary.record) {
-                Ok(()) => format!("Deleted the recovery copy of {}.", summary.name),
-                Err(refusal) => format!("The recovery copy was not deleted: {refusal}"),
+                Ok(()) => match lang {
+                    ferritecad_ui::Language::English => {
+                        format!("Deleted the recovery copy of {}.", summary.name)
+                    }
+                    ferritecad_ui::Language::Russian => format!(
+                        "Удалена копия восстановления «{}».",
+                        language::phrases::display_tab_name(lang, &summary.name)
+                    ),
+                },
+                Err(refusal) => match lang {
+                    ferritecad_ui::Language::English => {
+                        format!("The recovery copy was not deleted: {refusal}")
+                    }
+                    ferritecad_ui::Language::Russian => {
+                        format!("Копия восстановления не удалена: {refusal}")
+                    }
+                },
             };
             let listing = store.list();
             let _ = proxy.send_event(AppEvent::RecoveryListed {
@@ -4740,7 +4818,7 @@ impl App {
                         }
                         QuitEnd::Stay(reason) => {
                             self.restore_quit_form();
-                            self.sessions.status = reason;
+                            self.sessions.status = reason.into();
                         }
                         QuitEnd::NotEnded => self.abort_quit(),
                     }
@@ -4806,32 +4884,79 @@ impl App {
             self.input.request_redraw();
             return Asked::Stay;
         }
-        let request = match (next, self.sessions.untitled()) {
-            (sessions::Continuation::Quit(_), false) => "Closing the window would lose them.",
-            (sessions::Continuation::Quit(_), true) => {
+        let lang = self
+            .live
+            .as_ref()
+            .map_or(ferritecad_ui::Language::English, |live| {
+                ferritecad_ui::Language::of(&live.egui)
+            });
+        let request = match (
+            lang,
+            next,
+            self.sessions.untitled(),
+            self.sessions.recovered(),
+        ) {
+            (ferritecad_ui::Language::English, sessions::Continuation::Quit(_), false, _) => {
+                "Closing the window would lose them."
+            }
+            (ferritecad_ui::Language::English, sessions::Continuation::Quit(_), true, false) => {
                 "It has never been saved. Closing the window would lose it."
             }
-            (sessions::Continuation::Close | sessions::Continuation::CloseForm(_), false) => {
-                "Closing its tab would lose them."
+            (ferritecad_ui::Language::English, sessions::Continuation::Quit(_), true, true) => {
+                "It is a recovered copy that has not been saved. Closing the window would lose it."
             }
-            (sessions::Continuation::Close | sessions::Continuation::CloseForm(_), true) => {
-                "It has never been saved. Closing its tab would lose it."
+            (
+                ferritecad_ui::Language::English,
+                sessions::Continuation::Close | sessions::Continuation::CloseForm(_),
+                false,
+                _,
+            ) => "Closing its tab would lose them.",
+            (
+                ferritecad_ui::Language::English,
+                sessions::Continuation::Close | sessions::Continuation::CloseForm(_),
+                true,
+                false,
+            ) => "It has never been saved. Closing its tab would lose it.",
+            (
+                ferritecad_ui::Language::English,
+                sessions::Continuation::Close | sessions::Continuation::CloseForm(_),
+                true,
+                true,
+            ) => "It is a recovered copy that has not been saved. Closing its tab would lose it.",
+            (ferritecad_ui::Language::Russian, sessions::Continuation::Quit(_), false, _) => {
+                "При закрытии окна они будут потеряны."
             }
-        };
-        // A recovered copy was saved once, as another file; what is true of it now
-        // is that this copy has not been (§30M).
-        let recovered;
-        let request = if self.sessions.recovered() {
-            recovered = request.replace(
-                "It has never been saved.",
-                "It is a recovered copy that has not been saved.",
-            );
-            recovered.as_str()
-        } else {
-            request
+            (ferritecad_ui::Language::Russian, sessions::Continuation::Quit(_), true, false) => {
+                "Документ ещё не сохранялся. При закрытии окна он будет потерян."
+            }
+            (ferritecad_ui::Language::Russian, sessions::Continuation::Quit(_), true, true) => {
+                "Это восстановленная копия, она ещё не сохранялась. При закрытии окна она будет потеряна."
+            }
+            (
+                ferritecad_ui::Language::Russian,
+                sessions::Continuation::Close | sessions::Continuation::CloseForm(_),
+                false,
+                _,
+            ) => "При закрытии вкладки они будут потеряны.",
+            (
+                ferritecad_ui::Language::Russian,
+                sessions::Continuation::Close | sessions::Continuation::CloseForm(_),
+                true,
+                false,
+            ) => "Документ ещё не сохранялся. При закрытии вкладки он будет потерян.",
+            (
+                ferritecad_ui::Language::Russian,
+                sessions::Continuation::Close | sessions::Continuation::CloseForm(_),
+                true,
+                true,
+            ) => {
+                "Это восстановленная копия, она ещё не сохранялась. При закрытии вкладки она будет потеряна."
+            }
         };
         let choice = match (self.sessions.name(), self.live.as_ref()) {
-            (Some(name), Some(live)) => self.dialogs.ask_unsaved(&name, &live.window, request),
+            (Some(name), Some(live)) => {
+                self.dialogs.ask_unsaved(&name, &live.window, request, lang)
+            }
             _ => None,
         };
         match self.sessions.replacing(choice) {
@@ -4875,7 +5000,7 @@ impl App {
         } else {
             self.can_leave_tab()
         }) {
-            self.sessions.status = LEAVE_WAIT.to_owned();
+            self.sessions.status = LEAVE_WAIT.into();
             self.input.request_redraw();
             return false;
         }
@@ -4892,7 +5017,7 @@ impl App {
             },
         );
         if let Err(reason) = &started {
-            self.sessions.status.clone_from(reason);
+            self.sessions.status = reason.clone().into();
         }
         self.input.request_redraw();
         started.is_ok()
@@ -4903,7 +5028,7 @@ impl App {
     /// keeping it until Close succeeds.
     fn close_tab(&mut self, tab: tabs::TabId) {
         if !self.can_leave_tab() {
-            self.sessions.status = LEAVE_WAIT.to_owned();
+            self.sessions.status = LEAVE_WAIT.into();
             self.input.request_redraw();
             return;
         }
@@ -5009,7 +5134,10 @@ impl App {
             }
             Err(error) => {
                 journal::report(format_args!("ferritecad: {error}"));
-                self.sessions.status = format!("The tab was not closed: {error}");
+                let error_text = error.to_string();
+                self.sessions.status = language::Localized::from_phrase(|lang| {
+                    language::phrases::tab_not_closed(lang, &error_text)
+                });
                 if let Some(id) = close_id {
                     self.return_close_form(id);
                 }
@@ -5198,6 +5326,12 @@ impl App {
     /// panel and the handlers share.
     fn checkpoint_availability(&self) -> checkpoints::Availability {
         let current = self.sessions.export_source();
+        let lang = self
+            .live
+            .as_ref()
+            .map_or(ferritecad_ui::Language::English, |live| {
+                ferritecad_ui::Language::of(&live.egui)
+            });
         checkpoints::availability(
             self.settled()
                 && self
@@ -5207,6 +5341,7 @@ impl App {
             form_open(&self.creates.sketch),
             current.as_deref(),
             &self.checkpoint_name,
+            lang,
         )
     }
 
@@ -5264,10 +5399,12 @@ impl App {
             return;
         };
         let confirmed = self.live.as_ref().is_some_and(|live| {
+            let lang = ferritecad_ui::Language::of(&live.egui);
             self.dialogs.confirm_delete_checkpoint(
                 &entry.name,
-                &checkpoints::shown_time(&entry).exact,
+                &checkpoints::shown_time(&entry, lang).exact,
                 &live.window,
+                lang,
             )
         });
         // The question was modal; ask again whether anything moved meanwhile.
@@ -5385,7 +5522,8 @@ impl App {
         match self.tabs.opening(&self.sessions, &path) {
             tabs::Opening::Load => {}
             tabs::Opening::Shown => {
-                self.sessions.status = "That document is already open here.".to_owned();
+                self.sessions.status =
+                    language::text!("That document is already open here.").into();
                 self.input.request_redraw();
                 return;
             }
@@ -5869,8 +6007,9 @@ impl App {
         let Some(live) = &self.live else {
             return;
         };
+        let lang = ferritecad_ui::Language::of(&live.egui);
         let title = if self.sessions.has_session() {
-            self.sessions.title()
+            self.sessions.title(lang)
         } else {
             window_title(live.scene.document.as_deref())
         };
@@ -6852,7 +6991,10 @@ mod tests {
         let mut scene = empty_scene();
 
         assert_eq!(*loads.status(), Status::Idle);
-        assert_eq!(loads.status().line(), "No document");
+        assert_eq!(
+            loads.status().line(ferritecad_ui::Language::English),
+            "No document"
+        );
         assert_eq!(scene.document, None);
         assert_eq!(window_title(scene.document.as_deref()), PRODUCT_NAME);
         assert!(!can_export(&scene));
@@ -6884,10 +7026,10 @@ mod tests {
         assert!(
             matches!(loads.status(), Status::Failed { file, .. } if file == "gone.fcad"),
             "{}",
-            loads.status().line()
+            loads.status().line(ferritecad_ui::Language::English)
         );
         assert_eq!(
-            loads.status().line(),
+            loads.status().line(ferritecad_ui::Language::English),
             "Could not open gone.fcad: invalid input: no such document"
         );
         assert_eq!(scene.document, None);
@@ -7445,7 +7587,10 @@ mod tests {
         let mut loads = Loads::default();
         let mut input = ViewportInput::new();
         input.resize(800, 600);
-        assert_eq!(loads.status().line(), "No document");
+        assert_eq!(
+            loads.status().line(ferritecad_ui::Language::English),
+            "No document"
+        );
 
         let a = loads
             .open(Some(Path::new("/models/bracket.fcad")), relay(), |_, _| {
@@ -7464,7 +7609,10 @@ mod tests {
                 fraction: 0.0,
             }
         );
-        assert_eq!(loads.status().line(), "Opening bracket.fcad… 0%");
+        assert_eq!(
+            loads.status().line(ferritecad_ui::Language::English),
+            "Opening bracket.fcad… 0%"
+        );
 
         assert!(
             deliver(&mut loads, &mut input, a, Ok(loaded(scene_at(0.0)))).status_changed,
@@ -7476,7 +7624,10 @@ mod tests {
                 file: "bracket.fcad".to_owned()
             }
         );
-        assert_eq!(loads.status().line(), "bracket.fcad");
+        assert_eq!(
+            loads.status().line(ferritecad_ui::Language::English),
+            "bracket.fcad"
+        );
 
         loads.stop_all();
     }
@@ -7525,8 +7676,18 @@ mod tests {
                 message: "invalid input: this is not a document".to_owned(),
             }
         );
-        assert!(loads.status().line().contains("broken.fcad"));
-        assert!(loads.status().line().contains("not a document"));
+        assert!(
+            loads
+                .status()
+                .line(ferritecad_ui::Language::English)
+                .contains("broken.fcad")
+        );
+        assert!(
+            loads
+                .status()
+                .line(ferritecad_ui::Language::English)
+                .contains("not a document")
+        );
         assert_eq!(*input.camera(), showing, "the picture changed as well");
 
         loads.stop_all();
@@ -7557,7 +7718,10 @@ mod tests {
             "an abandoned answer asked for a frame"
         );
         assert_eq!(*loads.status(), waiting_for_b);
-        assert_eq!(loads.status().line(), "Opening b.fcad… 0%");
+        assert_eq!(
+            loads.status().line(ferritecad_ui::Language::English),
+            "Opening b.fcad… 0%"
+        );
 
         deliver(&mut loads, &mut input, b, Ok(loaded(scene_at(0.0))));
         let showing_b = *input.camera();
@@ -7652,7 +7816,10 @@ mod tests {
         let relay = Arc::clone(loads.relay(a).expect("the load has somewhere to report"));
         relay.record(0.5);
         assert!(advance_load(&mut loads, &mut input, a));
-        assert_eq!(loads.status().line(), "Opening part.fcad… 50%");
+        assert_eq!(
+            loads.status().line(ferritecad_ui::Language::English),
+            "Opening part.fcad… 50%"
+        );
         assert!(
             input.take_redraw(),
             "the line changed and no frame followed"
@@ -7690,11 +7857,17 @@ mod tests {
         stale.record(0.9);
         assert!(!advance_load(&mut loads, &mut input, a));
         assert!(!loads.progressed(a, 0.9));
-        assert_eq!(loads.status().line(), "Opening b.fcad… 0%");
+        assert_eq!(
+            loads.status().line(ferritecad_ui::Language::English),
+            "Opening b.fcad… 0%"
+        );
         assert!(!input.take_redraw());
 
         assert!(loads.progressed(b, 0.25), "the current reading was ignored");
-        assert_eq!(loads.status().line(), "Opening b.fcad… 25%");
+        assert_eq!(
+            loads.status().line(ferritecad_ui::Language::English),
+            "Opening b.fcad… 25%"
+        );
 
         loads.stop_all();
     }
@@ -7773,7 +7946,10 @@ mod tests {
         // one thing worse than saying nothing.
         assert!(cancel_load(&mut loads, &mut input));
         assert_eq!(*loads.status(), Status::Idle);
-        assert_eq!(loads.status().line(), "No document");
+        assert_eq!(
+            loads.status().line(ferritecad_ui::Language::English),
+            "No document"
+        );
 
         loads.stop_all();
     }
@@ -16080,12 +16256,18 @@ mod tests {
                 .is_none()
         );
         assert_eq!(*loads.status(), Status::Idle);
-        assert_eq!(loads.status().line(), "No document");
+        assert_eq!(
+            loads.status().line(ferritecad_ui::Language::English),
+            "No document"
+        );
 
         let generation = loads
             .open(named.as_deref(), relay(), |_, _| std::thread::spawn(|| {}))
             .expect("a named document starts one load");
-        assert_eq!(loads.status().line(), "Opening part.fcad… 0%");
+        assert_eq!(
+            loads.status().line(ferritecad_ui::Language::English),
+            "Opening part.fcad… 0%"
+        );
         assert!(loads.accepts(generation));
         loads.stop_all();
     }

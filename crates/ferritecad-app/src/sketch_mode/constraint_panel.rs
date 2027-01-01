@@ -11,14 +11,11 @@ pub(super) fn controls(
     draft: &mut Draft,
     field: &mut Option<(StableEntityId, f64, String)>,
 ) {
+    let lang = ferritecad_ui::Language::from_ui(ui);
     let available = ferritecad_eval::solver_available();
     if let Some(report) = &draft.state.report {
         let n = report.degrees_of_freedom();
-        ui.label(match n {
-            0 => "Fully constrained".into(),
-            1 => "1 degree of freedom".into(),
-            n => format!("{n} degrees of freedom"),
-        });
+        ui.label(crate::language::phrases::degrees_of_freedom(lang, n));
     }
     draft.issues(ui);
     let [Selection::Constraint(id)] = *draft.state.selected.as_slice() else {
@@ -42,8 +39,16 @@ pub(super) fn controls(
         let was_diameter = diameter;
         ui.add_enabled_ui(available, |ui| {
             ui.horizontal(|ui| {
-                ui.radio_value(&mut diameter, false, "Radius (R)");
-                ui.radio_value(&mut diameter, true, "Diameter (Ø)");
+                ui.radio_value(
+                    &mut diameter,
+                    false,
+                    crate::language::tr!(lang, "Radius (R)"),
+                );
+                ui.radio_value(
+                    &mut diameter,
+                    true,
+                    crate::language::tr!(lang, "Diameter (Ø)"),
+                );
             });
         });
         if diameter != was_diameter {
@@ -74,7 +79,7 @@ pub(super) fn controls(
     let (_, _, text) = field.as_mut().expect("selected dimension");
     let submit = ui
         .horizontal(|ui| {
-            ui.label(format!("Value ({unit})"));
+            ui.label(format!("{} ({unit})", crate::language::tr!(lang, "Value")));
             let can_set = ui.is_enabled() && available;
             let response = ui.add(ferritecad_ui::number(
                 egui::TextEdit::singleline(text)
@@ -82,7 +87,11 @@ pub(super) fn controls(
                     .interactive(can_set),
             ));
 
-            ui.add_enabled(can_set, egui::Button::new("Set")).clicked()
+            ui.add_enabled(
+                can_set,
+                egui::Button::new(crate::language::tr!(lang, "Set")),
+            )
+            .clicked()
                 || (can_set
                     && response.lost_focus()
                     && ui.input(|i| i.key_pressed(egui::Key::Enter)))

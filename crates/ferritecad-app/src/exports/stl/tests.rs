@@ -72,7 +72,9 @@ fn form(source: &Path) -> (Exports, ViewportInput, StlIntent) {
         crate::stl_bodies(&scene),
         &mut input
     ));
-    let intent = exports.stl_intent().expect("one body");
+    let intent = exports
+        .stl_intent(ferritecad_ui::Language::English)
+        .expect("one body");
     (exports, input, intent)
 }
 fn peer(source: &Path, output: &Path, body: ObjectId, params: TessellationParams) -> Output {
@@ -282,14 +284,18 @@ fn native_stl_ui_and_cli_choose_the_same_body_and_write_identical_bytes() {
         let mut input = ViewportInput::new();
         exports.ask_stl(&source, bodies.clone(), &mut input);
         assert!(
-            exports.stl_intent().is_none(),
+            exports
+                .stl_intent(ferritecad_ui::Language::English)
+                .is_none(),
             "must explicitly choose among several bodies"
         );
         let shown = &mut exports.stl_form.as_mut().expect("form").shown;
         shown.selected = vec![id];
         shown.linear_mm = "0.02".into();
         shown.angular_rad = "0.3".into();
-        let intent = exports.stl_intent().expect("explicit UUID");
+        let intent = exports
+            .stl_intent(ferritecad_ui::Language::English)
+            .expect("explicit UUID");
         let out = root.path().join(format!("ui-{id}.stl"));
         let other = root.path().join(format!("cli-{id}.stl"));
         let receive = start(
@@ -330,7 +336,9 @@ fn native_stl_ui_and_cli_choose_the_same_body_and_write_identical_bytes() {
     let mut input = ViewportInput::new();
     exports.ask_stl(&source, bodies, &mut input);
     exports.stl_form.as_mut().expect("form").shown.selected = vec![second];
-    let intent = exports.stl_intent().expect("same durable second ID");
+    let intent = exports
+        .stl_intent(ferritecad_ui::Language::English)
+        .expect("same durable second ID");
     let out = root.path().join("after-rename.stl");
     let receive = start(
         &mut exports,
@@ -353,9 +361,15 @@ fn native_stl_ui_and_cli_choose_the_same_body_and_write_identical_bytes() {
     assert_eq!(row.name, None);
     assert_eq!(row.label(), second.to_string());
     exports.ask_stl(&source, unnamed, &mut input);
-    assert!(exports.stl_intent().is_none());
+    assert!(
+        exports
+            .stl_intent(ferritecad_ui::Language::English)
+            .is_none()
+    );
     exports.stl_form.as_mut().expect("form").shown.selected = vec![second];
-    let intent = exports.stl_intent().expect("unnamed UUID");
+    let intent = exports
+        .stl_intent(ferritecad_ui::Language::English)
+        .expect("unnamed UUID");
     let out = root.path().join("unnamed-ui.stl");
     let other = root.path().join("unnamed-cli.stl");
     let receive = start(
@@ -415,9 +429,15 @@ fn native_stl_refusals_and_saved_source_changes_are_honest() {
     exports.ask_stl(&source, crate::stl_bodies(&accepted), &mut input);
     exports.stl_form.as_mut().expect("form").shown.selected = vec![first];
     exports.stl_form.as_mut().expect("form").shown.linear_mm = "NaN".into();
-    assert!(exports.stl_intent().is_none());
+    assert!(
+        exports
+            .stl_intent(ferritecad_ui::Language::English)
+            .is_none()
+    );
     exports.stl_form.as_mut().expect("form").shown.linear_mm = "0.01".into();
-    let intent = exports.stl_intent().expect("valid settings");
+    let intent = exports
+        .stl_intent(ferritecad_ui::Language::English)
+        .expect("valid settings");
     for linear in ["0", "NaN", "inf"] {
         let failed = cli()
             .arg("export-stl")
@@ -627,7 +647,12 @@ fn native_stl_owned_workers_keep_publication_and_stale_answers_honest() {
                     std::fs::read(&output).expect("racer"),
                     b"racing destination"
                 );
-                assert!(!exports.status().line().contains("--force"));
+                assert!(
+                    !exports
+                        .status()
+                        .line(ferritecad_ui::Language::English)
+                        .contains("--force")
+                );
             }
             "late cancel" => {
                 assert!(matches!(exports.status(), ExportStatus::WroteStl { .. }));
@@ -696,7 +721,10 @@ fn native_stl_owned_workers_keep_publication_and_stale_answers_honest() {
             super::super::leave_document(&mut exports, &mut input);
             exports.ask_stl(&other, crate::stl_bodies(&scene), &mut input);
             assert_eq!(
-                exports.stl_intent().expect("new document form").document,
+                exports
+                    .stl_intent(ferritecad_ui::Language::English)
+                    .expect("new document form")
+                    .document,
                 other
             );
         }
@@ -1070,7 +1098,9 @@ fn clear_documents_20_check_two_rows_hover_and_compare_separate_and_combined_fil
         ]);
     }
     assert_eq!(exports.hovered_body(), Some(b));
-    let intent = exports.stl_intent().expect("selection");
+    let intent = exports
+        .stl_intent(ferritecad_ui::Language::English)
+        .expect("selection");
     assert_eq!(intent.bodies, [a, b]);
     assert!(intent.separate);
     let files = run_stl_export(&intent, root.path(), false, &OperationContext::default())
@@ -1086,7 +1116,9 @@ fn clear_documents_20_check_two_rows_hover_and_compare_separate_and_combined_fil
     exports.presentation().1.expect("form").separate = false;
     let output = root.path().join("both.stl");
     let combined = run_stl_export(
-        &exports.stl_intent().expect("combined"),
+        &exports
+            .stl_intent(ferritecad_ui::Language::English)
+            .expect("combined"),
         &output,
         false,
         &OperationContext::default(),
@@ -1153,7 +1185,8 @@ fn print_presets_count_selected_bodies_and_use_the_cli_writer() {
                 three_mf.then_some(&scene.catalogue)
             ),
             Default::default(),
-            &mut input
+            &mut input,
+            ferritecad_ui::Language::English
         ));
         let form = exports.presentation().1.expect("form");
         assert!(!form.open_in_slicer);
@@ -1218,7 +1251,9 @@ fn print_presets_count_selected_bodies_and_use_the_cli_writer() {
             press(true),
             press(false),
         ]);
-        let intent = exports.stl_intent().expect("valid");
+        let intent = exports
+            .stl_intent(ferritecad_ui::Language::English)
+            .expect("valid");
         assert_eq!(intent.params.linear_deflection(), 0.002);
         if three_mf {
             let path = root.path().join("window.3mf");

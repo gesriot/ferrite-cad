@@ -211,10 +211,6 @@ impl<'frame, 'a> Context<'frame, 'a> {
         self
     }
 
-    fn err(&self, message: String) -> String {
-        phrases::translate_refusal(self.lang, &message).into_owned()
-    }
-
     fn sketch(&self, source: &Source) -> Result<ObjectId, String> {
         // A first Finish leaves no selected row. A unique sketch needs no extra click.
         let mut sketches = source
@@ -261,7 +257,7 @@ impl<'frame, 'a> Context<'frame, 'a> {
         if self.scene.document.is_none() {
             return Err(tr!(lang, "Wait for the current document to open.").into());
         }
-        super::editing_available(source, self.idle).map_err(|e| self.err(e))?;
+        super::editing_available(source, self.idle, lang)?;
         match tool {
             Keep => {
                 if source.objects.iter().any(|o| {
@@ -285,7 +281,7 @@ impl<'frame, 'a> Context<'frame, 'a> {
                     _ => Shape::Torus,
                 };
                 if let Pick::Face(body, names, Some(frame), _) = self.pick {
-                    let name = Kind::Face.unique(names).map_err(|e| self.err(e))?;
+                    let name = Kind::Face.unique(names, lang)?;
                     let face = Kind::Face.reference(name).reference;
                     return Ok(Start::Basic(
                         shape,
@@ -322,7 +318,7 @@ impl<'frame, 'a> Context<'frame, 'a> {
                 }
                 Ok(Start::Lettering(
                     body,
-                    Kind::Face.unique(names).map_err(|e| self.err(e))?,
+                    Kind::Face.unique(names, lang)?,
                     frame,
                 ))
             }
@@ -331,7 +327,7 @@ impl<'frame, 'a> Context<'frame, 'a> {
                     if self.scene.hidden(id) {
                         return Err(tr!(lang, "Show this body or click a visible face.").into());
                     }
-                    let name = Kind::Face.unique(names).map_err(|e| self.err(e))?;
+                    let name = Kind::Face.unique(names, lang)?;
                     return Ok(Start::Face(
                         name,
                         frame.ok_or(tr!(lang, "Select a planar face for a sketch."))?,
@@ -395,18 +391,18 @@ impl<'frame, 'a> Context<'frame, 'a> {
                     .find(|o| o.id == id)
                     .expect("selected sketch");
                 if tool == Rib {
-                    crate::rib::available(source, object).map_err(|e| self.err(e))?;
+                    crate::rib::available(source, object, lang)?;
                     return Ok(Start::Rib(id));
                 }
                 if tool == Boss {
-                    crate::boss::available(source, object).map_err(|e| self.err(e))?;
+                    crate::boss::available(source, object, lang)?;
                     return Ok(Start::Boss(id));
                 }
                 if tool == Hole {
-                    crate::holes::available(source, object).map_err(|e| self.err(e))?;
+                    crate::holes::available(source, object, lang)?;
                     return Ok(Start::Hole(id));
                 }
-                crate::sweeps::available(source, object).map_err(|e| self.err(e))?;
+                crate::sweeps::available(source, object, lang)?;
                 let kind = if tool == Loft {
                     crate::sweeps::Kind::Loft
                 } else if tool == Sweep {
@@ -428,7 +424,7 @@ impl<'frame, 'a> Context<'frame, 'a> {
                     .find(|c| c.body == id)
                     .ok_or(tr!(lang, "Select a body that supports a circular cut."))?;
                 if let Some(reason) = &choice.refusal {
-                    return Err(self.err(reason.clone()));
+                    return Err(reason.clone());
                 }
                 Ok(Start::Cut(id))
             }
@@ -443,7 +439,7 @@ impl<'frame, 'a> Context<'frame, 'a> {
                 let missing = tr!(lang, "Select a body with a built solid.");
                 let choice = choices.iter().find(|c| c.body == id).ok_or(missing)?;
                 if let Some(reason) = &choice.refusal {
-                    return Err(self.err(reason.clone()));
+                    return Err(reason.clone());
                 }
                 if choice.target.is_none()
                     || !source
@@ -457,9 +453,7 @@ impl<'frame, 'a> Context<'frame, 'a> {
                 match tool {
                     Fillet | Chamfer => {
                         let edge = match self.pick {
-                            Pick::Edge(_, names) => {
-                                Some(Kind::Edge.unique(names).map_err(|e| self.err(e))?)
-                            }
+                            Pick::Edge(_, names) => Some(Kind::Edge.unique(names, lang)?),
                             _ => None,
                         };
                         Ok(if tool == Fillet {
@@ -471,9 +465,7 @@ impl<'frame, 'a> Context<'frame, 'a> {
                     Shell | Draft | DeleteFaces | MoveFaces | Thread | Lip | Snap | Joint
                     | Grid => {
                         let face = match self.pick {
-                            Pick::Face(_, names, ..) => {
-                                Some(Kind::Face.unique(names).map_err(|e| self.err(e))?)
-                            }
+                            Pick::Face(_, names, ..) => Some(Kind::Face.unique(names, lang)?),
                             _ => None,
                         };
                         Ok(Start::Faces(
@@ -575,7 +567,7 @@ impl<'frame, 'a> Context<'frame, 'a> {
         use crate::sweeps::Kind as Profile;
         if !matches!(self.pick, Pick::Other)
             || self.scene.document.is_none()
-            || super::editing_available(self.scene.edit_source?, self.idle).is_err()
+            || super::editing_available(self.scene.edit_source?, self.idle, self.lang).is_err()
         {
             return None;
         }
@@ -692,11 +684,11 @@ impl Press<'_> {
                 };
                 editor
                     .shapes
-                    .begin(path, source, shape, support, frame, bounds)
+                    .begin(path, source, shape, support, frame, bounds, lang)
             }
-            Start::Drawing(plane) => editor.viewport.begin_new_in(path, source, plane, lang),
+            Start::Drawing(plane) => editor.viewport.begin_new(path, source, plane, lang),
             Start::Lettering(body, name, frame) => {
-                let opened = editor.viewport.begin_face_in(
+                let opened = editor.viewport.begin_face(
                     path,
                     source,
                     name.feature,
@@ -709,7 +701,7 @@ impl Press<'_> {
                 }
                 opened
             }
-            Start::Face(name, frame) => editor.viewport.begin_face_in(
+            Start::Face(name, frame) => editor.viewport.begin_face(
                 path,
                 source,
                 name.feature,
@@ -720,11 +712,11 @@ impl Press<'_> {
             Start::Edit(id) => {
                 editor
                     .viewport
-                    .begin_with(path, source, scene.sketches.expect("drawing"), id)
+                    .begin_with(path, source, scene.sketches.expect("drawing"), id, lang)
             }
-            Start::Rib(id) => editor.rib.begin(path, source, id),
-            Start::Boss(id) => editor.boss.begin(path, source, id),
-            Start::Hole(id) => editor.holes.begin(path, source, id),
+            Start::Rib(id) => editor.rib.begin(path, source, id, lang),
+            Start::Boss(id) => editor.boss.begin(path, source, id, lang),
+            Start::Hole(id) => editor.holes.begin(path, source, id, lang),
             Start::Sweep(id, kind) => {
                 let opened = editor.sweeps.begin_with(
                     path,
@@ -732,6 +724,7 @@ impl Press<'_> {
                     scene.sketches.expect("drawing"),
                     id,
                     kind,
+                    lang,
                 );
                 if opened
                     && let Some((_, curve)) =
@@ -770,15 +763,17 @@ impl Press<'_> {
             }
             Start::Keep => editor.keep_solids.choose(),
             Start::Table => editor.parameters.begin(source),
-            Start::Pipe => editor.pipe.begin(path, source, None),
+            Start::Pipe => editor.pipe.begin(path, source, None, lang),
             Start::Plane if self.1 == Axis || self.1 == Point => {
-                editor.planes.construct(path, source, self.1 == Axis)
+                editor.planes.construct(path, source, self.1 == Axis, lang)
             }
-            Start::Plane => editor.planes.begin(path, source, None),
-            Start::Place(body, _) if self.1 == Scale => editor.placement.scale(path, source, body),
-            Start::Place(body, link) => editor.placement.begin(path, source, body, link),
-            Start::Split(body) => editor.split.begin(path, source, body),
-            Start::Combine(body) => editor.combine.begin(path, source, body),
+            Start::Plane => editor.planes.begin(path, source, None, lang),
+            Start::Place(body, _) if self.1 == Scale => {
+                editor.placement.scale(path, source, body, lang)
+            }
+            Start::Place(body, link) => editor.placement.begin(path, source, body, link, lang),
+            Start::Split(body) => editor.split.begin(path, source, body, lang),
+            Start::Combine(body) => editor.combine.begin(path, source, body, lang),
         };
         if opened {
             editor.opened_command = Some(self.1);

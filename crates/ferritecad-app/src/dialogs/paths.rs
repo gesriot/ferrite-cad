@@ -4,9 +4,6 @@ use super::{Action, Dialogs, Outcome, invoke};
 use crate::{App, exports, sessions};
 use std::path::{Path, PathBuf};
 
-const MISSING: &str = "No system file chooser is installed (xdg-desktop-portal with a FileChooser backend, or zenity). Type a path instead.";
-const OFFER: &str = "No file chosen. If no file chooser appeared, type a path instead.";
-
 #[derive(Debug)]
 pub(crate) enum Task {
     Open,
@@ -56,10 +53,14 @@ impl Entry {
         if !self.offer {
             return;
         }
+        let lang = ferritecad_ui::Language::from_ui(ui);
         let button = ui
             .horizontal_wrapped(|ui| {
-                ui.label(OFFER);
-                ui.button("Type a path…")
+                ui.label(crate::language::tr!(
+                    lang,
+                    "No file chosen. If no file chooser appeared, type a path instead."
+                ));
+                ui.button(crate::language::tr!(lang, "Type a path…"))
             })
             .inner;
         if button.clicked() {
@@ -79,7 +80,8 @@ impl Entry {
         if self.offer {
             return;
         }
-        let title = self.task.action().title();
+        let lang = ferritecad_ui::Language::of(ctx);
+        let title = self.task.action().title(lang);
         let modal = egui::Modal::new(egui::Id::new("document-path")).show(ctx, |ui| {
             ui.set_width((ctx.content_rect().width() - 64.).clamp(160., 480.));
             ui.heading(title);
@@ -88,9 +90,9 @@ impl Entry {
             }
             ui.label(
                 if matches!(self.task.action(), Action::StlFolder | Action::SizeFolder) {
-                    "Folder path"
+                    crate::language::tr!(lang, "Folder path")
                 } else {
-                    "File path"
+                    crate::language::tr!(lang, "File path")
                 },
             );
             let field =
@@ -100,8 +102,8 @@ impl Entry {
             }
             let submit = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
             let label = match self.task.action() {
-                Action::Open => "Open",
-                Action::SaveAs => "Save As",
+                Action::Open => crate::language::tr!(lang, "Open"),
+                Action::SaveAs => crate::language::tr!(lang, "Save As"),
                 _ => title,
             };
             ui.horizontal(|ui| {
@@ -112,7 +114,7 @@ impl Entry {
                 if ui.add_enabled(valid, egui::Button::new(label)).clicked() || (valid && submit) {
                     self.result = Some(Outcome::Selected(path.to_owned()));
                 }
-                if ui.button("Cancel").clicked() {
+                if ui.button(crate::language::tr!(lang, "Cancel")).clicked() {
                     self.result = Some(Outcome::Cancelled);
                 }
             });
@@ -142,8 +144,14 @@ impl Dialogs {
         self.entry.as_ref().is_some_and(Entry::active)
     }
 
-    pub(crate) fn view(&mut self) -> (Option<&str>, Option<&mut Entry>) {
-        (self.failure.as_deref(), self.entry.as_mut())
+    pub(crate) fn view(
+        &mut self,
+        lang: ferritecad_ui::Language,
+    ) -> (Option<&str>, Option<&mut Entry>) {
+        (
+            self.failure.as_ref().map(|f| f.as_str(lang)),
+            self.entry.as_mut(),
+        )
     }
 
     /// None means the platform has no Linux preflight. A Linux panel that
@@ -166,7 +174,12 @@ impl Dialogs {
         };
         let offer = outcome == Outcome::Cancelled;
         if backend == Some(false) || (backend == Some(true) && offer) {
-            self.failure = (!offer).then(|| MISSING.to_owned());
+            self.failure = (!offer).then(|| {
+                crate::language::text!(
+                    "No system file chooser is installed (xdg-desktop-portal with a FileChooser backend, or zenity). Type a path instead."
+                )
+                .into()
+            });
             // Cancelling the native picker already aborted any pending close.
             if offer && let Task::SaveAs(after) = &mut task {
                 *after = None;
@@ -189,27 +202,29 @@ impl Dialogs {
 impl App {
     pub(crate) fn ask_file(&mut self, task: Task, dir: &Path, name: Option<String>) -> bool {
         let Some(live) = &self.live else { return false };
+        let lang = ferritecad_ui::Language::of(&live.egui);
         let action = task.action();
         let (kind, extension) = match action {
             Action::LoadCsv | Action::SaveCsv => ("CSV", "csv"),
             Action::Step => ("STEP", "step"),
-            Action::Outline => ("DXF or SVG", "dxf"),
+            Action::Outline => (crate::language::tr!(lang, "DXF or SVG"), "dxf"),
             Action::ExportFbx => ("FBX", exports::ModelFormat::Fbx.extension()),
             Action::ExportStep => ("STEP", exports::ModelFormat::Step.extension()),
             Action::ExportDxf => ("DXF", "dxf"),
             Action::ExportThreeMf => ("3MF", "3mf"),
-            Action::ExportStl => ("Binary STL", "stl"),
+            Action::ExportStl => (crate::language::tr!(lang, "Binary STL"), "stl"),
             Action::Drawing if matches!(&task,Task::Drawing(intent) if intent.extension()=="pdf") => {
-                ("PDF drawing", "pdf")
+                (crate::language::tr!(lang, "PDF drawing"), "pdf")
             }
-            Action::Drawing => ("SVG drawing", "svg"),
+            Action::Drawing => (crate::language::tr!(lang, "SVG drawing"), "svg"),
             _ => (
-                "FerriteCAD document",
+                crate::language::tr!(lang, "FerriteCAD document"),
                 ferritecad_document::DOCUMENT_EXTENSION,
             ),
         };
         let suggestion = dir.join(name.as_deref().unwrap_or(""));
         let window = live.window.as_ref();
+        let dialog_title = action.title(lang);
         let answer = self.dialogs.choose(
             task,
             suggestion,
@@ -219,7 +234,7 @@ impl App {
                     return rfd::FileDialog::new()
                         .set_directory(dir)
                         .set_parent(window)
-                        .set_title(action.title())
+                        .set_title(dialog_title)
                         .pick_folder();
                 }
                 let mut panel = rfd::FileDialog::new()
@@ -237,7 +252,7 @@ impl App {
                 if let Some(name) = name {
                     panel = panel.set_file_name(name);
                 }
-                let panel = panel.set_parent(window).set_title(action.title());
+                let panel = panel.set_parent(window).set_title(dialog_title);
                 match action {
                     Action::Open | Action::Step | Action::Outline | Action::LoadCsv => {
                         panel.pick_file()
@@ -259,14 +274,14 @@ impl App {
     fn start_file(&mut self, task: Task, path: PathBuf, asked: bool) -> bool {
         match task {
             Task::Open => self.open_chosen(path),
-            Task::Sizes(picker) => {
-                self.creates
-                    .sketch
-                    .parameters
-                    .chosen_file(picker, path, &self.sessions)
-            }
+            Task::Sizes(picker) => self.creates.sketch.parameters.chosen_file(
+                picker,
+                path,
+                &self.sessions,
+                self.language(),
+            ),
             Task::Outline => return self.creates.sketch.viewport.read_outline(path),
-            Task::Step => self.creates.sketch.step.chosen(path),
+            Task::Step => self.creates.sketch.step.chosen(path, self.language()),
             Task::SaveAs(after) => {
                 let target = if asked {
                     ferritecad_jobs::SaveTarget::Replace(path)
@@ -370,7 +385,7 @@ mod tests {
                 )
             );
             assert!(dialogs.active());
-            let (reason, entry) = dialogs.view();
+            let (reason, entry) = dialogs.view(ferritecad_ui::Language::English);
             let entry = entry.expect("path field");
             assert_eq!(entry.text, path);
             let ctx = egui::Context::default();

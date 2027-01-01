@@ -56,11 +56,12 @@ impl Form {
         running: bool,
         outcome: Outcome<&str>,
     ) -> bool {
-        ui.heading("Rename");
+        let lang = ferritecad_ui::Language::from_ui(ui);
+        ui.heading(crate::language::tr!(lang, "Rename"));
         let mut cancel = false;
         ui.add_enabled_ui(!running, |ui| {
             let input = egui::TextEdit::singleline(&mut self.name)
-                .hint_text("Name")
+                .hint_text(crate::language::tr!(lang, "Name"))
                 .show(ui);
             if self.focus {
                 self.focus = false;
@@ -79,8 +80,11 @@ impl Form {
                 input.response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
             ui.horizontal(|ui| {
                 let ready = changed && self.enabled && ui.is_enabled();
-                let apply = ui.add_enabled(ready, egui::Button::new("Apply"));
-                cancel = ui.button("Cancel").clicked()
+                let apply = ui.add_enabled(
+                    ready,
+                    egui::Button::new(crate::language::tr!(lang, "Apply")),
+                );
+                cancel = ui.button(crate::language::tr!(lang, "Cancel")).clicked()
                     || (ui.is_enabled()
                         && ui.input_mut(|i| {
                             i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)

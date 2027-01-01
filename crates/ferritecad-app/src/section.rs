@@ -165,13 +165,15 @@ pub(super) fn controls(
         .length_unit();
     let scale = units.per_base_unit();
     let mut close = false;
+    let lang = ferritecad_ui::Language::from_ui(ui);
+    let datum_prefix = ferritecad_ui::Text::new("Datum", "Опорная").get(lang);
     ui.push_id(("section", tab), |ui| {
         ui.horizontal_wrapped(|ui| {
-            ui.strong("Section");
+            ui.strong(crate::language::tr!(lang, "Section"));
             let datum = |id| {
                 scene.edit_source.filter(|_| !view.missing).map_or_else(
-                    || "Datum".to_owned(),
-                    |s| format!("Datum · {}", s.object_name(id)),
+                    || datum_prefix.to_owned(),
+                    |s| format!("{datum_prefix} · {}", s.object_name(id)),
                 )
             };
             let name = match view.source {
@@ -179,8 +181,8 @@ pub(super) fn controls(
                 Source::XZ => "XZ".to_owned(),
                 Source::YZ => "YZ".to_owned(),
                 Source::Datum(id) => datum(id),
-                Source::Face { .. } => "Face".to_owned(),
-                Source::FixedFace => "STEP face".to_owned(),
+                Source::Face { .. } => crate::language::tr!(lang, "Face").to_owned(),
+                Source::FixedFace => crate::language::tr!(lang, "STEP face").to_owned(),
             };
             let mut next = None;
             egui::ComboBox::from_id_salt("plane")
@@ -198,8 +200,14 @@ pub(super) fn controls(
                     let face =
                         selected(scene.pick).or_else(|| imported.map(|p| (Source::FixedFace, p)));
                     if ui
-                        .add_enabled(face.is_some(), egui::Button::new("Selected face"))
-                        .on_disabled_hover_text("Select a planar face first")
+                        .add_enabled(
+                            face.is_some(),
+                            egui::Button::new(crate::language::tr!(lang, "Selected face")),
+                        )
+                        .on_disabled_hover_text(crate::language::tr!(
+                            lang,
+                            "Select a planar face first"
+                        ))
                         .clicked()
                     {
                         next = face;
@@ -209,7 +217,7 @@ pub(super) fn controls(
                             if ui
                                 .selectable_label(
                                     view.source == Source::Datum(id),
-                                    format!("Datum · {}", s.object_name(id)),
+                                    format!("{datum_prefix} · {}", s.object_name(id)),
                                 )
                                 .clicked()
                             {
@@ -230,15 +238,21 @@ pub(super) fn controls(
             let extent = span(view.base, display);
             let [lo, hi] = extent.unwrap_or([-1., 1.]);
             let pad = (hi - lo).max(0.001) * 0.07;
-            if ui.selectable_label(view.flipped, "Flip").clicked() {
+            if ui
+                .selectable_label(view.flipped, crate::language::tr!(lang, "Flip"))
+                .clicked()
+            {
                 view.flipped = !view.flipped;
             }
-            if ui.button("Centre").clicked() || centre {
+            if ui.button(crate::language::tr!(lang, "Centre")).clicked() || centre {
                 view.offset_mm = (lo + hi) * 0.5;
             }
-            close = ui.button("Off").clicked();
-            ui.label("Offset")
-                .on_hover_text("Numbers only. A view offset does not store a formula.");
+            close = ui.button(crate::language::tr!(lang, "Off")).clicked();
+            ui.label(crate::language::tr!(lang, "Offset"))
+                .on_hover_text(crate::language::tr!(
+                    lang,
+                    "Numbers only. A view offset does not store a formula."
+                ));
             let mut value = ((view.offset_mm / scale) * 1e6).round() / 1e6;
             view.offset_mm = value * scale;
             let focused = ui.ctx().text_edit_focused();
@@ -267,7 +281,11 @@ pub(super) fn controls(
             if view.missing {
                 ui.colored_label(
                     ui.visuals().warn_fg_color,
-                    "Plane lost – using last position",
+                    ferritecad_ui::Text::new(
+                        "Plane lost – using last position",
+                        "Плоскость потеряна – прежнее положение",
+                    )
+                    .get(lang),
                 );
             }
             if extent.is_some() {
@@ -277,12 +295,12 @@ pub(super) fn controls(
                     (lo - view.offset_mm, hi - view.offset_mm)
                 };
                 if near >= 0. {
-                    ui.label("All cut away – try Centre");
+                    ui.label(crate::language::tr!(lang, "All cut away – try Centre"));
                 } else if far <= 0. {
-                    ui.label("Whole model visible");
+                    ui.label(crate::language::tr!(lang, "Whole model visible"));
                 }
             } else {
-                ui.label("No visible bodies");
+                ui.label(crate::language::tr!(lang, "No visible bodies"));
             }
         })
     });

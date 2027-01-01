@@ -12,26 +12,35 @@ pub(super) struct Fields {
     text: [String; 2],
 }
 
-fn labels(d: &Draft) -> &'static [&'static str] {
+fn labels(d: &Draft, lang: ferritecad_ui::Language) -> Vec<&'static str> {
+    use crate::language::tr;
     match d.pending {
-        Some(Pending::Picks(_)) if d.tool == Tool::Ellipse => &["Semi-a", "Semi-b"],
-        Some(Pending::Line { .. }) if d.tool == Tool::Line => &["Length"],
-        Some(Pending::Rectangle(_)) if d.tool == Tool::ThreePointRectangle => &[],
-        Some(Pending::Rectangle(_) | Pending::RectangleEdge { .. }) => &["Width", "Height"],
+        Some(Pending::Picks(_)) if d.tool == Tool::Ellipse => {
+            vec![tr!(lang, "Semi-a"), tr!(lang, "Semi-b")]
+        }
+        Some(Pending::Line { .. }) if d.tool == Tool::Line => vec![tr!(lang, "Length")],
+        Some(Pending::Rectangle(_)) if d.tool == Tool::ThreePointRectangle => vec![],
+        Some(Pending::Rectangle(_) | Pending::RectangleEdge { .. }) => {
+            vec![tr!(lang, "Width"), tr!(lang, "Height")]
+        }
         Some(
             Pending::Circle(_)
             | Pending::Arc {
                 second: Some(_), ..
             },
-        ) => &["Radius"],
-        Some(Pending::Profile(_)) if d.tool == Tool::Slot => &["Centers", "Width"],
-        _ => &[],
+        ) => vec![tr!(lang, "Radius")],
+        Some(Pending::Profile(_)) if d.tool == Tool::Slot => {
+            vec![tr!(lang, "Centers"), tr!(lang, "Width")]
+        }
+        _ => vec![],
     }
 }
 
 impl Fields {
     pub fn panel(&mut self, ui: &mut egui::Ui, draft: &mut Draft, cursor: Option<Point2>) -> bool {
-        let labels = labels(draft);
+        use crate::language::tr;
+        let lang = ferritecad_ui::Language::from_ui(ui);
+        let labels = labels(draft, lang);
         let focus = self.pending != draft.pending;
         if focus {
             self.pending = draft.pending.clone();
@@ -48,15 +57,15 @@ impl Fields {
             return false;
         }
         ui.small(if labels.len() > 1 {
-            "Type a size · Tab for next · Enter to place"
+            tr!(lang, "Type a size · Tab for next · Enter to place")
         } else {
-            "Type a size · Enter to place"
+            tr!(lang, "Type a size · Enter to place")
         });
         let mut enter = false;
         for (i, label) in labels.iter().enumerate() {
             ui.horizontal(|ui| {
                 ui.add_sized(
-                    [85., 18.],
+                    [105., 18.],
                     egui::Label::new(format!("{label} ({})", draft.units.length_unit())),
                 );
                 let input = ui.add(ferritecad_ui::number(
@@ -71,7 +80,8 @@ impl Fields {
             });
         }
         if ui.is_enabled()
-            && (enter || (draft.tool.is_rectangle() && ui.button("Place rectangle").clicked()))
+            && (enter
+                || (draft.tool.is_rectangle() && ui.button(tr!(lang, "Place rectangle")).clicked()))
         {
             let at = cursor.unwrap_or_else(|| anchor(draft).expect("placing"));
             draft.enter_sizes(&self.text, at);
@@ -83,7 +93,12 @@ impl Fields {
         false
     }
 
-    pub fn caption(&self, d: &Draft, cursor: Point2) -> Option<String> {
+    pub fn caption(
+        &self,
+        d: &Draft,
+        cursor: Point2,
+        lang: ferritecad_ui::Language,
+    ) -> Option<String> {
         let a = anchor(d)?;
         let mut values = [(cursor.x - a.x).hypot(cursor.y - a.y), 0.];
         if let Some(Pending::Picks(points)) = &d.pending
@@ -113,16 +128,17 @@ impl Fields {
             second: Some(second),
         }) = d.pending
         {
-            values[0] = match shapes::arc(d.tool, first, second, cursor) {
+            values[0] = match shapes::arc(d.tool, first, second, cursor, lang) {
                 Ok((G::Arc { radius, .. }, _)) => radius,
                 _ => 0.,
             };
         }
         let unit = d.units.length_unit();
-        let labels = labels(d);
+        let labels = labels(d, lang);
         if d.tool == Tool::ThreePointRectangle && matches!(d.pending, Some(Pending::Rectangle(_))) {
             return Some(format!(
-                "Width {:.3} {unit}",
+                "{} {:.3} {unit}",
+                crate::language::tr!(lang, "Width"),
                 (cursor.x - a.x).hypot(cursor.y - a.y) / unit.per_base_unit()
             ));
         }
@@ -172,7 +188,9 @@ impl Draft {
     }
 
     fn try_sizes(&mut self, text: &[String; 2], cursor: Point2) -> Result<(), String> {
-        let a = anchor(self).ok_or("Pick the first point.")?;
+        use crate::language::tr;
+        let lang = self.lang;
+        let a = anchor(self).ok_or_else(|| tr!(lang, "Pick the first point."))?;
         let (dx, dy) = (cursor.x - a.x, cursor.y - a.y);
         let read = |i: usize, negative: bool| -> Result<(Expression, f64), String> {
             let raw = text[i].trim();
@@ -203,13 +221,13 @@ impl Draft {
             } else {
                 let (size, n) = read(0, false)?;
                 if n <= 0. {
-                    return Err("Enter positive semi-axes.".into());
+                    return Err(tr!(lang, "Enter positive semi-axes.").into());
                 }
                 size
             };
             let (second, n) = read(1, false)?;
             if n <= 0. {
-                return Err("Enter positive semi-axes.".into());
+                return Err(tr!(lang, "Enter positive semi-axes.").into());
             }
             self.method_place(
                 G::Ellipse {
@@ -243,7 +261,7 @@ impl Draft {
                 Tool::Circle | Tool::ThreePointArc | Tool::CenterArc
             )
         {
-            return Err("Enter a positive radius.".into());
+            return Err(tr!(lang, "Enter a positive radius.").into());
         }
         let direction = if dx == 0. && dy == 0. {
             0.
@@ -316,7 +334,7 @@ impl Draft {
                     let chord = u.hypot(v);
                     let half = chord * 0.5;
                     if radius < half {
-                        return Err("Radius must span the chord.".into());
+                        return Err(tr!(lang, "Radius must span the chord.").into());
                     }
                     let side = if u * dy - v * dx < 0. { -1. } else { 1. };
                     let h =
@@ -329,10 +347,10 @@ impl Draft {
                         },
                     )
                 };
-                let (geometry, ends) = shapes::arc(self.tool, a, start, through)?;
+                let (geometry, ends) = shapes::arc(self.tool, a, start, through, lang)?;
                 self.place_arc(geometry, ends, Some(size));
             }
-            _ => return Err("Pick a direction first.".into()),
+            _ => return Err(tr!(lang, "Pick a direction first.").into()),
         }
         Ok(())
     }

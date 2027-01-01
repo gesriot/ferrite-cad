@@ -15,8 +15,12 @@ use ferritecad_types::StableEntityId;
 use ferritecad_ui::{PointerButton, ViewportEvent, ViewportInput};
 use ferritecad_viewport::Camera;
 
-const NO_SOLVER: &str =
-    "This build has no sketch solver, so constrained drawings cannot be dragged.";
+fn no_solver(lang: ferritecad_ui::Language) -> &'static str {
+    crate::language::tr!(
+        lang,
+        "This build has no sketch solver, so constrained drawings cannot be dragged."
+    )
+}
 
 /// Events following a released gesture whose final sample still awaits a frame.
 #[derive(Debug)]
@@ -93,7 +97,11 @@ impl Gesture {
             .iter()
             .any(|c| c.id == id && c.projection.is_some())
         {
-            draft.message = "This projection follows the model. Detach it before dragging.".into();
+            draft.message = crate::language::tr!(
+                draft.lang,
+                "This projection follows the model. Detach it before dragging."
+            )
+            .into();
             self.motion = Motion::Stationary;
             return;
         }
@@ -141,7 +149,7 @@ impl Gesture {
             return;
         }
         if !ferritecad_eval::solver_available() {
-            draft.message = NO_SOLVER.into();
+            draft.message = no_solver(draft.lang).into();
             self.motion = Motion::Stationary;
             return;
         }
@@ -287,7 +295,7 @@ impl Gesture {
                         draft.state.curves = solved.curves;
                         draft.clear_message();
                     }
-                    Ok(None) => draft.message = NO_SOLVER.into(),
+                    Ok(None) => draft.message = no_solver(draft.lang).into(),
                     Err(error) => draft.refused(error),
                 }
             }

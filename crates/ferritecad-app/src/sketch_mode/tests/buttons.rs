@@ -44,7 +44,7 @@ fn each_button_requires_its_exact_selection_and_a_solver() {
     for s in cases {
         for button in B::ALL {
             assert_eq!(
-                button.rule(&curves, s, false),
+                button.rule(&curves, s, false, ferritecad_ui::Language::English),
                 Err("This build has no sketch solver, so constraints cannot be added.".into())
             );
             let pair = (*s == [pa, pb]) || (*s == [one]);
@@ -105,7 +105,7 @@ fn each_button_requires_its_exact_selection_and_a_solver() {
                 B::PointOnCurve => Err("Select a point and a separate line, circle or arc."),
             };
             assert_eq!(
-                button.rule(&curves, s, true),
+                button.rule(&curves, s, true, ferritecad_ui::Language::English),
                 expected.map_err(str::to_owned),
                 "{button:?} {s:?}"
             );
@@ -118,7 +118,12 @@ fn opposite_lines_measure_positive_pi_even_when_the_first_line_is_selected_last(
     let b = line([1., 3.], [4., 3.]);
     for pair in [[a.id, b.id], [b.id, a.id]] {
         let constraint = B::Angle
-            .rule(&[a.clone(), b.clone()], &pair.map(S::Curve), true)
+            .rule(
+                &[a.clone(), b.clone()],
+                &pair.map(S::Curve),
+                true,
+                ferritecad_ui::Language::English,
+            )
             .expect("fixture operation");
         let R::DirectedAngle {
             angle,

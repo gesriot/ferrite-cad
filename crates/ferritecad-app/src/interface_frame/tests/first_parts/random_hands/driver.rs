@@ -107,12 +107,13 @@ impl Driver {
             sessions::Edited::NoChange | sessions::Edited::Failed => {}
             other => panic!("edit reply {other:?}"),
         }
+        let lang = ferritecad_ui::Language::of(&self.lesson.frame.ctx);
         let w = &mut self.lesson.frame.window;
         w.creates.sketch.parameters.finished(
             address,
             accepted,
             w.scene.edit_source.as_ref(),
-            w.sessions.outcome(),
+            w.sessions.outcome(lang),
         );
     }
 
@@ -123,10 +124,15 @@ impl Driver {
                 matches!(
                     *s,
                     "Building drawing…"
+                        | "Построение чертежа…"
                         | "Reading STEP…"
+                        | "Чтение STEP…"
                         | "Reading outline…"
+                        | "Чтение контура…"
                         | "Checking gaps…"
+                        | "Проверка разрывов…"
                         | "Joining curves…"
+                        | "Соединение кривых…"
                 )
             })
     }
@@ -346,10 +352,11 @@ impl Driver {
         if c.cancel_create {
             w.creates.cancel(&mut w.input);
         }
+        let lang = ferritecad_ui::Language::of(&f.ctx);
         let content = c
             .example
             .map(|e| e.content())
-            .or_else(|| creates::answer_form(&mut w.creates, &mut w.input, answers.asked));
+            .or_else(|| creates::answer_form(&mut w.creates, &mut w.input, answers.asked, lang));
         if let Some(content) = content
             && w.tabs.room().is_ok()
         {
@@ -386,16 +393,18 @@ impl Driver {
                 &self.lesson.exports,
                 &w.input,
                 false,
+                lang,
             )
-            .and_then(|launch| commands::Confirmation::check_delete(action, launch, &w.sessions))
-            {
+            .and_then(|launch| {
+                commands::Confirmation::check_delete(action, launch, &w.sessions, lang)
+            }) {
                 Ok(commands::Launch::Confirm(confirmation)) => {
                     w.sessions.status.clear();
                     self.confirmation = Some(confirmation);
                 }
                 Ok(commands::Launch::Opened(true)) => w.sessions.status.clear(),
                 Ok(commands::Launch::Apply(v, changes)) => self.submit(v, changes),
-                Err(message) => w.sessions.status = message,
+                Err(message) => w.sessions.status = message.into(),
                 _ => {}
             }
         }
@@ -409,6 +418,7 @@ impl Driver {
                 &self.lesson.exports,
                 &w.input,
                 self.confirmation.is_some(),
+                lang,
             );
             let (tx, rx) = mpsc::channel();
             if let Some(source) = &w.scene.edit_source
@@ -417,6 +427,7 @@ impl Driver {
                     available,
                     source,
                     request,
+                    lang,
                     move |_, v| {
                         let _ = tx.send(v);
                     },

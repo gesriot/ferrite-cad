@@ -38,7 +38,7 @@ struct Draft {
 }
 
 impl Draft {
-    fn fillet(&self, typed: &Typed) -> Result<Vec<EditChange>> {
+    fn fillet(&self, typed: &Typed, lang: ferritecad_ui::Language) -> Result<Vec<EditChange>> {
         let radius = self
             .inputs
             .value(&typed.radius, self.inputs.length(), None)?;
@@ -46,14 +46,15 @@ impl Draft {
         let feature = FeatureAddition::Fillet {
             edges: typed.edges.iter().map(|edge| edge.reference).collect(),
             radius_mm: radius,
-            variable: typed.variable.value(&self.inputs, None)?,
+            variable: typed.variable.value(&self.inputs, None, lang)?,
         };
+        let name = crate::language::phrases::object_prefix(lang, "Fillet");
         if typed.variable.enabled && !typed.edges.is_empty() {
             // The owner reports invalid edge counts and endpoint relationships
             // through the same transaction as the CLI.
-            Ok(target.add_change(self.new_feature, feature, "Fillet"))
+            Ok(target.add_change(self.new_feature, feature, name))
         } else {
-            target.addition_for(self.new_feature, feature, "Fillet")
+            target.addition_for(self.new_feature, feature, name)
         }
     }
 }
@@ -77,11 +78,14 @@ struct RadiusDraft {
 }
 
 impl RadiusDraft {
-    fn changes(&self) -> Result<Vec<EditChange>> {
+    fn changes(&self, lang: ferritecad_ui::Language) -> Result<Vec<EditChange>> {
         let mut changes = Vec::new();
         let object = self.choice.object;
         if self.edges.is_empty() {
-            return Err(CadError::input("choose at least one edge"));
+            return Err(CadError::input(crate::language::tr!(
+                lang,
+                "choose at least one edge"
+            )));
         }
         if !self
             .original
@@ -109,7 +113,9 @@ impl RadiusDraft {
                 radius,
             ));
         }
-        let variable = self.variable.value(&self.inputs, self.saved.as_ref())?;
+        let variable = self
+            .variable
+            .value(&self.inputs, self.saved.as_ref(), lang)?;
         if let (Some(old), Some(new)) = (&self.saved, &variable)
             && old.start == new.start
         {
@@ -177,7 +183,7 @@ impl Editor {
         };
         let edge = picker.edge(edges.last()?.reference.meaning)?;
         Some(Field {
-            label: "Radius",
+            label: crate::language::text!("Radius"),
             anchor: Anchor::Edge(edge),
             text,
             unit,
@@ -366,8 +372,10 @@ impl Editor {
         let Some(draft) = &mut self.radius else {
             return;
         };
+        use crate::language::tr;
+        let lang = ferritecad_ui::Language::from_ui(ui);
         draft.picker.begin_frame();
-        let panel = Panel::fields(ui, "Edit Fillet radius", running, |ui| {
+        let panel = Panel::fields(ui, tr!(lang, "Edit Fillet radius"), running, |ui| {
             ui.label(&draft.label);
             draft.picker.status(ui);
             if crate::edge_selection::draw(
@@ -381,17 +389,22 @@ impl Editor {
                 self.dismissed = true;
             }
             ui.small(format!(
-                "Saved value {}",
+                "{} {}",
+                tr!(lang, "Saved value"),
                 draft.inputs.units.length(draft.choice.expression.value())
             ));
             {
                 ui.horizontal(|ui| {
-                    ui.label(format!("New radius ({}):", draft.inputs.length()));
+                    ui.label(format!(
+                        "{} ({}):",
+                        tr!(lang, "New radius"),
+                        draft.inputs.length()
+                    ));
                     if ui
                         .add(ferritecad_ui::number(
                             egui::TextEdit::singleline(&mut draft.typed)
                                 .id_salt("fillet-new-radius")
-                                .desired_width(110.),
+                                .desired_width(86.),
                         ))
                         .changed()
                     {
@@ -410,7 +423,7 @@ impl Editor {
                 self.dismissed = true;
             }
         });
-        let valid = draft.changes();
+        let valid = draft.changes(lang);
         let differs = valid.as_ref().is_ok_and(|v| !v.is_empty());
         let action = panel.finish(
             ui,
@@ -427,7 +440,10 @@ impl Editor {
                         );
                     }
                 } else if !differs {
-                    ui.small("This is the stored radius: there is nothing to apply.");
+                    ui.small(tr!(
+                        lang,
+                        "This is the stored radius: there is nothing to apply."
+                    ));
                 }
                 message(
                     ui,
@@ -459,9 +475,14 @@ impl Editor {
         let Some(draft) = &mut self.draft else {
             return;
         };
+        use crate::language::tr;
+        let lang = ferritecad_ui::Language::from_ui(ui);
         draft.picker.begin_frame();
-        let panel = Panel::fields(ui, "Fillet selected edges", running, |ui| {
-            ui.label(format!("Body {}", draft.body_label));
+        let panel = Panel::fields(ui, tr!(lang, "Fillet selected edges"), running, |ui| {
+            ui.label(crate::language::phrases::body_target(
+                lang,
+                &draft.body_label,
+            ));
             if crate::edge_selection::draw(
                 ui,
                 crate::edge_selection::Kind::Edge,
@@ -473,12 +494,16 @@ impl Editor {
                 self.dismissed = true;
             }
             ui.horizontal(|ui| {
-                ui.label(format!("Radius ({}):", draft.inputs.length()));
+                ui.label(format!(
+                    "{} ({}):",
+                    tr!(lang, "Radius"),
+                    draft.inputs.length()
+                ));
                 if ui
                     .add(ferritecad_ui::number(
                         egui::TextEdit::singleline(&mut draft.typed.radius)
                             .id_salt("fillet-radius")
-                            .desired_width(110.),
+                            .desired_width(86.),
                     ))
                     .changed()
                 {
@@ -496,7 +521,7 @@ impl Editor {
                 self.dismissed = true;
             }
         });
-        let valid = draft.fillet(&draft.typed);
+        let valid = draft.fillet(&draft.typed, lang);
         let action = panel.finish(
             ui,
             preview,

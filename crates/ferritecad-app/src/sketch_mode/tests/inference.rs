@@ -46,10 +46,11 @@ fn nine_grid_clicks_keep_the_steps_axial_when_a_radius_changes() {
         if i > 0 {
             assert!(
                 e.inference
-                    .label(Default::default())
+                    .label(Default::default(), ferritecad_ui::Language::English)
                     .contains(if i % 2 == 1 { "Horizontal" } else { "Vertical" }),
                 "{}",
-                e.inference.label(Default::default())
+                e.inference
+                    .label(Default::default(), ferritecad_ui::Language::English)
             );
         }
         draw(&mut e, &cam, p, true);
@@ -205,7 +206,7 @@ fn a_grid_length_is_a_round_number_in_the_units_of_the_document() {
         let at = |x: f64| point(x * unit.per_base_unit(), 12.);
         draw(&mut e, &cam, at(from), true);
         draw(&mut e, &cam, at(to), false);
-        let label = e.inference.label(units);
+        let label = e.inference.label(units, ferritecad_ui::Language::English);
         assert!(label.ends_with(&format!("{length} {unit}")), "{label}");
         draw(&mut e, &cam, at(to), true);
         let d = e.draft.as_ref().expect("draft");
@@ -234,7 +235,11 @@ fn inference_keeps_the_cued_operand_and_suppresses_automatic_rules() {
         d.tool = Tool::Point;
         d.state.curves.push(base.clone());
         draw(&mut e, &cam, p, false);
-        assert_eq!(e.inference.label(Default::default()), word);
+        assert_eq!(
+            e.inference
+                .label(Default::default(), ferritecad_ui::Language::English),
+            word
+        );
         draw(&mut e, &cam, p, true);
         let d = e.draft.as_ref().expect("draft");
         let rule = &d.state.constraints[0].rule;
@@ -251,7 +256,11 @@ fn inference_keeps_the_cued_operand_and_suppresses_automatic_rules() {
     for p in [point(1., 2.), point(9., 2.), point(9., 10.)] {
         draw(&mut e, &cam, p, true);
     }
-    assert!(e.inference.label(Default::default()).is_empty());
+    assert!(
+        e.inference
+            .label(Default::default(), ferritecad_ui::Language::English)
+            .is_empty()
+    );
     // The chain keeps its joint and gets nothing else, not even a pinned start.
     let rules = e.draft.expect("draft").state.constraints;
     assert!(
@@ -285,9 +294,12 @@ fn inference_shows_the_neighbour_relation_before_the_click() {
         draw(&mut e, &cam, point(0., 0.), true);
         draw(&mut e, &cam, point(x, y), false);
         assert!(
-            e.inference.label(Default::default()).contains(word),
+            e.inference
+                .label(Default::default(), ferritecad_ui::Language::English)
+                .contains(word),
             "{}",
-            e.inference.label(Default::default())
+            e.inference
+                .label(Default::default(), ferritecad_ui::Language::English)
         );
         draw(&mut e, &cam, point(x, y), true);
         let d = e.draft.as_ref().expect("draft");
@@ -338,7 +350,11 @@ fn a_line_joining_two_fixed_points_skips_the_redundant_direction() {
     let before = d.state.clone();
     draw(&mut e, &cam, endpoints[0], true);
     draw(&mut e, &cam, endpoints[1], false);
-    assert!(e.inference.label(Default::default()).contains("Vertical"));
+    assert!(
+        e.inference
+            .label(Default::default(), ferritecad_ui::Language::English)
+            .contains("Vertical")
+    );
     draw(&mut e, &cam, endpoints[1], true);
     let d = e.draft.as_ref().expect("draft");
     assert_eq!(&d.state.curves[..2], before.curves);

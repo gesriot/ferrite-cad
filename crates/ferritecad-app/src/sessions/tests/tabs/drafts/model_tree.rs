@@ -44,6 +44,7 @@ fn open_action(w: &mut Window, asked: ModelAction) -> bool {
             &Exports::default(),
             &w.input,
             false,
+            ferritecad_ui::Language::English,
         ),
         Ok(Launch::Opened(true))
     )
@@ -150,6 +151,7 @@ fn accepted_snapshot_tab_identity_stale_actions_and_form_history_are_preserved()
             &Exports::default(),
             &w.input,
             false,
+            ferritecad_ui::Language::English,
         )
         .expect_err("open form must hold navigation editing")
         .contains("Apply or Cancel")
@@ -273,6 +275,7 @@ fn navigation_open_uses_one_foreground_gesture_and_new_refusal() {
             &Exports::default(),
             &w.input,
             false,
+            ferritecad_ui::Language::English,
         )
         .is_err()
     );
@@ -372,7 +375,7 @@ fn double_click(w: &mut Window, id: ObjectId, edit: ModelEdit) -> ModelAction {
         .into_iter()
         .find(|r| r.key == row.id)
         .expect("display row")
-        .label();
+        .label(ferritecad_ui::Language::English);
     let at = text_rect(&out, &label).center();
     let expected = ModelAction {
         row: row.id,

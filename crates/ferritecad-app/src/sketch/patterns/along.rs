@@ -18,6 +18,8 @@ pub(super) struct Read {
 
 impl Form {
     pub(super) fn along_fields(&mut self, ui: &mut egui::Ui, source: &Source) {
+        use crate::language::{phrases, text, tr};
+        let lang = ferritecad_ui::Language::from_ui(ui);
         self.picker.begin_frame();
         for choice in self.picker.input(ui, crate::edge_selection::Kind::Edge) {
             match choice {
@@ -26,30 +28,37 @@ impl Form {
             }
         }
         if let Some(Ref::Curve { sketch, .. }) = self.guide {
-            ui.label(format!("Path · {}", source.object_name(sketch)));
+            ui.label(format!(
+                "{} · {}",
+                tr!(lang, "Path"),
+                source.object_name(sketch)
+            ));
         } else if let Some(edge) = &self.edge {
             self.picker.row(ui, edge, self.labels.describe(edge));
         }
-        ui.small("Pick a curve or a connected edge chain. Shift prefers sketch curves.");
+        ui.small(tr!(
+            lang,
+            "Pick a curve or a connected edge chain. Shift prefers sketch curves."
+        ));
         ui.horizontal_wrapped(|ui| {
             for (mode, label) in [
-                (Mode::Count, "Fill by count"),
-                (Mode::Both, "Count + pitch"),
-                (Mode::Pitch, "Pitch to end"),
+                (Mode::Count, text!("Fill by count")),
+                (Mode::Both, text!("Count + pitch")),
+                (Mode::Pitch, text!("Pitch to end")),
             ] {
-                ui.selectable_value(&mut self.mode, mode, label);
+                ui.selectable_value(&mut self.mode, mode, label.get(lang));
             }
         });
         let unit = format!(" ({})", self.inputs.length());
         if self.mode != Mode::Pitch {
-            self.count.draw(ui, "Count", "");
+            self.count.draw(ui, tr!(lang, "Count"), "");
         }
         if self.mode != Mode::Count {
-            self.spacing.draw(ui, "Pitch", &unit);
+            self.spacing.draw(ui, tr!(lang, "Pitch"), &unit);
         }
-        self.offset.draw(ui, "Start offset", &unit);
-        ui.checkbox(&mut self.reversed, "Reversed");
-        ui.checkbox(&mut self.tangent, "Follow tangent");
+        self.offset.draw(ui, tr!(lang, "Start offset"), &unit);
+        ui.checkbox(&mut self.reversed, tr!(lang, "Reversed"));
+        ui.checkbox(&mut self.tangent, tr!(lang, "Follow tangent"));
         if let Some(read) = &self.read
             && let Some(answer) = read.stations.get()
         {
@@ -58,23 +67,37 @@ impl Form {
                     ui.label(e);
                 }
                 Ok(v) => {
-                    ui.small(format!(
-                        "{} positions. Click a marker to skip or restore a copy.",
-                        v.len()
-                    ));
+                    let count = phrases::positions_count(lang, v.len());
+                    ui.small(match lang {
+                        ferritecad_ui::Language::English => {
+                            format!("{count}. Click a marker to skip or restore a copy.")
+                        }
+                        ferritecad_ui::Language::Russian => {
+                            format!(
+                                "{count}. Нажмите на маркер, чтобы пропустить или вернуть копию."
+                            )
+                        }
+                    });
                 }
             }
         }
-        if !self.skipped.is_empty()
-            && ui
-                .button(format!("Restore {} skipped", self.skipped.len()))
-                .clicked()
-        {
-            self.skipped.clear();
+        if !self.skipped.is_empty() {
+            let skipped = phrases::skipped_positions(lang, self.skipped.len());
+            let label = match lang {
+                ferritecad_ui::Language::English => format!("Restore {skipped}"),
+                ferritecad_ui::Language::Russian => {
+                    format!("Вернуть пропущенные ({})", self.skipped.len())
+                }
+            };
+            if ui.button(label).clicked() {
+                self.skipped.clear();
+            }
         }
     }
     fn curve(&self) -> Option<CurvePattern> {
-        let PatternGeometry::AlongCurve(c) = self.geometry().ok()? else {
+        let PatternGeometry::AlongCurve(c) =
+            self.geometry(ferritecad_ui::Language::English).ok()?
+        else {
             return None;
         };
         Some(*c)
@@ -170,12 +193,18 @@ impl Editor {
         }
     }
     pub(crate) fn pitch_arrow(&mut self, ctx: &egui::Context, clip: egui::Rect) {
+        let lang = ferritecad_ui::Language::of(ctx);
         if let Some(f) = self
             .form
             .as_mut()
             .filter(|f| f.kind == Kind::Along && f.mode != Mode::Count)
             && let Ok(mm) = crate::quantity::number(&f.spacing.text, f.inputs.length())
-            && let Some(k) = crate::planes::factor_arrow(ctx, clip, "Pitch", &f.spacing.text)
+            && let Some(k) = crate::planes::factor_arrow(
+                ctx,
+                clip,
+                crate::language::tr!(lang, "Pitch"),
+                &f.spacing.text,
+            )
         {
             f.spacing.text = crate::quantity::shown(mm * k, f.inputs.length());
         }

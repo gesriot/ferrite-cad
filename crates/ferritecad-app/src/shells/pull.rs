@@ -30,9 +30,10 @@ impl Pull {
             planes,
         }
     }
-    pub(super) fn plane(&self) -> Result<ObjectId> {
-        self.plane
-            .ok_or_else(|| CadError::input("Choose a neutral datum plane."))
+    pub(super) fn plane(&self, lang: ferritecad_ui::Language) -> Result<ObjectId> {
+        self.plane.ok_or_else(|| {
+            CadError::input(crate::language::tr!(lang, "Choose a neutral datum plane."))
+        })
     }
     pub(super) fn unchanged(&self) -> bool {
         self.saved
@@ -42,11 +43,12 @@ impl Pull {
         &self,
         object: ObjectId,
         changes: &mut Vec<EditChange>,
+        lang: ferritecad_ui::Language,
     ) -> Result<()> {
         let Some((old, direction)) = self.saved else {
             return Ok(());
         };
-        let plane = self.plane()?;
+        let plane = self.plane(lang)?;
         if old != plane {
             changes.push(EditChange::SetDraftPlane { object, plane });
         }
@@ -59,13 +61,15 @@ impl Pull {
         Ok(())
     }
     pub(super) fn draw(&mut self, ui: &mut egui::Ui) -> bool {
+        use crate::language::tr;
+        let lang = ferritecad_ui::Language::from_ui(ui);
         let before = (self.plane, self.reversed);
-        ui.label("Neutral plane");
+        ui.label(tr!(lang, "Neutral plane"));
         let current = self
             .planes
             .iter()
             .find(|(id, _)| Some(*id) == self.plane)
-            .map_or("No datum plane", |(_, name)| name.as_str());
+            .map_or(tr!(lang, "No datum plane"), |(_, name)| name.as_str());
         egui::ComboBox::from_id_salt("neutral plane")
             .selected_text(current)
             .show_ui(ui, |ui| {
@@ -73,7 +77,7 @@ impl Pull {
                     crate::references::plane_choice(ui, &mut self.plane, *id, name);
                 }
             });
-        ui.checkbox(&mut self.reversed, "Reversed");
+        ui.checkbox(&mut self.reversed, tr!(lang, "Reversed"));
         before != (self.plane, self.reversed)
     }
 }
