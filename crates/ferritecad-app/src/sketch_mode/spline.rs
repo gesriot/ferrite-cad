@@ -220,7 +220,10 @@ impl Draft {
             {
                 self.message = crate::language::phrases::remove_before_deleting_point(
                     self.lang,
-                    self.labels().constraint(rule.id),
+                    &crate::language::messages::sketch(
+                        self.lang,
+                        self.labels().constraint(rule.id),
+                    ),
                 );
                 return;
             }

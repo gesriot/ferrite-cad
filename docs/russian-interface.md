@@ -211,3 +211,25 @@ else):
 | New document / Empty document / Sample plate | Новый документ / Пустой документ / Учебная пластина | Document creation dialog |
 | Degrees of freedom / Fully constrained | Степени свободы / Полностью определено | Sketch solver status |
 | Open ends / Import outline… / Lost projections | Открытые концы / Импорт контура… / Потерянные проекции | Sketch diagnostics and outline import |
+
+## Messages and first parts
+
+Window messages are translated after the model has resolved object names and
+formatted the values in the document's units. Identifiers in expanded error
+details remain available for copying. The command line, diagnostics in logs,
+drawing sheets and exported PDF content keep their original wording.
+
+Open the Russian lessons for the [box](first-parts/ru/box.md),
+[bracket](first-parts/ru/bracket.md) and [shaft](first-parts/ru/shaft.md).
+A sample's existing names, such as `Plate`, also appear in the Russian window.
+
+| English | Russian |
+| --- | --- |
+| Missing reference | Отсутствующая ссылка |
+| Constraint | Ограничение |
+| Reference dimension | Справочный размер |
+| Profile | Профиль |
+| Coincident | Совпадение |
+| Tangent | Касание |
+| Preview unavailable | Предпросмотр недоступен |
+| Identifiers | Идентификаторы |

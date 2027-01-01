@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Interface language detection, persistence and switcher widget.
 
+pub(crate) mod messages;
 pub(crate) mod phrases;
 pub(crate) mod ru;
 #[cfg(test)]

@@ -138,7 +138,7 @@ impl Draft {
             ));
         });
         if let Err(reason) = self.distance() {
-            ui.label(reason);
+            ui.label(crate::language::messages::diagnostic(lang, &reason).as_ref());
         }
     }
 

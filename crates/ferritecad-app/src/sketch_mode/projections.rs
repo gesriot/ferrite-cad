@@ -461,8 +461,11 @@ impl Links {
                         let link = c.projection.as_ref().expect("lost link");
                         let label = format!(
                             "{} – {}",
-                            labels.curve(c.id),
-                            self.labels.reference(link.entity)
+                            crate::language::messages::sketch(lang, labels.curve(c.id)),
+                            crate::language::messages::geometry(
+                                lang,
+                                &self.labels.reference(link.entity)
+                            )
                         );
                         if crate::references::row(
                             ui,
@@ -505,7 +508,13 @@ impl Links {
                         } else {
                             tr!(lang, "Project")
                         };
-                        let text = format!("{action} {}", self.labels.reference(source.entity));
+                        let text = format!(
+                            "{action} {}",
+                            crate::language::messages::geometry(
+                                lang,
+                                &self.labels.reference(source.entity)
+                            )
+                        );
                         crate::references::link(
                             ui,
                             &text,
@@ -517,7 +526,13 @@ impl Links {
                         );
                     }
                     Err(reason) if draft.message != *reason => {
-                        ui.label(reason);
+                        ui.label(
+                            crate::language::messages::diagnostic(
+                                ferritecad_ui::Language::from_ui(ui),
+                                reason,
+                            )
+                            .as_ref(),
+                        );
                     }
                     Err(_) => {}
                 }
@@ -553,7 +568,13 @@ impl Links {
             );
             if let Some(reason) = self.missing.get(&link.entity.id) {
                 ui.collapsing(tr!(lang, "Identifiers"), |ui| {
-                    ui.label(reason);
+                    ui.label(
+                        crate::language::messages::diagnostic(
+                            ferritecad_ui::Language::from_ui(ui),
+                            reason,
+                        )
+                        .as_ref(),
+                    );
                 });
             }
             if !self.replacing() && matches!(draft.tool, Tool::Select | Tool::Project) {

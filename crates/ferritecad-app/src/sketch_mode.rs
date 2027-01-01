@@ -133,7 +133,10 @@ impl Editor {
             Selection::Point(p) => (labels.point(p), p.curve),
             Selection::Constraint(id) => (labels.constraint(id).to_owned(), id),
         };
-        ui.label(label);
+        ui.label(crate::language::messages::sketch(
+            ferritecad_ui::Language::from_ui(ui),
+            &label,
+        ));
         if let Some(c) = state.constraints.iter().find(|c| c.id == id)
             && let ferritecad_document::SketchConstraintRule::Reference { measurement } = c.rule
             && let Ok((mut value, unit)) = measurement.display_value(
@@ -1078,7 +1081,7 @@ impl Editor {
             if let Some(message) = draft.other_message()
                 && (!linked || !message.is_empty())
             {
-                ui.label(message);
+                ui.label(crate::language::messages::diagnostic(lang, message).as_ref());
             }
             if !linked || !self.status.is_empty() {
                 ui.label(&self.status);

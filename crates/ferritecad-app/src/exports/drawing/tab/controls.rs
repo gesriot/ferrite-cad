@@ -293,7 +293,14 @@ impl Editor {
                 }
             }
             if !self.message.is_empty() {
-                ui.colored_label(ui.visuals().error_fg_color, &self.message);
+                ui.colored_label(
+                    ui.visuals().error_fg_color,
+                    crate::language::messages::diagnostic(
+                        ferritecad_ui::Language::from_ui(ui),
+                        &self.message,
+                    )
+                    .as_ref(),
+                );
             }
             ui.horizontal(|ui| {
                 if ui.button(crate::language::tr!(lang, "Apply")).clicked() {

@@ -135,7 +135,12 @@ fn finish(
     assert!(result.is_ok(), "{result:?}");
     assert!(finish_stl_export(exports, input, generation, result));
     assert!(matches!(exports.status(), ExportStatus::WroteStl { .. }));
-    assert!(exports.status().omissions().is_empty());
+    assert!(
+        exports
+            .status()
+            .omissions(ferritecad_ui::Language::English)
+            .is_empty()
+    );
     exports.stop_all();
 }
 fn dimensions(bytes: &[u8]) -> [f32; 3] {

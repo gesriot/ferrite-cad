@@ -73,7 +73,13 @@ impl Sizes {
                             });
                         }
                         if let Some(reason) = error {
-                            choice.on_hover_text(reason);
+                            choice.on_hover_text(
+                                crate::language::messages::diagnostic(
+                                    ferritecad_ui::Language::from_ui(ui),
+                                    reason,
+                                )
+                                .as_ref(),
+                            );
                         }
                     }
                 })
@@ -97,7 +103,13 @@ impl Sizes {
         if self.files.active() {
             let action = self.files.draw(ui, source, tab, &mut self.message);
             if !self.message.is_empty() {
-                ui.label(&self.message);
+                ui.label(
+                    crate::language::messages::diagnostic(
+                        ferritecad_ui::Language::from_ui(ui),
+                        &self.message,
+                    )
+                    .as_ref(),
+                );
             }
             return action;
         }
@@ -121,7 +133,13 @@ impl Sizes {
                 .then(|| request(SizeTable::from_parameters(&source.objects, &first)));
             self.files.controls(ui, source, tab, &mut self.message);
             if !self.message.is_empty() {
-                ui.label(&self.message);
+                ui.label(
+                    crate::language::messages::diagnostic(
+                        ferritecad_ui::Language::from_ui(ui),
+                        &self.message,
+                    )
+                    .as_ref(),
+                );
             }
             return action;
         };
@@ -209,7 +227,13 @@ impl Sizes {
                 selected = grid(ui, source, table, checks, &mut self.message, tab);
             });
         if !self.message.is_empty() {
-            ui.label(&self.message);
+            ui.label(
+                crate::language::messages::diagnostic(
+                    ferritecad_ui::Language::from_ui(ui),
+                    &self.message,
+                )
+                .as_ref(),
+            );
         }
         let mut action = None;
         ui.horizontal(|ui| {
@@ -318,7 +342,7 @@ fn result(ui: &mut Ui, check: Option<&SizeCheck>) {
                 ui.visuals().error_fg_color,
                 crate::language::tr!(lang, "⚠ Failed"),
             )
-            .on_hover_text(e);
+            .on_hover_text(crate::language::messages::diagnostic(lang, e).as_ref());
         }
         None => {
             ui.weak("–");

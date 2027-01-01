@@ -131,7 +131,7 @@ pub(crate) struct OmittedWords {
     /// occurs in most STEP files and names something different in each.
     definition: String,
     /// What the document recorded when the file was imported, whole.
-    finding: String,
+    finding: crate::language::Localized,
     /// This build's typed refusal, by its stable name. Not its message, which
     /// is written for a person and free to change.
     refusal: String,
@@ -144,16 +144,18 @@ impl OmittedWords {
     fn of(report: &ExportOmissionReport) -> Self {
         Self {
             definition: identity(&report.source),
-            finding: report.omission.finding.to_string(),
+            finding: crate::language::Localized::from_phrase(|lang| {
+                crate::language::messages::reader_note(lang, &report.omission.finding)
+            }),
             refusal: report.omission.refusal.stable_name().to_owned(),
             placements: report.nodes.iter().map(node_key).collect(),
         }
     }
 
-    fn shown(&self) -> OmittedDefinition<'_> {
+    fn shown(&self, lang: ferritecad_ui::Language) -> OmittedDefinition<'_> {
         OmittedDefinition {
             definition: &self.definition,
-            finding: &self.finding,
+            finding: self.finding.as_str(lang),
             refusal: &self.refusal,
             placements: &self.placements,
         }
@@ -423,8 +425,9 @@ impl ExportStatus {
                 destination,
                 message,
             } => format!(
-                "{}: {destination}: {message}",
-                crate::language::tr!(lang, "Export failed")
+                "{}: {destination}: {}",
+                crate::language::tr!(lang, "Export failed"),
+                crate::language::messages::diagnostic(lang, message).as_ref()
             ),
         }
     }
@@ -434,9 +437,11 @@ impl ExportStatus {
     /// Built per frame and borrowed from what the answer wrote down, on the
     /// same terms as a failed Open's constraints: the panel is handed finished
     /// text and the frame owns it.
-    fn omissions(&self) -> Vec<OmittedDefinition<'_>> {
+    fn omissions(&self, lang: ferritecad_ui::Language) -> Vec<OmittedDefinition<'_>> {
         match self {
-            Self::Wrote { omissions, .. } => omissions.iter().map(OmittedWords::shown).collect(),
+            Self::Wrote { omissions, .. } => {
+                omissions.iter().map(|item| item.shown(lang)).collect()
+            }
             _ => Vec::new(),
         }
     }
@@ -1071,7 +1076,7 @@ pub(crate) fn words(
     status: &ExportStatus,
     lang: ferritecad_ui::Language,
 ) -> (String, Vec<OmittedDefinition<'_>>) {
-    (status.line(lang), status.omissions())
+    (status.line(lang), status.omissions(lang))
 }
 
 /// A path as a person reads it: whole, because where a file went is the
@@ -2228,12 +2233,18 @@ mod tests {
     fn a_partial_export_says_so_and_reports_every_omission() {
         let keys = ["#11", "#22", "#33"];
         let status = partial_status("/models/part.fbx", &partial_scene(&keys));
+        let ru = status.omissions(ferritecad_ui::Language::Russian);
+        assert!(
+            ru.iter()
+                .any(|entry| entry.finding.contains("при проверке тел STEP")
+                    && entry.refusal == "IncompleteFace")
+        );
 
         let line = status.line(ferritecad_ui::Language::English);
         assert!(line.starts_with(EXPORTED_WITH_OMISSIONS), "{line}");
         assert!(line.contains("/models/part.fbx"), "{line}");
 
-        let omissions = status.omissions();
+        let omissions = status.omissions(ferritecad_ui::Language::English);
         assert_eq!(
             omissions.len(),
             keys.len(),
@@ -2308,7 +2319,7 @@ mod tests {
         }
         let scene = builder.finish().expect("a scene");
         let status = partial_status("part.fbx", &scene);
-        let omissions = status.omissions();
+        let omissions = status.omissions(ferritecad_ui::Language::English);
 
         assert_eq!(omissions.len(), 2);
         assert!(omissions[0].definition.contains(&first.to_string()));
@@ -2333,10 +2344,14 @@ mod tests {
             status.line(ferritecad_ui::Language::English),
             format!("{EXPORTED} part.fbx")
         );
-        assert!(status.omissions().is_empty());
+        assert!(
+            status
+                .omissions(ferritecad_ui::Language::English)
+                .is_empty()
+        );
 
         let line = status.line(ferritecad_ui::Language::English);
-        let omissions = status.omissions();
+        let omissions = status.omissions(ferritecad_ui::Language::English);
         let shown = shown(&status, &line, &omissions, ferritecad_ui::Language::English)
             .expect("a finished export is shown");
         assert!(shown.omissions.is_empty());
@@ -2348,7 +2363,7 @@ mod tests {
     fn a_window_that_has_exported_nothing_says_nothing_about_exporting() {
         let status = ExportStatus::Idle;
         let line = status.line(ferritecad_ui::Language::English);
-        let omissions = status.omissions();
+        let omissions = status.omissions(ferritecad_ui::Language::English);
         assert!(shown(&status, &line, &omissions, ferritecad_ui::Language::English).is_none());
     }
 
@@ -2498,7 +2513,7 @@ mod tests {
         let keys = ["#11", "#22"];
         let status = partial_status("part.fbx", &partial_scene(&keys));
         let line = status.line(ferritecad_ui::Language::English);
-        let omissions = status.omissions();
+        let omissions = status.omissions(ferritecad_ui::Language::English);
         let outcome = shown(&status, &line, &omissions, ferritecad_ui::Language::English)
             .expect("a finished export is shown");
 

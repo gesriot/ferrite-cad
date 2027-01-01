@@ -308,8 +308,11 @@ impl Editor {
                     .then(|| form.distance(d).err().map(|e| e.to_string()))
                     .flatten()
             });
+        let error = error
+            .as_deref()
+            .map(|s| crate::language::messages::diagnostic(lang, s));
         if let Some(e) = &error {
-            ui.label(e);
+            ui.label(e.as_ref());
         }
         let blocked = running.then_some(tr!(lang, "Wait for the current operation to finish."));
         let incomplete = error.as_deref().or_else(|| {
@@ -338,7 +341,7 @@ impl Editor {
                 )
             })
             .inner;
-        ui.label(&d.message);
+        ui.label(crate::language::messages::diagnostic(lang, &d.message).as_ref());
         outcome.draw(ui, "");
         if running {
             return;

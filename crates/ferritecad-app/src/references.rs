@@ -108,6 +108,9 @@ fn shorten(text: &str, width: f32, measure: impl Fn(&str) -> f32) -> String {
 
 pub(crate) fn row(ui: &mut egui::Ui, text: &str, active: bool) -> egui::Response {
     let font = egui::TextStyle::Body.resolve(ui.style());
+    let description =
+        crate::language::messages::geometry(ferritecad_ui::Language::from_ui(ui), text);
+    let text = description.as_ref();
     let clipped = shorten(text, ui.available_width(), |s| {
         ui.painter()
             .layout_no_wrap(s.into(), font.clone(), egui::Color32::WHITE)

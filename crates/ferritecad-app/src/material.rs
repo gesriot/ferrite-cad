@@ -117,7 +117,13 @@ impl Draft {
         if let Err(error) = &value
             && (!self.density.is_empty() || !self.name.is_empty())
         {
-            ui.label(error.to_string());
+            ui.label(
+                crate::language::messages::diagnostic(
+                    ferritecad_ui::Language::from_ui(ui),
+                    &error.to_string(),
+                )
+                .as_ref(),
+            );
         }
         let mut result = None;
         ui.horizontal(|ui| {

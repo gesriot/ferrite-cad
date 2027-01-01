@@ -254,6 +254,18 @@ pub fn assert_valid_catalog(catalog: &[(&str, &str)]) {
     }
 }
 
+/// Retain both counts supplied by the STEP reader for a partially imported definition.
+pub fn step_validation(message: &str) -> Option<String> {
+    let tail = message.strip_prefix("Open CASCADE reports ")?;
+    let (invalid, tail) = tail.split_once(" of ")?;
+    let (total, _) = tail.split_once(" solid(s) invalid")?;
+    let invalid = invalid.parse::<u32>().ok()?;
+    let total = total.parse::<u32>().ok()?;
+    Some(format!(
+        "Повреждено тел: {invalid} из {total}. Деталь сохранена в частично импортированной модели."
+    ))
+}
+
 /// Pluralized solid count shown on Body rows in the model tree.
 pub fn solids_count(lang: Language, count: u32) -> String {
     match lang {

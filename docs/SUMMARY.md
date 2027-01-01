@@ -4,8 +4,11 @@
 
 - [First parts](first-parts/)
   - [Box with a slip-on lid](first-parts/box.md)
+    - [Коробка с накладной крышкой](first-parts/ru/box.md)
   - [Bracket with a rib and screw holes](first-parts/bracket.md)
+    - [Уголок с ребром и отверстиями под винты](first-parts/ru/bracket.md)
   - [Shaft with a slot and thread](first-parts/shaft.md)
+    - [Вал со шлицем и резьбой](first-parts/ru/shaft.md)
 - [Command-line reference](cli.md)
 - [CLI JSON v1](cli-json-v1.md)
 - [Import and export](import-export.md)

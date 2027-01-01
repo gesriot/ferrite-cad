@@ -435,7 +435,14 @@ impl Editor {
             allowed && differs && valid.is_ok(),
             |ui| {
                 if let Err(error) = &valid {
-                    ui.colored_label(ui.visuals().error_fg_color, draft.inputs.units.error(error));
+                    ui.colored_label(
+                        ui.visuals().error_fg_color,
+                        crate::language::messages::diagnostic(
+                            ferritecad_ui::Language::from_ui(ui),
+                            &draft.inputs.units.error(error),
+                        )
+                        .as_ref(),
+                    );
                 } else if !differs {
                     ui.small(tr!(
                         lang,

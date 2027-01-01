@@ -138,10 +138,11 @@ impl Draft {
                 tr!(lang, "These constraints disagree:"),
             );
             for c in conflict.facts.constraints() {
+                let label = crate::language::messages::sketch(lang, c.label());
                 let label = if self.is_proposal(c.id()) {
-                    phrases::not_added_constraint(lang, c.label())
+                    phrases::not_added_constraint(lang, &label)
                 } else {
-                    c.label().to_owned()
+                    label
                 };
                 if ui
                     .link(egui::RichText::new(label).color(ui.visuals().error_fg_color))
@@ -154,7 +155,10 @@ impl Draft {
             // Removing an unrelated curve can renumber operands without a new solve.
             let labels = self.labels();
             for &id in self.redundant() {
-                let label = phrases::redundant_constraint(lang, labels.constraint(id));
+                let label = phrases::redundant_constraint(
+                    lang,
+                    &crate::language::messages::sketch(lang, labels.constraint(id)),
+                );
                 if ui
                     .link(egui::RichText::new(label).color(ui.visuals().warn_fg_color))
                     .clicked()

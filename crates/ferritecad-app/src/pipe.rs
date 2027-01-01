@@ -289,7 +289,13 @@ impl Editor {
         let enabled = self.can_apply && changes.as_ref().is_ok_and(|c| !c.is_empty());
         let response = panel.finish(ui, preview, f.version, &changes, enabled, |ui| {
             if let Err(e) = &changes {
-                ui.label(f.inputs.units.error(e));
+                ui.label(
+                    crate::language::messages::diagnostic(
+                        ferritecad_ui::Language::from_ui(ui),
+                        &f.inputs.units.error(e),
+                    )
+                    .as_ref(),
+                );
             }
             let read = f
                 .read
@@ -548,7 +554,10 @@ impl Form {
                 "Click a straight or circular edge. Tangent neighbours follow automatically."
             ));
             if let Some(Ref::Model { entity, .. }) = self.seed {
-                ui.label(self.names.reference(entity));
+                ui.label(
+                    crate::language::messages::geometry(lang, &self.names.reference(entity))
+                        .as_ref(),
+                );
             }
             ui.checkbox(&mut self.reversed, tr!(lang, "Reverse"));
         } else {
@@ -656,7 +665,10 @@ impl Form {
         {
             let name = match anchor {
                 Ref::DatumPoint { object } => self.names.get(object).into(),
-                Ref::Model { entity, .. } => self.names.reference(entity),
+                Ref::Model { entity, .. } => {
+                    crate::language::messages::geometry(lang, &self.names.reference(entity))
+                        .into_owned()
+                }
                 Ref::Point { sketch, .. } => {
                     format!("{} · {}", self.names.get(sketch), tr!(lang, "sketch point"))
                 }

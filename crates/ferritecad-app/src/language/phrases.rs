@@ -130,6 +130,7 @@ pub(crate) fn opening_progress(lang: Language, file: &str, fraction: f32) -> Str
 }
 
 pub(crate) fn could_not_open(lang: Language, file: &str, message: &str) -> String {
+    let message = super::messages::diagnostic(lang, message);
     match lang {
         Language::English => format!("Could not open {file}: {message}"),
         Language::Russian => format!("Не удалось открыть {file}: {message}"),
@@ -151,6 +152,7 @@ pub(crate) fn showing_tab(lang: Language, name: &str) -> String {
 }
 
 pub(crate) fn tab_not_closed(lang: Language, error: &str) -> String {
+    let error = super::messages::diagnostic(lang, error);
     match lang {
         Language::English => format!("The tab was not closed: {error}"),
         Language::Russian => format!("Вкладка не закрыта: {error}"),
@@ -351,7 +353,8 @@ pub(crate) fn model_tree_note<'a>(lang: Language, note: &'a str) -> Cow<'a, str>
         && let Some((reason, tail)) = rest.split_once(". ")
     {
         return Cow::Owned(format!(
-            "История недоступна: {reason}. {}",
+            "История недоступна: {}. {}",
+            super::messages::diagnostic(lang, reason).trim_end_matches('.'),
             model_tree_note(lang, tail)
         ));
     }
@@ -378,7 +381,10 @@ pub(crate) fn model_tree_note<'a>(lang: Language, note: &'a str) -> Cow<'a, str>
         return Cow::Owned(format!("не построено: зависит от «{cause}»"));
     }
     if let Some(reason) = note.strip_prefix("Failed: ") {
-        return Cow::Owned(format!("Ошибка: {reason}"));
+        return Cow::Owned(format!(
+            "Ошибка: {}",
+            super::messages::diagnostic(lang, reason)
+        ));
     }
     match note {
         "Suppressed; passes through the predecessor result" => {
@@ -516,6 +522,7 @@ pub(crate) fn checkpoint_limit_refusal(lang: Language, max_count: usize) -> Stri
 }
 
 pub(crate) fn checkpoint_list_error(lang: Language, error: &str) -> String {
+    let error = super::messages::diagnostic(lang, error);
     match lang {
         Language::English => format!("The checkpoint list cannot be read: {error}"),
         Language::Russian => format!("Не удалось прочитать список контрольных точек: {error}"),
@@ -684,9 +691,10 @@ pub(crate) fn outline_contents(lang: Language, report: &OutlineReport, count: us
         s.push_str(&format!(" · слой {k:?}: {v}"));
     }
     for (k, v) in &report.notices {
-        let note = match k.as_str() {
-            "other unsupported items" => "другие неподдерживаемые элементы",
-            other => other,
+        let note = if k.ends_with(" joins left open") {
+            "оставлено разомкнутых стыков".into()
+        } else {
+            super::messages::diagnostic(lang, k)
         };
         s.push_str(&format!(" · {note}: {v}"));
     }
@@ -783,6 +791,7 @@ pub(crate) fn face_of_body(lang: Language, body_name: &str) -> String {
 }
 
 pub(crate) fn no_profile_reason(lang: Language, label: &str, reason: &str) -> String {
+    let reason = super::messages::diagnostic(lang, reason);
     match lang {
         Language::English => format!("{label} gives no profile: {reason}"),
         Language::Russian => format!("«{label}» не даёт профиля: {reason}"),
@@ -825,6 +834,7 @@ pub(crate) fn reopen_progress(lang: Language, open: usize, total: usize, running
 }
 
 pub(crate) fn reopen_not_opened(lang: Language, name: &str, why: &str) -> String {
+    let why = super::messages::diagnostic(lang, why);
     match lang {
         Language::English => format!("{name} – not opened: {why}"),
         Language::Russian => format!("{name} – не открыт: {why}"),
@@ -832,6 +842,7 @@ pub(crate) fn reopen_not_opened(lang: Language, name: &str, why: &str) -> String
 }
 
 pub(crate) fn reopen_unavailable(lang: Language, error: &str) -> String {
+    let error = super::messages::diagnostic(lang, error);
     match lang {
         Language::English => format!(
             "Reopening files on the next start is off: {error}. Documents still open and save normally."
@@ -843,6 +854,7 @@ pub(crate) fn reopen_unavailable(lang: Language, error: &str) -> String {
 }
 
 pub(crate) fn reopen_list_refused(lang: Language, kind: &str, error: &str) -> String {
+    let error = super::messages::diagnostic(lang, error);
     match lang {
         Language::English => format!(
             "The list of files open when FerriteCAD was last quit was not used ({kind}): {error}. Nothing was opened or changed."
@@ -854,6 +866,7 @@ pub(crate) fn reopen_list_refused(lang: Language, kind: &str, error: &str) -> St
 }
 
 pub(crate) fn recovery_unavailable(lang: Language, error: &str) -> String {
+    let error = super::messages::diagnostic(lang, error);
     match lang {
         Language::English => {
             format!("Recovery copies are off: {error}. Documents still open and save normally.")
@@ -865,6 +878,7 @@ pub(crate) fn recovery_unavailable(lang: Language, error: &str) -> String {
 }
 
 pub(crate) fn recovery_refused(lang: Language, kind: &str, error: &str) -> String {
+    let error = super::messages::diagnostic(lang, error);
     match lang {
         Language::English => format!("A recovery copy could not be used ({kind}): {error}"),
         Language::Russian => {
@@ -874,6 +888,7 @@ pub(crate) fn recovery_refused(lang: Language, kind: &str, error: &str) -> Strin
 }
 
 pub(crate) fn recovery_folder_error(lang: Language, error: &str) -> String {
+    let error = super::messages::diagnostic(lang, error);
     match lang {
         Language::English => format!("The recovery folder could not be read: {error}"),
         Language::Russian => format!("Не удалось прочитать папку восстановления: {error}"),
@@ -889,6 +904,7 @@ pub(crate) fn recovered_document(lang: Language, name: &str) -> String {
 }
 
 pub(crate) fn recovery_failed(lang: Language, message: &str) -> String {
+    let message = super::messages::diagnostic(lang, message);
     match lang {
         Language::English => format!(
             "Could not recover the copy; it is still listed and nothing else changed: {message}"

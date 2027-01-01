@@ -1,6 +1,6 @@
 # Shaft with a slot and thread
 
-[Box](box.md) · [Bracket](bracket.md) · Shaft
+[Box](box.md) · [Bracket](bracket.md) · Shaft · [Русский](ru/shaft.md)
 
 Make a short shaft with four turns of M20 × 2.5 thread at one end and a
 12 × 4 mm drive slot at the other. The slot is a rectangular pocket for

@@ -83,7 +83,11 @@ impl Variable {
                 picker.row(
                     ui,
                     start,
-                    format!("{}: {}", tr!(lang, "Start"), labels.describe(start)),
+                    format!(
+                        "{}: {}",
+                        tr!(lang, "Start"),
+                        crate::language::messages::geometry(lang, &labels.describe(start))
+                    ),
                 );
             }
             {

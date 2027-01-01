@@ -664,6 +664,23 @@ fn native_large_assembly_reveals_distant_rows_filters_and_drills_one_plate() -> 
     let ObjectPayload::ImportedStep(step) = &source.objects[0].payload else {
         unreachable!()
     };
+    let warnings: Vec<_> = step
+        .diagnostics_at_import
+        .iter()
+        .filter(|d| d.stage == ferritecad_exchange::Stage::Validation)
+        .collect();
+    assert_eq!(warnings.len(), 2);
+    for item in warnings {
+        assert_eq!(
+            crate::language::messages::reader_note(ferritecad_ui::Language::English, item),
+            item.to_string()
+        );
+        let shown = crate::language::messages::reader_note(ferritecad_ui::Language::Russian, item);
+        assert!(
+            shown.contains("Повреждено тел") && shown.contains(&item.entity),
+            "{shown}"
+        );
+    }
     let leaves: Vec<_> = step.leaves().map(|p| p.occurrence).collect();
     assert_eq!(leaves.len(), 112);
     let name = step

@@ -40,7 +40,7 @@ pub(super) fn findings(ui: &mut egui::Ui, step: &ImportedStep) {
                 .max_height(96.)
                 .show(ui, |ui| {
                     for message in &step.diagnostics_at_import {
-                        ui.label(message.to_string());
+                        ui.label(crate::language::messages::reader_note(lang, message));
                     }
                 });
         });

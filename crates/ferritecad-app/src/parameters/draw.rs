@@ -170,7 +170,10 @@ impl Draft {
                                 }
                                 Err(reason) => {
                                     ui.label(crate::language::tr!(lang, "Unavailable"))
-                                        .on_hover_text(reason);
+                                        .on_hover_text(
+                                            crate::language::messages::diagnostic(lang, reason)
+                                                .as_ref(),
+                                        );
                                 }
                             }
                             ui.end_row();
@@ -378,7 +381,14 @@ impl Draft {
         if let Some((failed, reason)) = &self.refusal
             && *failed == field
         {
-            ui.colored_label(ui.visuals().error_fg_color, &reason.text);
+            ui.colored_label(
+                ui.visuals().error_fg_color,
+                crate::language::messages::diagnostic(
+                    ferritecad_ui::Language::from_ui(ui),
+                    &reason.text,
+                )
+                .as_ref(),
+            );
             reason.disclosure(ui);
         }
     }
@@ -411,7 +421,13 @@ impl Draft {
                 }
             }
             Err(reason) => {
-                ui.label(reason);
+                ui.label(
+                    crate::language::messages::diagnostic(
+                        ferritecad_ui::Language::from_ui(ui),
+                        reason,
+                    )
+                    .as_ref(),
+                );
             }
         }
     }

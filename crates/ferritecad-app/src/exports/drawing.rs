@@ -65,18 +65,7 @@ pub(crate) struct Form {
     close: bool,
 }
 
-pub(crate) fn drawing_error(error: &CadError) -> crate::language::Localized {
-    let ru = match error {
-        CadError::Unsupported { message }
-            if message
-                == "A drawing of an assembly is not available yet. Choose the bodies to draw." =>
-        {
-            "Чертёж всей сборки пока недоступен. Выберите тела для чертежа."
-        }
-        _ => "Не удалось построить чертёж. Проверьте выбранные тела и виды.",
-    };
-    crate::language::Localized::pair(error.to_string(), ru)
-}
+pub(crate) use crate::language::messages::localized as drawing_error;
 
 impl Form {
     fn new(source: Source, bodies: Vec<(ObjectId, String)>) -> Self {
@@ -105,10 +94,7 @@ impl Form {
         let scale = match drawing::scale(&self.scale) {
             Ok(scale) => scale,
             Err(error) => {
-                self.message = crate::language::Localized::pair(
-                    error.to_string(),
-                    "Укажите положительный масштаб, например 1:2.",
-                );
+                self.message = drawing_error(&error);
                 return;
             }
         };

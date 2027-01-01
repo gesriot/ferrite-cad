@@ -28,7 +28,7 @@ enum Phase {
     Waiting(Instant),
     Computing(CancelToken),
     Ready(Box<ProducedStep>),
-    Failed(Arc<Outcome<String>>),
+    Failed(Arc<Outcome<crate::language::Localized>>),
 }
 
 /// The form and viewport use the same state for the entire frame. Only
@@ -39,7 +39,7 @@ pub(crate) enum Feedback {
     Idle,
     Pending,
     Ready(Arc<Request>),
-    Failed(Arc<Request>, Arc<Outcome<String>>),
+    Failed(Arc<Request>, Arc<Outcome<crate::language::Localized>>),
 }
 
 impl Feedback {
@@ -53,8 +53,12 @@ impl Feedback {
                 let hint = directional
                     .then(|| crate::operation::direction_refusal(lang, &reason.text))
                     .flatten();
-                ui.label(hint.unwrap_or(&reason.text));
-                reason.disclosure(ui);
+                if let Some(hint) = hint {
+                    ui.label(hint);
+                } else {
+                    ui.label(reason.text.as_str(lang));
+                }
+                reason.shown(lang).disclosure(ui);
             }
             // Nothing was started, for example because the form is out of date.
             Self::Idle => {}
@@ -261,11 +265,12 @@ impl Sessions {
                 Some(picture)
             }
             Err(error) => {
-                trial.phase = Phase::Failed(Arc::new(Outcome::failure(
-                    Kind::Apply,
-                    &error,
-                    self.session.as_ref(),
-                )));
+                let (translated, details) =
+                    Outcome::failure(Kind::Apply, &error, self.session.as_ref());
+                trial.phase = Phase::Failed(Arc::new(Outcome {
+                    text: translated,
+                    details: details.map(crate::language::Localized::Raw),
+                }));
                 if let Some(owner) = &self.owner {
                     owner.port.discard(address);
                 }

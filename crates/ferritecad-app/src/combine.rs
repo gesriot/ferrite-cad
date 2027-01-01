@@ -204,9 +204,12 @@ impl Editor {
                     }
                     Err(e) => {
                         if let Some(reason) = &self.blocked {
-                            ui.label(reason);
+                            ui.label(crate::language::messages::diagnostic(lang, reason).as_ref());
                         } else if form.body.is_some() {
-                            ui.label(e.to_string());
+                            ui.label(crate::language::messages::error(
+                                ferritecad_ui::Language::from_ui(ui),
+                                e,
+                            ));
                         }
                     }
                     _ => {}
@@ -269,7 +272,11 @@ impl Form {
                 format!("Булева операция на «{target}» с «{tool}»: {reason}")
             }
         };
-        Some(CadError::input(text).to_string())
+        Some(if lang == ferritecad_ui::Language::English {
+            CadError::input(text).to_string()
+        } else {
+            text
+        })
     }
 
     fn choose(&mut self, id: ObjectId) {
