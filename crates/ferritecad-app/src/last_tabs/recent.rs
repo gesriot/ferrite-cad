@@ -119,6 +119,10 @@ impl Recent {
         }
     }
 
+    pub(crate) fn stop(&mut self) -> Option<std::thread::JoinHandle<()>> {
+        self.writer.take().map(|(_, worker)| worker)
+    }
+
     fn change(&mut self, change: Change) {
         change.apply(&mut self.entries);
         if let Some((send, _)) = &self.writer {
@@ -159,8 +163,7 @@ impl Recent {
 
 impl Drop for Recent {
     fn drop(&mut self) {
-        if let Some((send, worker)) = self.writer.take() {
-            drop(send);
+        if let Some(worker) = self.stop() {
             let _ = worker.join();
         }
     }

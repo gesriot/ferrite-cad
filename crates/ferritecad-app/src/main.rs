@@ -37,6 +37,7 @@
 mod basic_shapes;
 mod chamfers;
 mod checkpoints;
+mod close_window;
 mod creates;
 mod cuts;
 mod dates;
@@ -920,6 +921,7 @@ impl Loads {
     /// The one place that blocks, and the last thing that happens: a worker
     /// owns a kernel session, and leaving it to be cut short by process exit
     /// would make the one path that releases geometry the one nobody takes.
+    #[cfg(test)]
     fn stop_all(&mut self) {
         self.current = None;
         for loading in &self.running {
@@ -2854,24 +2856,7 @@ impl ApplicationHandler<AppEvent> for App {
     /// one place a load in flight can be stopped without listing the ways a
     /// window can end.
     fn exiting(&mut self, _event_loop: &ActiveEventLoop) {
-        // Signal creation before waiting for any older kernel worker: waiting
-        // first could let a new document publish after the window was closed.
-        self.drawing = None;
-        self.creates.stop_all();
-        self.loads.stop_all();
-        self.exports.stop_all();
-        self.recoveries.stop_all();
-        // Last: they join the sessions' workers and remove their private files;
-        // the tab list ends the recovery worker once no tab's lane is left.
-        if let Some(live) = &mut self.live {
-            live.normal_bounds.observe(&live.window);
-            live.normal_bounds.remember(
-                &live.egui,
-                self.tabs.saved_views(&self.sessions, &self.input),
-            );
-        }
-        self.sessions.stop_all();
-        self.tabs.stop_all();
+        self.shutdown();
     }
 
     fn user_event(&mut self, event_loop: &ActiveEventLoop, event: AppEvent) {

@@ -1,105 +1,89 @@
 // SPDX-License-Identifier: MIT
-//! Bounded worker shutdown and immediate process termination.
+//! All cancellation requests precede the one wait, including recovery writes.
 
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-/// Total wall-clock budget spent waiting for cancelled background threads
-/// after the user confirms exit and the window is hidden.
-pub(crate) const EXIT_WAIT_LIMIT: Duration = Duration::from_secs(2);
+const EXIT_WAIT_LIMIT: Duration = Duration::from_secs(2);
 
-/// Any background thread handle that can be polled without blocking and joined
-/// once finished.
-pub(crate) trait WorkerHandle: Send {
-    fn is_finished(&self) -> bool;
-    fn join_finished(self: Box<Self>);
+pub(crate) type Workers = Vec<Box<dyn WorkerHandle>>;
+
+pub(crate) trait WorkerHandle {
+    fn finished(&self) -> bool;
 }
 
-impl<T: Send + 'static> WorkerHandle for JoinHandle<T> {
-    fn is_finished(&self) -> bool {
-        JoinHandle::is_finished(self)
-    }
-
-    fn join_finished(self: Box<Self>) {
-        let _ = (*self).join();
+impl<T> WorkerHandle for JoinHandle<T> {
+    fn finished(&self) -> bool {
+        self.is_finished()
     }
 }
 
-/// Summary of a bounded worker shutdown pass.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct ShutdownOutcome {
-    pub(crate) joined_workers: usize,
-    pub(crate) abandoned_workers: usize,
-    pub(crate) recovery_finished: bool,
-}
-
-impl ShutdownOutcome {
-    pub(crate) fn has_live_threads(self) -> bool {
-        self.abandoned_workers > 0 || !self.recovery_finished
+// No join here, even after is_finished: a thread can still be running
+// thread-local destructors. Keep the handles alive until the deadline.
+pub(crate) fn wait_bounded(workers: &Workers, deadline: Instant) -> bool {
+    while workers.iter().any(|worker| !worker.finished()) {
+        let Some(left) = deadline.checked_duration_since(Instant::now()) else {
+            return false;
+        };
+        std::thread::sleep(left.min(Duration::from_millis(10)));
     }
+    true
 }
 
-/// Poll cancelled workers until all finish or `budget` elapses.
-///
-/// The recovery worker is tracked separately so pending `Ending::Retire`
-/// removals finish before process termination. Finished handles are joined;
-/// handles that outlive `budget` are detached without blocking so the caller
-/// can remove this process's temporary directories and terminate immediately.
-pub(crate) fn wait_bounded(
-    mut workers: Vec<Box<dyn WorkerHandle>>,
-    mut recovery_worker: Option<JoinHandle<()>>,
-    budget: Duration,
-) -> ShutdownOutcome {
-    let deadline = Instant::now() + budget;
-    let mut joined_workers = 0;
-    let mut recovery_finished = recovery_worker.is_none();
-
-    loop {
-        let mut i = 0;
-        while i < workers.len() {
-            if workers[i].is_finished() {
-                let handle = workers.swap_remove(i);
-                handle.join_finished();
-                joined_workers += 1;
-            } else {
-                i += 1;
-            }
+impl crate::App {
+    pub(crate) fn shutdown(&mut self) -> ! {
+        if let Some(live) = &mut self.live {
+            live.window.set_visible(false);
+            live.normal_bounds.remember(
+                &live.egui,
+                self.tabs.saved_views(&self.sessions, &self.input),
+            );
+            live.feature_input.clear();
         }
-        if let Some(worker) = recovery_worker.as_ref()
-            && worker.is_finished()
+        crate::journal::record_exit("the event loop ended");
+        let deadline = Instant::now() + EXIT_WAIT_LIMIT;
+        let mut workers = Workers::new();
+        self.sessions.shutdown(&mut workers);
+        self.tabs.shutdown(&mut workers);
+        self.creates.cancel_and_take_workers(&mut workers);
+        self.creates.sketch.cancel_workers_for_shutdown(&mut workers);
+        if let Some(form) = &mut self.drawing
+            && let Some(worker) = form.cancel_and_take_worker()
         {
-            if let Some(worker) = recovery_worker.take() {
-                let _ = worker.join();
-            }
-            recovery_finished = true;
+            workers.push(worker);
         }
-        if workers.is_empty() && recovery_finished {
-            break;
+        for load in self.loads.running.drain(..) {
+            load.cancel.cancel();
+            workers.push(Box::new(load.worker));
         }
-        let now = Instant::now();
-        if now >= deadline {
-            break;
+        self.exports.shutdown(&mut workers);
+        for worker in self.recoveries.take_workers() {
+            workers.push(Box::new(worker));
         }
-        let remaining = deadline.saturating_duration_since(now);
-        std::thread::sleep(remaining.min(Duration::from_millis(10)));
-    }
-
-    let abandoned_workers = workers.len();
-    drop(workers);
-    drop(recovery_worker);
-
-    ShutdownOutcome {
-        joined_workers,
-        abandoned_workers,
-        recovery_finished,
+        if let Some(writer) = self.recent.stop() {
+            workers.push(Box::new(writer));
+        }
+        wait_bounded(&workers, deadline);
+        ferritecad_jobs::remove_owned_temporary_dirs();
+        // Even a completed load can have a live evaluator in the event
+        // queue. Never race native static destructors with those threads.
+        ferritecad_occt::exit_immediately(0);
     }
 }
 
-/// Clean up process-owned temporary directories and terminate immediately when
-/// any background thread outlived the bounded wait.
-pub(crate) fn finish_exit(outcome: ShutdownOutcome) {
-    if outcome.has_live_threads() {
-        ferritecad_jobs::remove_owned_temporary_dirs();
-        ferritecad_occt::exit_immediately(0);
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn one_deadline_even_if_a_kernel_worker_ignores_cancellation() {
+        let (send, receive) = std::sync::mpsc::channel::<()>();
+        let stuck = std::thread::spawn(move || receive.recv_timeout(Duration::from_secs(4)));
+        let workers: Workers = vec![Box::new(stuck), Box::new(std::thread::spawn(|| {}))];
+        let start = Instant::now();
+        assert!(!wait_bounded(&workers, start + EXIT_WAIT_LIMIT));
+        assert!(start.elapsed() < Duration::from_millis(2600));
+        drop(send);
+        assert!(wait_bounded(&workers, Instant::now() + Duration::from_secs(1)));
     }
 }

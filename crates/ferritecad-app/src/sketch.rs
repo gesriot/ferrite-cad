@@ -351,7 +351,7 @@ impl Editor {
 
     pub(crate) fn cancel_workers_for_shutdown(
         &mut self,
-        handles: &mut Vec<Box<dyn crate::close_window::WorkerHandle>>,
+        handles: &mut crate::close_window::Workers,
     ) {
         if let Some(handle) = self.sheet.cancel_and_take_worker() {
             handles.push(handle);

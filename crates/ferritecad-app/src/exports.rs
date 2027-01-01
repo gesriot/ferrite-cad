@@ -461,6 +461,7 @@ pub(crate) struct Exports {
     /// The format chosen with the snapshot, retained across confirmation.
     pub(crate) format: ModelFormat,
     stl_form: Option<stl::StlForm>,
+    cancelled_previews: crate::close_window::Workers,
     pending_stl: Option<StlIntent>,
     pending_drawing: Option<drawing::Intent>,
     /// The working copy a waiting replace-question will read when it is answered.
@@ -662,11 +663,21 @@ impl Exports {
         changed
     }
 
+    pub(crate) fn shutdown(&mut self, workers: &mut crate::close_window::Workers) {
+        self.dismiss_settings();
+        workers.append(&mut self.cancelled_previews);
+        for export in self.running.drain(..) {
+            export.cancel.cancel();
+            workers.push(Box::new(export.worker));
+        }
+    }
+
     /// Stops every export and waits for all of them.
     ///
     /// The one place that blocks, and the last thing that happens: a worker
     /// owns a kernel session, and leaving it to be cut short by process exit
     /// would make the one path that releases geometry the one nobody takes.
+    #[cfg(test)]
     pub(crate) fn stop_all(&mut self) {
         self.current = None;
         self.dismiss();

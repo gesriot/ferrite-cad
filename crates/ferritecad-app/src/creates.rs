@@ -260,7 +260,7 @@ impl Creates {
     /// Cancel all creation workers and return their handles for bounded shutdown.
     pub(crate) fn cancel_and_take_workers(
         &mut self,
-        handles: &mut Vec<Box<dyn crate::close_window::WorkerHandle>>,
+        handles: &mut crate::close_window::Workers,
     ) {
         self.current = None;
         self.started = None;
@@ -534,6 +534,7 @@ impl Creates {
     /// The one place that blocks, and the last thing that happens. A worker
     /// that was cut short by process exit would leave its scratch directory
     /// beside somebody's documents.
+    #[cfg(test)]
     pub(crate) fn stop_all(&mut self) {
         self.current = None;
         self.started = None;
@@ -649,7 +650,7 @@ pub(crate) fn begin_create(
     content: NewDocument,
     spawn: impl FnOnce(NewDocument, CreateGeneration, &CancelToken) -> JoinHandle<()>,
 ) -> Option<CreateGeneration> {
-    if creates.running() || creates.has_held_new() {
+    if creates.running() {
         return None;
     }
     let generation = creates.start(content, spawn);

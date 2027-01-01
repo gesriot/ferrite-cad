@@ -1368,6 +1368,27 @@ impl Tabs {
         }
     }
 
+    pub(crate) fn shutdown(&mut self, workers: &mut crate::close_window::Workers) {
+        self.retire_switch();
+        for (worker, _) in self.retired.drain(..) {
+            workers.push(Box::new(worker));
+        }
+        for hidden in &mut self.hidden {
+            hidden.sessions.shutdown(workers);
+            if let Some(draft) = &mut hidden.draft {
+                draft.editor.cancel_workers_for_shutdown(workers);
+            }
+        }
+        if let Some((_, draft)) = &mut self.aside {
+            draft.editor.cancel_workers_for_shutdown(workers);
+        }
+        if let Some(recorder) = self.recorder.take()
+            && let Some(worker) = recorder.finish_taking_worker(ferritecad_jobs::Ending::Keep)
+        {
+            workers.push(Box::new(worker));
+        }
+    }
+
     /// Stops and joins everything: the switch, every hidden tab (each ends its own
     /// crash copy as decided), and last the recovery worker once no lane is left.
     pub(crate) fn stop_all(&mut self) {

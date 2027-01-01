@@ -1113,6 +1113,45 @@ impl Sessions {
         }
     }
 
+    /// Invalidate the address before returning control. The owner will discard
+    /// the pending revision in FIFO order before it processes the next edit.
+    pub(crate) fn abandon(&mut self) -> Option<Address> {
+        let op = self.operation.take()?;
+        op.cancel.cancel();
+        let address = self.address(op.generation);
+        if let Some(owner) = &self.owner {
+            owner.port.discard(address);
+        }
+        self.retired.extend(op.worker);
+        self.after_save = None;
+        self.status.clear();
+        Some(address)
+    }
+
+    fn ending(&self) -> ferritecad_jobs::Ending {
+        if self.exit_decided || !self.dirty() {
+            ferritecad_jobs::Ending::Retire
+        } else {
+            ferritecad_jobs::Ending::Keep
+        }
+    }
+
+    pub(crate) fn shutdown(&mut self, workers: &mut crate::close_window::Workers) {
+        self.cancel_preview();
+        self.abandon();
+        if let Some(owner) = &mut self.owner {
+            self.retired.extend(owner.stop());
+        }
+        for worker in self.retired.drain(..) {
+            workers.push(Box::new(worker));
+        }
+        if let Some(recorder) = self.recorder.take()
+            && let Some(worker) = recorder.finish_taking_worker(self.ending())
+        {
+            workers.push(Box::new(worker));
+        }
+    }
+
     /// Stops and joins everything; the session and its private files go with it.
     pub(crate) fn stop_all(&mut self) {
         self.cancel_preview();
@@ -1130,12 +1169,7 @@ impl Sessions {
         // A dirty document whose window ends without the person deciding keeps its
         // crash copy for the next start; one they decided about loses it.
         if let Some(recorder) = self.recorder.take() {
-            let ending = if self.exit_decided || !self.dirty() {
-                ferritecad_jobs::Ending::Retire
-            } else {
-                ferritecad_jobs::Ending::Keep
-            };
-            recorder.finish(ending);
+            recorder.finish(self.ending());
         }
         self.owner = None;
         self.session = None;

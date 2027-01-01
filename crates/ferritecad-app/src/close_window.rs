@@ -5,7 +5,7 @@
 //! produces the single decision shown in [`ferritecad_ui::close_window_modal`].
 
 pub(crate) mod shutdown;
-pub(crate) use shutdown::{EXIT_WAIT_LIMIT, ShutdownOutcome, WorkerHandle};
+pub(crate) use shutdown::{Workers, WorkerHandle};
 
 use crate::language::{Language, phrases, tr};
 use crate::tabs::TabId;
