@@ -243,6 +243,123 @@ impl Editor {
     pub(crate) fn gesturing(&self) -> bool {
         self.viewport.gesturing() || self.handles.dragging()
     }
+
+    pub(crate) fn cancel_gestures(&mut self) {
+        self.viewport.cancel_gesture();
+        let _ = self.cancel_handle();
+    }
+
+    pub(crate) fn edited_forms(
+        &self,
+        has_saved_drawing: bool,
+    ) -> Vec<crate::close_window::FormKind> {
+        use crate::close_window::FormKind;
+        use ferritecad_jobs::basic_shapes::Shape;
+
+        let mut forms = Vec::new();
+        if self.rename.as_ref().is_some_and(|form| form.has_input()) {
+            forms.push(FormKind::Rename);
+        }
+        if self.material.has_input() {
+            forms.push(FormKind::Material);
+        }
+        if let Some(kind) = self.sheet.edited_kind(has_saved_drawing) {
+            forms.push(kind);
+        }
+        if self.viewport.has_input() {
+            forms.push(FormKind::Sketch);
+        }
+        if self.parameters.has_input() {
+            forms.push(FormKind::Parameters);
+        }
+        if self.cuts.has_input() {
+            forms.push(FormKind::Cut);
+        }
+        if self.fillets.has_input() {
+            forms.push(FormKind::Fillet);
+        }
+        if self.chamfers.has_input() {
+            forms.push(FormKind::Chamfer);
+        }
+        if self.holes.has_input() {
+            forms.push(FormKind::Hole);
+        }
+        if self.rib.has_input() {
+            forms.push(FormKind::Rib);
+        }
+        if self.boss.has_input() {
+            forms.push(FormKind::Boss);
+        }
+        if self.shapes.has_input()
+            && let Some(shape) = self.shapes.shape()
+        {
+            forms.push(match shape {
+                Shape::Box => FormKind::Box,
+                Shape::Cylinder => FormKind::Cylinder,
+                Shape::Sphere => FormKind::Sphere,
+                Shape::Cone => FormKind::Cone,
+                Shape::Torus => FormKind::Torus,
+            });
+        }
+        if self.sweeps.has_input()
+            && let Some(kind) = self.sweeps.kind()
+        {
+            forms.push(match kind {
+                crate::sweeps::Kind::Extrude => FormKind::Extrude,
+                crate::sweeps::Kind::Revolve => FormKind::Revolve,
+                crate::sweeps::Kind::Sweep => FormKind::Sweep,
+                crate::sweeps::Kind::Loft => FormKind::Loft,
+                crate::sweeps::Kind::Helix => FormKind::Helix,
+            });
+        }
+        if self.shells.has_input()
+            && let Some(kind) = self.shells.form_kind()
+        {
+            forms.push(kind);
+        }
+        if self.placement.has_input()
+            && let Some(kind) = self.placement.form_kind()
+        {
+            forms.push(kind);
+        }
+        if self.split.has_input() {
+            forms.push(FormKind::Split);
+        }
+        if self.combine.has_input() {
+            forms.push(FormKind::Combine);
+        }
+        if self.planes.has_input()
+            && let Some(kind) = self.planes.form_kind()
+        {
+            forms.push(kind);
+        }
+        if self.pipe.has_input() {
+            forms.push(FormKind::Pipe);
+        }
+        if self.patterns.has_input() {
+            forms.push(if self.patterns.is_mirror() {
+                FormKind::Mirror
+            } else {
+                FormKind::Pattern
+            });
+        }
+        if self.step.has_input() {
+            forms.push(FormKind::StepImport);
+        }
+        forms
+    }
+
+    pub(crate) fn cancel_workers_for_shutdown(
+        &mut self,
+        handles: &mut Vec<Box<dyn crate::close_window::WorkerHandle>>,
+    ) {
+        if let Some(handle) = self.sheet.cancel_and_take_worker() {
+            handles.push(handle);
+        }
+        if let Some(handle) = self.parameters.cancel_and_take_worker() {
+            handles.push(Box::new(handle));
+        }
+    }
     pub(crate) fn draw_choices(
         &mut self,
         ui: &mut egui::Ui,

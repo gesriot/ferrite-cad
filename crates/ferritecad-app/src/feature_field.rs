@@ -13,6 +13,7 @@ pub(crate) fn targets(source: &Source) -> impl Iterator<Item = ObjectId> + '_ {
 pub(crate) struct Field {
     pub(crate) slot: ExpressionSlot,
     pub(crate) text: String,
+    initial: String,
     pub(crate) saved: Option<Expression>,
     pub(crate) unit: ferritecad_types::Unit,
     pub(crate) inputs: crate::quantity::Inputs,
@@ -40,11 +41,15 @@ impl Field {
         );
         Self {
             slot,
+            initial: text.clone(),
             text,
             saved,
             unit,
             inputs: inputs.clone(),
         }
+    }
+    pub(crate) fn changed(&self) -> bool {
+        self.text != self.initial
     }
     pub(crate) fn expression(&self) -> Result<Expression> {
         self.inputs

@@ -83,6 +83,7 @@ struct Form {
     axes: Vec<(RevolveAxis, String)>,
     bodies: Vec<Body>,
     draft: Draft,
+    initial: request::DraftInput,
     problem: String,
 }
 #[derive(Debug, Default)]
@@ -123,12 +124,23 @@ impl Editor {
     pub(crate) fn active(&self) -> bool {
         self.form.is_some()
     }
+
+    pub(crate) fn kind(&self) -> Option<Kind> {
+        self.form.as_ref().map(|f| f.draft.kind)
+    }
+
+    pub(crate) fn has_input(&self) -> bool {
+        self.form
+            .as_ref()
+            .is_some_and(|f| f.draft.input_state() != f.initial)
+    }
     pub(crate) fn region(&mut self, curve: ferritecad_types::StableEntityId) {
         if let Some(form) = &mut self.form
             && matches!(form.draft.kind, Kind::Extrude | Kind::Revolve)
             && form.draft.saved.is_none()
         {
             form.draft.region = Some(curve);
+            form.initial = form.draft.input_state();
         }
     }
 
@@ -175,6 +187,30 @@ impl Editor {
                 })
             })
             .collect();
+        let mut draft = Draft::create(
+            source.inputs(),
+            kind,
+            id,
+            source
+                .face_body(id)
+                .filter(|id| bodies.iter().any(|b| b.id == *id))
+                .or_else(|| bodies.first().map(|b| b.id)),
+        );
+        if kind == Kind::Revolve {
+            let mut lines = presentation.curves().iter().filter(|c| {
+                c.is_construction()
+                    && matches!(
+                        c.geometry(),
+                        ferritecad_document::SketchGeometry::Line { .. }
+                    )
+            });
+            if let Some(c) = lines.next()
+                && lines.next().is_none()
+            {
+                draft.axis = ferritecad_document::RevolveAxis::Line(c.id())
+            }
+        }
+        let initial = draft.input_state();
         self.form = Some(Form {
             path: path.to_owned(),
             version: source.version,
@@ -205,32 +241,8 @@ impl Editor {
                     }))
                     .collect()
             },
-            draft: {
-                let mut draft = Draft::create(
-                    source.inputs(),
-                    kind,
-                    id,
-                    source
-                        .face_body(id)
-                        .filter(|id| bodies.iter().any(|b| b.id == *id))
-                        .or_else(|| bodies.first().map(|b| b.id)),
-                );
-                if kind == Kind::Revolve {
-                    let mut lines = presentation.curves().iter().filter(|c| {
-                        c.is_construction()
-                            && matches!(
-                                c.geometry(),
-                                ferritecad_document::SketchGeometry::Line { .. }
-                            )
-                    });
-                    if let Some(c) = lines.next()
-                        && lines.next().is_none()
-                    {
-                        draft.axis = ferritecad_document::RevolveAxis::Line(c.id())
-                    }
-                }
-                draft
-            },
+            draft,
+            initial,
             bodies,
             objects: source.objects.clone(),
             problem: String::new(),
@@ -308,6 +320,7 @@ impl Editor {
             axes,
             has_spline,
             bodies: Vec::new(),
+            initial: draft.input_state(),
             draft,
             problem: String::new(),
         });

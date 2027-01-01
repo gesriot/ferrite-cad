@@ -152,7 +152,48 @@ pub(super) struct Draft {
     pub turns: String,
     pub left_handed: bool,
 }
+
+#[derive(Debug, PartialEq)]
+pub(super) struct DraftInput {
+    sketch: ObjectId,
+    region: Option<ferritecad_types::StableEntityId>,
+    path: Option<ObjectId>,
+    operation: SolidOperation,
+    body: Option<ObjectId>,
+    sections: Vec<ObjectId>,
+    ruled: bool,
+    end: End,
+    distance: String,
+    reversed: bool,
+    axis: RevolveAxis,
+    full_turn: bool,
+    angle: String,
+    pitch: String,
+    turns: String,
+    left_handed: bool,
+}
+
 impl Draft {
+    pub(super) fn input_state(&self) -> DraftInput {
+        DraftInput {
+            sketch: self.sketch,
+            region: self.region,
+            path: self.path,
+            operation: self.operation,
+            body: self.body,
+            sections: self.sections.clone(),
+            ruled: self.ruled,
+            end: self.end,
+            distance: self.distance.clone(),
+            reversed: self.reversed,
+            axis: self.axis,
+            full_turn: self.full_turn,
+            angle: self.angle.clone(),
+            pitch: self.pitch.clone(),
+            turns: self.turns.clone(),
+            left_handed: self.left_handed,
+        }
+    }
     #[cfg(test)]
     pub fn new(kind: Kind, sketch: ObjectId, body: Option<ObjectId>) -> Self {
         Self::create(Default::default(), kind, sketch, body)

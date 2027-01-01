@@ -332,6 +332,10 @@ pub(crate) const CATALOG: &[(&str, &str)] = &[
     ("Cancel operation", "Отменить операцию"),
     ("Checkpoint name", "Имя контрольной точки"),
     ("Checkpoints", "Контрольные точки"),
+    ("Close", "Закрыть"),
+    ("Close FerriteCAD", "Закрыть FerriteCAD"),
+    ("Close when finished", "Дождаться и закрыть"),
+    ("Close without waiting", "Закрыть не дожидаясь"),
     ("Collapse", "Свернуть"),
     ("Copy", "Копировать"),
     ("Copy definition", "Копировать описание"),
@@ -342,6 +346,8 @@ pub(crate) const CATALOG: &[(&str, &str)] = &[
     ("Delete…", "Удалить…"),
     ("Derivation", "Происхождение"),
     ("Digest", "Хеш"),
+    ("Discard", "Не сохранять"),
+    ("Discard all", "Не сохранять все"),
     ("Draft…", "Уклон…"),
     ("Edge", "Ребро"),
     ("Edit Boss…", "Правка: Стойка…"),
@@ -445,6 +451,8 @@ pub(crate) const CATALOG: &[(&str, &str)] = &[
     ),
     ("Restore", "Восстановить"),
     ("Revolve…", "Вращение…"),
+    ("Save", "Сохранить"),
+    ("Save all", "Сохранить все"),
     ("Shell…", "Оболочка…"),
     ("Show", "Показать"),
     ("Sketch", "Эскиз"),
@@ -453,8 +461,17 @@ pub(crate) const CATALOG: &[(&str, &str)] = &[
     ("Solids", "Твёрдые тела"),
     ("Source", "Источник"),
     ("Status", "Состояние"),
+    ("Stop and close", "Прервать и закрыть"),
     ("Sweep…", "По пути…"),
     ("Tessellation", "Триангуляция"),
+    (
+        "These documents have unsaved changes:",
+        "В этих документах есть несохранённые изменения:",
+    ),
+    (
+        "This document has unsaved changes:",
+        "В этом документе есть несохранённые изменения:",
+    ),
     ("Thread…", "Резьба…"),
     ("Tree row", "Строка дерева"),
     ("Triangles", "Треугольники"),
@@ -466,6 +483,10 @@ pub(crate) const CATALOG: &[(&str, &str)] = &[
     ),
     ("Validation", "Проверка"),
     ("Vertex", "Вершина"),
+    (
+        "Waiting for the operation to finish…",
+        "Ожидание завершения операции…",
+    ),
 ];
 
 const _: () = verify_sorted(CATALOG);

@@ -179,6 +179,12 @@ impl Editor {
         self.form.is_some()
     }
 
+    pub(crate) fn has_input(&self) -> bool {
+        self.form
+            .as_ref()
+            .is_some_and(|f| !f.file.trim().is_empty() || f.reading.is_some())
+    }
+
     pub(crate) fn chosen(&mut self, path: PathBuf) {
         if let Some(f) = &mut self.form {
             f.forget();

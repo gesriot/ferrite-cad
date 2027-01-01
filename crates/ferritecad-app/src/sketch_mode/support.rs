@@ -8,7 +8,7 @@ use std::{collections::BTreeSet, path::Path};
 
 #[derive(Debug, Clone)]
 pub(super) struct Offset {
-    text: String,
+    pub(super) text: String,
     id: ObjectId,
     name: String,
     stored: Vec<(ObjectId, DatumPlane)>,
@@ -71,6 +71,7 @@ impl Editor {
         }
         let d = self.draft.as_mut().expect("opened a new sketch");
         d.plane = d.planes.len();
+        d.initial_plane = d.plane;
         d.planes.push(Plane {
             id: ObjectId::new(),
             name: crate::language::tr!(lang, "Selected face").into(),

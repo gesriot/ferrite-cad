@@ -66,6 +66,21 @@ pub(crate) struct Form {
 }
 
 impl Form {
+    pub(crate) fn has_input(&self) -> bool {
+        self.options != Options::default()
+            || self.scale != "1:1"
+            || self.fixed_size
+            || self.fixed_scale
+    }
+
+    pub(crate) fn cancel_and_take_worker(
+        &mut self,
+    ) -> Option<Box<dyn crate::close_window::WorkerHandle>> {
+        let work = self.work.take()?;
+        work.cancel.cancel();
+        Some(Box::new(work.worker))
+    }
+
     fn new(source: Source, bodies: Vec<(ObjectId, String)>) -> Self {
         Self {
             source,

@@ -26,6 +26,7 @@ struct Form {
     inputs: Inputs,
     fields: Vec<String>,
     position: [String; 2],
+    initial: (SolidOperation, Vec<String>, [String; 2]),
     centre: Option<Point2>,
     grid: Snap,
     edge_on: bool,
@@ -144,6 +145,16 @@ impl Editor {
         self.form.is_some()
     }
 
+    pub(crate) fn shape(&self) -> Option<Shape> {
+        self.form.as_ref().map(|f| f.plan.shape)
+    }
+
+    pub(crate) fn has_input(&self) -> bool {
+        self.form.as_ref().is_some_and(|f| {
+            f.operation != f.initial.0 || f.fields != f.initial.1 || f.position != f.initial.2
+        })
+    }
+
     pub(crate) fn begin(
         &mut self,
         path: &Path,
@@ -186,6 +197,7 @@ impl Editor {
             inputs,
             fields,
             position: ["0".into(), "0".into()],
+            initial: (SolidOperation::NewBody, Vec::new(), [String::new(), String::new()]),
             centre,
             operation: SolidOperation::NewBody,
             grid: Snap::One,
@@ -193,6 +205,7 @@ impl Editor {
             first_view: source.objects.is_empty(),
         };
         form.centre_on_face();
+        form.initial = (form.operation, form.fields.clone(), form.position.clone());
         self.form = Some(Box::new(form));
         true
     }

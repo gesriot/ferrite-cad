@@ -66,8 +66,25 @@ struct Form {
     angle: String,
     axis: Option<Ref>,
     planes_pair: [Option<Ref>; 2],
+    initial_state: String,
     slot: usize,
     problem: Option<String>,
+}
+
+impl Form {
+    pub(super) fn input_state(&self) -> String {
+        format!(
+            "{:?}|{:?}|{}|{:?}|{:?}|{:?}|{:?}|{:?}",
+            self.method,
+            self.xyz,
+            self.angle,
+            self.axis,
+            self.planes_pair,
+            self.resize.center,
+            self.resize.uniform,
+            self.link,
+        )
+    }
 }
 
 impl Editor {
@@ -91,6 +108,23 @@ impl Editor {
 
     pub(crate) fn active(&self) -> bool {
         self.form.is_some()
+    }
+
+    pub(crate) fn has_input(&self) -> bool {
+        self.form
+            .as_ref()
+            .is_some_and(|f| f.input_state() != f.initial_state)
+    }
+
+    pub(crate) fn form_kind(&self) -> Option<crate::close_window::FormKind> {
+        let f = self.form.as_ref()?;
+        Some(if f.method == Method::Scale {
+            crate::close_window::FormKind::Scale
+        } else if f.link.is_some() {
+            crate::close_window::FormKind::Copy
+        } else {
+            crate::close_window::FormKind::Move
+        })
     }
     pub(crate) fn target(&self) -> Option<Target> {
         self.form.as_ref()?.target
@@ -137,9 +171,11 @@ impl Editor {
             angle: crate::quantity::shown(90f64.to_radians(), source.sketch_units.angle_unit()),
             axis: None,
             planes_pair: [None; 2],
+            initial_state: String::new(),
             slot: 0,
             problem: None,
         };
+        f.initial_state = f.input_state();
         for o in &source.objects {
             match &o.payload {
                 ObjectPayload::DatumPlane(_) => f.planes.push(o.id),
@@ -209,6 +245,7 @@ impl Editor {
                 f.planes_pair = [Some(*from), Some(*to)];
             }
         }
+        f.initial_state = f.input_state();
         true
     }
 

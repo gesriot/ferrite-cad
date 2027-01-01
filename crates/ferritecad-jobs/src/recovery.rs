@@ -1874,6 +1874,18 @@ impl RecoveryRecorder {
         self.stop();
     }
 
+    /// Ends this lane's session without blocking on `join`. When this is the
+    /// last lane of the worker, signals `Stop` and returns the worker thread so
+    /// the caller can wait for it within a bounded shutdown budget.
+    pub fn finish_taking_worker(mut self, ending: Ending) -> Option<JoinHandle<()>> {
+        self.end(ending);
+        self.sender = None;
+        let worker = self.worker.take()?;
+        let mut worker = Arc::try_unwrap(worker).ok()?;
+        let _ = worker.sender.send(Request::Stop);
+        worker.thread.take()
+    }
+
     fn stop(&mut self) {
         self.sender = None;
         // The last lane joins the worker after everything already sent.
@@ -1897,9 +1909,18 @@ fn run(store: &RecoveryStore, receiver: &Receiver<Request>, notify: &dyn Fn()) {
     'requests: while let Ok(first) = receiver.recv() {
         let mut batch = vec![first];
         batch.extend(receiver.try_iter());
-        // Only the newest Checkpoint or Clear of each session is worth doing.
+        // Only the newest Checkpoint or Clear of each session is worth doing,
+        // and retiring a session in the same batch supersedes queued writes.
         let mut newest: HashMap<ObjectId, u64> = HashMap::new();
+        let mut retiring: HashSet<ObjectId> = HashSet::new();
         for request in &batch {
+            if let Request::End {
+                key,
+                ending: Ending::Retire,
+            } = request
+            {
+                retiring.insert(*key);
+            }
             if let (Some(key), Some(order)) = (request.key(), request.order()) {
                 let entry = newest.entry(key).or_insert(order);
                 *entry = (*entry).max(order);
@@ -1911,7 +1932,8 @@ fn run(store: &RecoveryStore, receiver: &Receiver<Request>, notify: &dyn Fn()) {
                 break 'requests;
             };
             if let Some(order) = request.order()
-                && newest.get(&key).is_some_and(|newest| *newest != order)
+                && (retiring.contains(&key)
+                    || newest.get(&key).is_some_and(|newest| *newest != order))
             {
                 continue;
             }

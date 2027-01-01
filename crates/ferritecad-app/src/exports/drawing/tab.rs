@@ -56,6 +56,8 @@ pub(crate) struct Editor {
     drag_offset: Point,
     zoom: usize,
     title: String,
+    initial_title: Option<String>,
+    title_edited: bool,
     #[cfg(test)]
     pub(crate) paper: Option<Rect>,
 }
@@ -66,6 +68,28 @@ pub(crate) struct SheetView {
     auto_size: bool,
     auto_scale: bool,
     zoom: usize,
+    title: Option<String>,
+}
+
+impl SheetView {
+    pub(crate) fn edited_kind(
+        &self,
+        has_saved_drawing: bool,
+    ) -> Option<crate::close_window::FormKind> {
+        if !self.active {
+            return None;
+        }
+        if !has_saved_drawing {
+            let has_settings = self.initial.as_ref().is_some_and(|o| *o != Options::default())
+                || !self.auto_size
+                || !self.auto_scale;
+            (has_settings || self.title.is_some()).then_some(crate::close_window::FormKind::NewSheet)
+        } else {
+            self.title
+                .is_some()
+                .then_some(crate::close_window::FormKind::DrawingSheet)
+        }
+    }
 }
 
 struct Ready {
@@ -111,6 +135,48 @@ impl Editor {
         self.auto_scale = true;
     }
 
+    pub(crate) fn title_modified(&self) -> bool {
+        self.title_edited
+            || self
+                .initial_title
+                .as_deref()
+                .or_else(|| self.ready.as_ref().map(|r| r.sheet.plan.title.as_str()))
+                .map_or(!self.title.is_empty(), |initial| self.title != initial)
+    }
+
+    pub(crate) fn edited_kind(
+        &self,
+        has_saved_drawing: bool,
+    ) -> Option<crate::close_window::FormKind> {
+        if !self.active {
+            return None;
+        }
+        if !has_saved_drawing {
+            let has_settings = self.initial.as_ref().is_some_and(|o| *o != Options::default())
+                || !self.auto_size
+                || !self.auto_scale;
+            (has_settings || self.title_modified() || self.dialog.is_some())
+                .then_some(crate::close_window::FormKind::NewSheet)
+        } else {
+            (self.title_modified() || self.dialog.is_some())
+                .then_some(crate::close_window::FormKind::DrawingSheet)
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_title_for_test(&mut self, title: impl Into<String>) {
+        self.title = title.into();
+        self.title_edited = true;
+    }
+
+    pub(crate) fn cancel_and_take_worker(
+        &mut self,
+    ) -> Option<Box<dyn crate::close_window::WorkerHandle>> {
+        let task = self.work.take()?;
+        task.cancel.cancel();
+        Some(Box::new(task.worker))
+    }
+
     /// Leaves the sheet. What the window says about the session stays.
     pub(crate) fn clear(&mut self) {
         let can_edit = self.can_edit;
@@ -121,12 +187,14 @@ impl Editor {
     /// Keep only the view choice. A hidden tab needs neither a texture
     /// nor a running composition worker.
     pub(crate) fn park(&mut self) -> SheetView {
+        let title = self.title_modified().then(|| self.title.clone());
         let view = SheetView {
             active: self.active,
             initial: self.initial.take(),
             auto_size: self.auto_size,
             auto_scale: self.auto_scale,
             zoom: self.zoom,
+            title,
         };
         self.clear();
         view
@@ -138,6 +206,10 @@ impl Editor {
         self.auto_size = view.auto_size;
         self.auto_scale = view.auto_scale;
         self.zoom = view.zoom;
+        if let Some(title) = view.title {
+            self.title = title;
+            self.title_edited = true;
+        }
     }
 
     // Signal the worker now, even if the sheet is opened again before
@@ -148,6 +220,8 @@ impl Editor {
         }
         self.active = false;
         self.initial = None;
+        self.initial_title = None;
+        self.title_edited = false;
         self.dialog = None;
         self.placement = None;
         self.proposal = None;
@@ -259,7 +333,10 @@ impl Editor {
                                 })
                             })
                             .collect();
-                        self.title = sheet.plan.title.clone();
+                        if !self.title_edited {
+                            self.title = sheet.plan.title.clone();
+                        }
+                        self.initial_title = Some(sheet.plan.title.clone());
                         let crops = sheet
                             .drawing
                             .views
@@ -514,6 +591,8 @@ impl Editor {
                 || editable && title.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter))
             {
                 plan.title = self.title.clone();
+                self.title_edited = false;
+                self.initial_title = Some(self.title.clone());
                 change = Some(plan.clone());
             }
             ui.separator();

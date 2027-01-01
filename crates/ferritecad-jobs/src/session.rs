@@ -109,6 +109,7 @@ impl SessionDir {
         builder
             .create(&path)
             .map_err(|e| CadError::io("reserving the document session's private directory", e))?;
+        crate::temp_registry::register_session(path.clone());
         Ok(Arc::new(Self { path }))
     }
 }
@@ -119,6 +120,7 @@ impl Drop for SessionDir {
         // it, and the directory is private to it, so removing the whole thing is
         // not deleting anything that is not ours. A failure has nowhere useful to
         // go.
+        crate::temp_registry::unregister_session(&self.path);
         let _ = std::fs::remove_dir_all(&self.path);
     }
 }
@@ -142,6 +144,7 @@ pub struct Snapshot {
     /// here, on the worker that made the version, so the window never runs SQL
     /// to show them; a damaged list does not stop the model from opening.
     checkpoints: std::result::Result<Vec<CheckpointEntry>, String>,
+    has_drawing: bool,
     bytes: u64,
     _directory: Arc<SessionDir>,
 }
@@ -187,6 +190,7 @@ impl Snapshot {
         let drawn = document.model_without_checkpoints()?;
         let units = document.meta().into();
         let checkpoints = document.checkpoints().map_err(|error| error.to_string());
+        let has_drawing = document.drawing_sheet().ok().flatten().is_some();
         let contents = describe_contents(&document);
         document.close()?;
         let bytes = std::fs::metadata(&path)
@@ -202,6 +206,7 @@ impl Snapshot {
             drawn,
             units,
             checkpoints,
+            has_drawing,
             bytes,
             _directory: directory,
         }))
@@ -268,6 +273,11 @@ impl Snapshot {
             .as_ref()
             .map(Vec::as_slice)
             .map_err(String::as_str)
+    }
+
+    /// Whether this snapshot stores a saved drawing sheet.
+    pub fn has_drawing(&self) -> bool {
+        self.has_drawing
     }
 }
 

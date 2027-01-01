@@ -110,12 +110,6 @@ struct Creating {
     worker: JoinHandle<()>,
 }
 
-/// Whole idle New, held through the existing Quit pass. No worker moves here.
-struct HeldNew {
-    id: crate::tabs::QuitNewId,
-    form: NewDocumentForm,
-}
-
 /// What the window says about the document it was last asked to make.
 ///
 /// Entirely separate from what it says about opening one.
@@ -169,6 +163,7 @@ pub(crate) struct Creates {
     cancel_requested: bool,
     /// The request whose answer may still reach the window.
     current: Option<CreateGeneration>,
+    started: Option<std::time::Instant>,
     running: Vec<Creating>,
     status: CreateStatus,
     /// What the form on screen holds, while one is on screen.
@@ -178,7 +173,6 @@ pub(crate) struct Creates {
     /// pressed New, holding numbers they typed for a document they decided not
     /// to make.
     form: Option<NewDocumentForm>,
-    held_new: Option<HeldNew>,
     pub(crate) sketch: crate::sketch::Editor,
 }
 
@@ -226,57 +220,58 @@ impl Creates {
         self.running() || self.form.is_some()
     }
 
-    /// Running, queued and handed-out-but-unaccepted candidates all hold Quit.
-    pub(crate) fn quit_idle(&self) -> bool {
-        !self.running()
-            && self.current.is_none()
-            && self.status != CreateStatus::Made
-            && self
-                .running
-                .iter()
-                .all(|worker| worker.worker.is_finished())
+    /// Whether a creation is actively running or waiting to be shown.
+    pub(crate) fn running_started(&self) -> Option<std::time::Instant> {
+        (self.running() || self.status == CreateStatus::Made)
+            .then(|| self.started.unwrap_or_else(std::time::Instant::now))
     }
 
-    pub(crate) fn idle_new(&self) -> Option<NewGeneration> {
-        (self.quit_idle() && self.making_new() && self.held_new.is_none())
-            .then_some(NewGeneration(self.opened))
-    }
-
-    pub(crate) fn quit_new_loss(&self, id: crate::tabs::QuitNewId) -> Option<&'static str> {
-        (self.idle_new() == Some(id.over)).then(|| self.losing())
-    }
-
-    /// Validate before taking New's form. Handles remain accounted here.
-    pub(crate) fn hold_new_for_quit(&mut self, id: crate::tabs::QuitNewId) -> bool {
-        if self.idle_new() != Some(id.over) {
-            return false;
-        }
-        let Some(form) = self.form.take() else {
+    /// Whether the New form has user-entered changes from its initial defaults.
+    pub(crate) fn new_form_edited(&self) -> bool {
+        let Some(form) = self.form.as_ref() else {
             return false;
         };
-        self.held_new = Some(HeldNew { id, form });
-        true
+        form.content != NewContent::Empty
+            || form.width != millimetres(PlateSize::DEFAULT.width)
+            || form.depth != millimetres(PlateSize::DEFAULT.depth)
+            || form.height != millimetres(PlateSize::DEFAULT.height)
     }
 
-    pub(crate) fn has_held_new(&self) -> bool {
-        self.held_new.is_some()
-    }
-
-    /// Caller first parks the shown tab's form. Never replace a live New/editor.
-    pub(crate) fn return_quit_new(&mut self) -> bool {
-        if self.making_new() || self.sketch.active() {
-            return false;
+    /// Cancel an active create operation and discard its result without blocking.
+    pub(crate) fn abandon_for_close(&mut self, input: &mut ViewportInput) {
+        self.current = None;
+        self.started = None;
+        self.cancel_requested = false;
+        self.asked = None;
+        for creating in &self.running {
+            creating.cancel.cancel();
         }
-        let Some(held) = self.held_new.take() else {
-            return false;
-        };
-        debug_assert_eq!(held.id.over, NewGeneration(self.opened));
-        self.form = Some(held.form);
-        true
+        if self.running() || self.status == CreateStatus::Made {
+            self.status = CreateStatus::Cancelled;
+            input.request_redraw();
+        }
     }
 
-    pub(crate) fn finish_quit_new(&mut self) {
-        self.held_new = None;
+    /// Dismiss any open-over-New prompt without closing the New form itself.
+    pub(crate) fn dismiss_open_over_new(&mut self) {
+        self.asked = None;
+    }
+
+    /// Cancel all creation workers and return their handles for bounded shutdown.
+    pub(crate) fn cancel_and_take_workers(
+        &mut self,
+        handles: &mut Vec<Box<dyn crate::close_window::WorkerHandle>>,
+    ) {
+        self.current = None;
+        self.started = None;
+        self.form = None;
+        self.asked = None;
+        for creating in &self.running {
+            creating.cancel.cancel();
+        }
+        for creating in self.running.drain(..) {
+            handles.push(Box::new(creating.worker));
+        }
     }
 
     /// The existing Cut form may Apply itself; every other form excludes it.
@@ -449,6 +444,7 @@ impl Creates {
         let worker = spawn(content, generation, &cancel);
         self.running.push(Creating { cancel, worker });
         self.current = Some(generation);
+        self.started = Some(std::time::Instant::now());
         self.status = CreateStatus::Running { generation };
         generation
     }
@@ -500,6 +496,9 @@ impl Creates {
 
         if self.accepts(generation) {
             self.current = None;
+            if self.status != CreateStatus::Made {
+                self.started = None;
+            }
         }
         // Only the threads that have already finished, which join at once.
         let mut index = 0;
@@ -520,6 +519,7 @@ impl Creates {
         if self.status != CreateStatus::Made {
             return;
         }
+        self.started = None;
         self.status = match outcome {
             Ok(()) => {
                 self.form = None;
@@ -536,9 +536,9 @@ impl Creates {
     /// beside somebody's documents.
     pub(crate) fn stop_all(&mut self) {
         self.current = None;
+        self.started = None;
         self.form = None;
         self.asked = None;
-        self.held_new = None;
         for creating in &self.running {
             creating.cancel.cancel();
         }
@@ -565,7 +565,7 @@ pub(crate) fn open_form(creates: &mut Creates, input: &mut ViewportInput) -> boo
     // Pressing New while one is being made would start a second document and
     // leave the window to decide which of the two to show. The toolbar already
     // refuses to offer it; this is the same rule where it can be exercised.
-    if creates.busy() || creates.has_held_new() {
+    if creates.busy() {
         return false;
     }
     creates.ask();

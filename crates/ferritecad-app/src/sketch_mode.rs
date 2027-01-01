@@ -150,6 +150,34 @@ impl Editor {
         self.draft.is_some()
     }
 
+    pub(crate) fn has_input(&self) -> bool {
+        let Some(d) = &self.draft else {
+            return false;
+        };
+        let geometry_changed = if d.original.is_none() {
+            !d.state.curves.is_empty() || !d.state.constraints.is_empty()
+        } else {
+            d.counts() != (0, 0, 0) || d.constraint_counts() != (0, 0, 0)
+        };
+        geometry_changed
+            || d.name != d.initial_name
+            || d.plane != d.initial_plane
+            || d.offset.text != d.initial_offset_text
+            || d.pending.is_some()
+            || self.lettering.is_some()
+            || self.inline.is_some()
+    }
+
+    pub(crate) fn cancel_gesture(&mut self) {
+        if let Some(draft) = &mut self.draft
+            && self.gesture.is_some()
+        {
+            drag::cancel(&mut self.gesture, draft);
+        }
+        self.deferred.clear();
+        self.snapping.held = None;
+    }
+
     #[cfg(test)]
     pub(crate) fn draft_names(&self) -> Option<(&str, &str)> {
         let draft = self.draft.as_ref()?;

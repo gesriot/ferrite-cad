@@ -27,6 +27,7 @@
 //!
 //! Use [`is_available`] to tell which build this is.
 
+mod exit;
 #[cfg(occt)]
 mod ffi;
 #[cfg(occt)]
@@ -34,6 +35,7 @@ mod kernel;
 #[cfg(not(occt))]
 mod unavailable;
 
+pub use exit::exit_immediately;
 #[cfg(occt)]
 pub use kernel::OcctKernel;
 #[cfg(not(occt))]
