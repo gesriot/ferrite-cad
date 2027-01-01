@@ -54,7 +54,7 @@ egui-winit = { version = "0.36", default-features = false }
 # ICU; 0.17 speaks the portal protocol itself. `wayland` is free here because
 # winit already brings those crates, and it is what lets the dialog belong to
 # this window rather than float loose.
-rfd = { version = "0.17", default-features = false, features = ["xdg-portal", "wayland"] }
+rfd = { version = "0.17", default-features = false, features = ["xdg-portal", "wayland", "common-controls-v6"] }
 wgpu = "=30.0.0"
 winit = { version = "0.30", default-features = false, features = ["x11", "wayland", "rwh_06"] }
 

@@ -367,6 +367,34 @@ impl Tabs {
             .chain(self.hidden.iter().map(|hidden| &hidden.sessions))
     }
 
+    pub(crate) fn copies_pending(&self, active: &Sessions) -> bool {
+        self.all(active).any(|s| {
+            s.dirty()
+                && matches!(
+                    s.recovery_status(),
+                    Some(ferritecad_jobs::RecoveryStatus::Writing)
+                )
+        })
+    }
+
+    pub(crate) fn copies_ready(&self, active: &Sessions) -> bool {
+        self.all(active).all(|s| {
+            !s.dirty()
+                || matches!(
+                    s.recovery_status(),
+                    Some(ferritecad_jobs::RecoveryStatus::Written { .. })
+                )
+        })
+    }
+
+    pub(crate) fn retry_copies(&mut self, active: &mut Sessions) {
+        for s in std::iter::once(active).chain(self.hidden.iter_mut().map(|h| &mut h.sessions)) {
+            if s.dirty() {
+                s.record();
+            }
+        }
+    }
+
     /// How many documents are open.
     pub(crate) fn count(&self) -> usize {
         self.order.len()

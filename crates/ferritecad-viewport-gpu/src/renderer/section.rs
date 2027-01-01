@@ -154,13 +154,11 @@ impl Renderer {
                     "Section exceeds the device buffer limit",
                 ));
             }
-            Ok(owned_buffer(self.device.create_buffer_init(
-                &wgpu::util::BufferInitDescriptor {
-                    label: Some("section"),
-                    contents: if data.is_empty() { &[0; 4] } else { data },
-                    usage,
-                },
-            )))
+            self.upload_buffer(&wgpu::util::BufferInitDescriptor {
+                label: Some("section"),
+                contents: if data.is_empty() { &[0; 4] } else { data },
+                usage,
+            })
         };
         use wgpu::BufferUsages as U;
         Ok((

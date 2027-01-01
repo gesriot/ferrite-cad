@@ -91,6 +91,12 @@ pub(crate) fn launch(window: impl FnOnce() -> Result<()>) -> Result<()> {
     outcome
 }
 
+pub(crate) fn graphics(message: fmt::Arguments<'_>) {
+    if let Some(journal) = JOURNAL.get() {
+        hold(journal).append(&record("graphics", message));
+    }
+}
+
 /// Says one diagnostic of the application: on stderr, the same bytes
 /// `eprintln!` printed, then in the journal when this process has one.
 ///

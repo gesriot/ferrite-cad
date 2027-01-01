@@ -20,7 +20,7 @@ use ferritecad_viewport::{
 };
 #[cfg(not(fcad_memory_stress))]
 use std::convert::{identity as owned_buffer, identity as owned_texture};
-use wgpu::util::DeviceExt as _;
+
 #[cfg(not(fcad_memory_stress))]
 use wgpu::{Buffer, Texture};
 
@@ -278,6 +278,7 @@ impl std::fmt::Display for RendererId {
 /// A device, a pipeline and the buffers a frame is drawn with.
 #[derive(Debug)]
 pub struct Renderer {
+    faults: Option<Arc<crate::faults::Faults>>,
     style: Option<WindowStyle>,
     id: RendererId,
     /// Kept so a window's surface can be asked what it supports, and so the
@@ -365,7 +366,7 @@ impl Renderer {
                     "no graphics adapter is available to draw with: {error}"
                 ))
             })?;
-        Self::on(adapter)
+        Self::on(adapter, None::<fn()>)
     }
 
     /// Opens a device on an adapter that can present to `surface`.
@@ -381,7 +382,15 @@ impl Renderer {
     /// question. Give it to [`WindowSurface::new`][crate::WindowSurface::new]
     /// afterwards.
     pub fn for_surface(instance: &wgpu::Instance, surface: &wgpu::Surface<'_>) -> Result<Self> {
-        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+        Self::on(Self::preferred(instance, surface)?, Some(|| {}))
+    }
+
+    /// Preserve the platform choice for the first attempt.
+    pub fn preferred(
+        instance: &wgpu::Instance,
+        surface: &wgpu::Surface<'_>,
+    ) -> Result<wgpu::Adapter> {
+        pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
             compatible_surface: Some(surface),
             ..Default::default()
         }))
@@ -389,11 +398,32 @@ impl Renderer {
             CadError::unsupported(format!(
                 "no graphics adapter can present to this window: {error}"
             ))
-        })?;
-        Self::on(adapter)
+        })
     }
 
-    fn on(adapter: wgpu::Adapter) -> Result<Self> {
+    /// Enumerate fresh adapter handles. A handle that has already opened a
+    /// device cannot portably be asked for another one.
+    pub fn adapters(instance: &wgpu::Instance) -> Vec<wgpu::Adapter> {
+        pollster::block_on(instance.enumerate_adapters(wgpu::Backends::all()))
+    }
+
+    /// Install callbacks before allocating even the first pipeline.
+    pub fn for_window(
+        adapter: wgpu::Adapter,
+        wake: impl Fn() + Send + Sync + 'static,
+    ) -> Result<Self> {
+        Self::on(adapter, Some(wake))
+    }
+
+    /// Consume an asynchronous fault. A destroyed device stays lost.
+    pub fn check_device(&self) -> Result<()> {
+        if let Some(faults) = &self.faults {
+            faults.check()?;
+        }
+        Ok(())
+    }
+
+    fn on(adapter: wgpu::Adapter, wake: Option<impl Fn() + Send + Sync + 'static>) -> Result<Self> {
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
             label: Some("ferritecad viewport"),
             ..Default::default()
@@ -402,6 +432,7 @@ impl Renderer {
             CadError::rendering_because("a graphics adapter was found but refused a device", error)
         })?;
 
+        let faults = wake.map(|wake| crate::faults::Faults::watch(&device, wake));
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("ferritecad viewport shader"),
             source: wgpu::ShaderSource::Wgsl(include_str!("shader.wgsl").into()),
@@ -590,7 +621,11 @@ impl Renderer {
             mapped_at_creation: false,
         }));
 
+        if let Some(faults) = &faults {
+            faults.check()?;
+        }
         Ok(Self {
+            faults,
             style: None,
             id: RendererId::next(),
             adapter,
@@ -1174,6 +1209,7 @@ impl Renderer {
     /// second copy would be a second thing to keep in step, and the one that
     /// drifted would be whichever is harder to reach from a test.
     fn require_own(&self, prepared: &PreparedSnapshot) -> Result<()> {
+        self.check_device()?;
         if prepared.renderer != self.id {
             return Err(CadError::rendering(format!(
                 "this snapshot was prepared by {} and cannot be drawn by {}: its buffers \
@@ -1343,6 +1379,28 @@ impl Renderer {
     /// covers only the corners that end it. A chosen edge of the same part that
     /// this corner does not end leaves the question alone, and so does any
     /// selection in another definition.
+    // DeviceExt::create_buffer_init expects a successful mapping even after
+    // an allocation error. Keep this upload fallible on a lost or full device.
+    fn upload_buffer(&self, desc: &wgpu::util::BufferInitDescriptor<'_>) -> Result<Buffer> {
+        let size = (desc.contents.len() as u64).next_multiple_of(wgpu::COPY_BUFFER_ALIGNMENT);
+        let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
+            label: desc.label,
+            usage: desc.usage,
+            size,
+            mapped_at_creation: size != 0,
+        });
+        self.check_device()?;
+        if size != 0 {
+            buffer
+                .get_mapped_range_mut(..)
+                .map_err(|e| CadError::rendering_because("mapping a graphics buffer", e))?
+                .slice(..desc.contents.len())
+                .copy_from_slice(desc.contents);
+            buffer.unmap();
+        }
+        Ok(owned_buffer(buffer))
+    }
+
     /// Turns drawings into the vertices a device rasterises, once.
     ///
     /// A document with nothing to draw gets no buffer at all rather than an
@@ -1354,13 +1412,11 @@ impl Renderer {
             return Ok(None);
         }
         let vertex_count = vertices.len() as u32;
-        let buffer = owned_buffer(self.device.create_buffer_init(
-            &wgpu::util::BufferInitDescriptor {
-                label: Some("ferritecad viewport sketch vertices"),
-                contents: bytemuck::cast_slice(&vertices),
-                usage: wgpu::BufferUsages::VERTEX,
-            },
-        ));
+        let buffer = self.upload_buffer(&wgpu::util::BufferInitDescriptor {
+            label: Some("ferritecad viewport sketch vertices"),
+            contents: bytemuck::cast_slice(&vertices),
+            usage: wgpu::BufferUsages::VERTEX,
+        })?;
         Ok(Some(GpuSketch {
             vertices: buffer,
             vertex_count,
@@ -1636,6 +1692,7 @@ impl Renderer {
         prepared: &mut PreparedSnapshot,
         drawings: &[SketchDrawing],
     ) -> Result<()> {
+        self.check_device()?;
         self.require_own(prepared)?;
         let sketch = self.upload_sketches(drawings)?;
         prepared.sketch = sketch;
@@ -1681,13 +1738,11 @@ impl Renderer {
             draw_bytes[at..at + std::mem::size_of::<DrawUniform>()]
                 .copy_from_slice(bytemuck::bytes_of(&uniform));
         }
-        let draws = owned_buffer(self.device.create_buffer_init(
-            &wgpu::util::BufferInitDescriptor {
-                label: Some("ferritecad viewport draws"),
-                contents: &draw_bytes,
-                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            },
-        ));
+        let draws = self.upload_buffer(&wgpu::util::BufferInitDescriptor {
+            label: Some("ferritecad viewport draws"),
+            contents: &draw_bytes,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        })?;
 
         let bindings = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("ferritecad viewport bindings"),
@@ -1717,6 +1772,7 @@ impl Renderer {
         snapshot: Arc<RenderSnapshot>,
         keys: &[Option<ContentHash>],
     ) -> Result<PreparedSnapshot> {
+        self.check_device()?;
         if !keys.is_empty() && keys.len() != snapshot.meshes().len() {
             return Err(CadError::rendering("the mesh keys do not match the scene"));
         }
@@ -1737,20 +1793,16 @@ impl Renderer {
                 meshes.push(buffers);
                 continue;
             }
-            let vertices = owned_buffer(self.device.create_buffer_init(
-                &wgpu::util::BufferInitDescriptor {
-                    label: Some("ferritecad viewport vertices"),
-                    contents: bytemuck::cast_slice(mesh.vertices()),
-                    usage: wgpu::BufferUsages::VERTEX,
-                },
-            ));
-            let indices = owned_buffer(self.device.create_buffer_init(
-                &wgpu::util::BufferInitDescriptor {
-                    label: Some("ferritecad viewport indices"),
-                    contents: bytemuck::cast_slice(mesh.indices()),
-                    usage: wgpu::BufferUsages::INDEX,
-                },
-            ));
+            let vertices = self.upload_buffer(&wgpu::util::BufferInitDescriptor {
+                label: Some("ferritecad viewport vertices"),
+                contents: bytemuck::cast_slice(mesh.vertices()),
+                usage: wgpu::BufferUsages::VERTEX,
+            })?;
+            let indices = self.upload_buffer(&wgpu::util::BufferInitDescriptor {
+                label: Some("ferritecad viewport indices"),
+                contents: bytemuck::cast_slice(mesh.indices()),
+                usage: wgpu::BufferUsages::INDEX,
+            })?;
             // Which face each vertex belongs to, beside the vertices rather
             // than woven into them: the positions and normals keep the layout
             // every other part of this crate agrees on, and a face is one more
@@ -1761,27 +1813,23 @@ impl Renderer {
                 .iter()
                 .map(|&face| if face == 0 { 0 } else { face - base })
                 .collect();
-            let faces = owned_buffer(self.device.create_buffer_init(
-                &wgpu::util::BufferInitDescriptor {
-                    label: Some("ferritecad viewport faces"),
-                    contents: bytemuck::cast_slice(&local_faces),
-                    usage: wgpu::BufferUsages::VERTEX,
-                },
-            ));
+            let faces = self.upload_buffer(&wgpu::util::BufferInitDescriptor {
+                label: Some("ferritecad viewport faces"),
+                contents: bytemuck::cast_slice(&local_faces),
+                usage: wgpu::BufferUsages::VERTEX,
+            })?;
             // Where the faces stop, decided when the picture was packed and
             // uploaded here once with everything else. An empty buffer is not
             // a buffer, so a mesh with no boundary carries none.
-            let lines = owned_buffer(self.device.create_buffer_init(
-                &wgpu::util::BufferInitDescriptor {
-                    label: Some("ferritecad viewport face boundaries"),
-                    contents: bytemuck::cast_slice(if mesh.line_indices().is_empty() {
-                        &[0u32]
-                    } else {
-                        mesh.line_indices()
-                    }),
-                    usage: wgpu::BufferUsages::INDEX,
-                },
-            ));
+            let lines = self.upload_buffer(&wgpu::util::BufferInitDescriptor {
+                label: Some("ferritecad viewport face boundaries"),
+                contents: bytemuck::cast_slice(if mesh.line_indices().is_empty() {
+                    &[0u32]
+                } else {
+                    mesh.line_indices()
+                }),
+                usage: wgpu::BufferUsages::INDEX,
+            })?;
             // The topological edges, expanded so that each segment carries
             // its own two ends. Built here, once, from the partition the
             // picture was packed with: no position is matched against another,
@@ -1789,43 +1837,39 @@ impl Renderer {
             // number this picture gave it.
             let edge_vertices = edge_stream(mesh)?;
             let edge_vertex_count = edge_vertices.len() as u32;
-            let edges = owned_buffer(self.device.create_buffer_init(
-                &wgpu::util::BufferInitDescriptor {
-                    label: Some("ferritecad viewport edge identities"),
-                    contents: if edge_vertices.is_empty() {
-                        // A zero-sized buffer is not a buffer. Nothing draws
-                        // from this one: the count above is what decides.
-                        bytemuck::bytes_of(&EdgeVertex {
-                            position: [0.0; 3],
-                            edge: 0,
-                        })
-                    } else {
-                        bytemuck::cast_slice(&edge_vertices)
-                    },
-                    usage: wgpu::BufferUsages::VERTEX,
+            let edges = self.upload_buffer(&wgpu::util::BufferInitDescriptor {
+                label: Some("ferritecad viewport edge identities"),
+                contents: if edge_vertices.is_empty() {
+                    // A zero-sized buffer is not a buffer. Nothing draws
+                    // from this one: the count above is what decides.
+                    bytemuck::bytes_of(&EdgeVertex {
+                        position: [0.0; 3],
+                        edge: 0,
+                    })
+                } else {
+                    bytemuck::cast_slice(&edge_vertices)
                 },
-            ));
+                usage: wgpu::BufferUsages::VERTEX,
+            })?;
             // The corner footprints, uploaded once here with everything else.
             // Nothing is built or uploaded per frame.
             let corner_vertices = corner_stream(mesh)?;
             let corner_vertex_count = corner_vertices.len() as u32;
-            let corners = owned_buffer(self.device.create_buffer_init(
-                &wgpu::util::BufferInitDescriptor {
-                    label: Some("ferritecad viewport vertex identities"),
-                    contents: if corner_vertices.is_empty() {
-                        // A zero-sized buffer is not a buffer. Nothing draws
-                        // from this one: the count above is what decides.
-                        bytemuck::bytes_of(&CornerVertex {
-                            position: [0.0; 3],
-                            vertex: 0,
-                            offset: [0.0; 2],
-                        })
-                    } else {
-                        bytemuck::cast_slice(&corner_vertices)
-                    },
-                    usage: wgpu::BufferUsages::VERTEX,
+            let corners = self.upload_buffer(&wgpu::util::BufferInitDescriptor {
+                label: Some("ferritecad viewport vertex identities"),
+                contents: if corner_vertices.is_empty() {
+                    // A zero-sized buffer is not a buffer. Nothing draws
+                    // from this one: the count above is what decides.
+                    bytemuck::bytes_of(&CornerVertex {
+                        position: [0.0; 3],
+                        vertex: 0,
+                        offset: [0.0; 2],
+                    })
+                } else {
+                    bytemuck::cast_slice(&corner_vertices)
                 },
-            ));
+                usage: wgpu::BufferUsages::VERTEX,
+            })?;
             self.geometry_bytes += vertices.size()
                 + indices.size()
                 + faces.size()
@@ -1851,6 +1895,7 @@ impl Renderer {
             self.geometry_uploads += 1;
         }
 
+        self.check_device()?;
         Ok(PreparedSnapshot {
             renderer: self.id,
             snapshot,
