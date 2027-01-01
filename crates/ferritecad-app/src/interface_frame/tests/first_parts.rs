@@ -620,6 +620,44 @@ impl Lesson {
 }
 
 #[test]
+fn close_window_review_uses_one_modal_in_both_languages() {
+    let Some(mut lesson) = Lesson::new() else {
+        return;
+    };
+    lesson.settle();
+    lesson.step("plate", "Click **Plate**");
+    lesson.settle();
+    assert!(lesson.frame.window.begin_new());
+    lesson.frame.window.creates.form().expect("New").width = "13x".into();
+    assert!(lesson.frame.window.begin_quit());
+    for (lang, name, label) in [
+        (ferritecad_ui::Language::English, "close-review", "Cancel"),
+        (
+            ferritecad_ui::Language::Russian,
+            "close-review-ru",
+            "Отмена",
+        ),
+    ] {
+        ferritecad_ui::Language::set(&lesson.frame.ctx, lang);
+        for _ in 0..4 {
+            lesson.compose(vec![], SIZE, None);
+        }
+        let pos = lesson.rect(label).center();
+        lesson.capture(name);
+        let answers = lesson.compose(crate::sketch_mode::tests::widgets::clicks(pos), SIZE, None);
+        assert_eq!(
+            answers.close_window,
+            ferritecad_ui::CloseWindowAction::Cancel
+        );
+    }
+    lesson.frame.window.stop_quit();
+    assert_eq!(
+        lesson.frame.window.creates.form().expect("New").width,
+        "13x"
+    );
+}
+
+#[test]
 fn box_and_lid() {
     if let Some(mut l) = Lesson::new() {
         l.play("box");

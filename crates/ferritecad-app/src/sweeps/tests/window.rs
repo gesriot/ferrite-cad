@@ -604,13 +604,8 @@ fn sweep_lifecycle(editing: bool) {
         w.tabs
             .cancel_form_close(&mut w.sessions, id, &mut w.creates.sketch)
     );
-    w.tabs.begin_quit();
-    let id = w
-        .tabs
-        .ask_quit_form(&w.sessions, &mut w.creates.sketch)
-        .expect("fixture operation");
-    assert!(w.tabs.back_quit_form(&w.sessions, id));
-    crate::restore_window_quit(&mut w.tabs, &mut w.sessions, &mut w.creates);
+    assert!(w.begin_quit());
+    w.stop_quit();
     assert_eq!(
         w.creates
             .sketch

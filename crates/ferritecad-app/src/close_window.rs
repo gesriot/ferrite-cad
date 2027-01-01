@@ -5,16 +5,25 @@
 //! produces the single decision shown in [`ferritecad_ui::close_window_modal`].
 
 pub(crate) mod shutdown;
-pub(crate) use shutdown::{Workers, WorkerHandle};
+pub(crate) use shutdown::{WorkerHandle, Workers};
 
 use crate::language::{Language, phrases, tr};
 use crate::tabs::TabId;
+use crate::{
+    App, AppEvent,
+    creates::Creates,
+    exports::{self, Exports, drawing},
+    sessions::{self, CheckpointKind, Kind, Sessions},
+    tabs::Tabs,
+};
 use ferritecad_jobs::SaveFailureKind;
+use ferritecad_jobs::SaveTarget;
+use ferritecad_ui::CloseWindowAction as Action;
 use ferritecad_ui::{CloseWindowModal, CloseWindowPhase};
-use std::collections::VecDeque;
 use std::time::{Duration, Instant};
+use winit::event_loop::ActiveEventLoop;
 
-/// Grace period for sub-second operations and already-running saves before
+/// Grace period for sub-second operations before
 /// showing the close modal, avoiding modal flicker on fast work.
 pub(crate) const SHORT_OPERATION_GRACE: Duration = Duration::from_millis(200);
 
@@ -167,10 +176,7 @@ pub(crate) enum OperationKind {
     RestoreCheckpoint,
     DeleteCheckpoint,
     CreateDocument,
-    ExportFbx,
-    ExportStl,
-    ExportStep,
-    ExportDrawing,
+    Export,
 }
 
 impl OperationKind {
@@ -183,269 +189,31 @@ impl OperationKind {
             Self::RestoreCheckpoint => tr!(lang, "Restore checkpoint"),
             Self::DeleteCheckpoint => tr!(lang, "Delete checkpoint"),
             Self::CreateDocument => tr!(lang, "Create document"),
-            Self::ExportFbx => tr!(lang, "Export FBX"),
-            Self::ExportStl => tr!(lang, "Export STL"),
-            Self::ExportStep => tr!(lang, "Export STEP"),
-            Self::ExportDrawing => tr!(lang, "Export drawing"),
+            Self::Export => tr!(lang, "Export"),
         }
     }
 }
 
-/// Subsystem owning a running operation so "Stop and close" can abandon it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum OperationOwner {
-    Session(TabId),
-    Create,
-    Export,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct RunningOperation {
-    pub(crate) kind: OperationKind,
-    pub(crate) owner: OperationOwner,
-    pub(crate) started: Instant,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct RunningSave {
-    pub(crate) tab: TabId,
-    pub(crate) document: String,
-    pub(crate) started: Instant,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct UnsavedDocument {
-    pub(crate) tab: TabId,
-    pub(crate) name: String,
-    pub(crate) untitled: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct SaveProblem {
-    pub(crate) document: String,
-    pub(crate) kind: SaveFailureKind,
-    pub(crate) detail: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum CloseError {
-    Save(SaveProblem),
-    OperationFailed { kind: OperationKind, detail: String },
-    LastTabsFailed(String),
-}
-
-impl CloseError {
-    pub(crate) fn message(&self, lang: Language) -> String {
-        match self {
-            Self::Save(problem) => {
-                let doc = phrases::display_tab_name(lang, &problem.document);
-                phrases::close_save_failed(lang, &doc, problem.kind, &problem.detail)
-            }
-            Self::OperationFailed { kind, detail } => {
-                phrases::close_operation_failed(lang, kind.label(lang), detail)
-            }
-            Self::LastTabsFailed(detail) => phrases::close_last_tabs_failed(lang, detail),
-        }
-    }
-}
-
-/// How the process should terminate once exit is decided.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ExitMode {
-    /// Save or explicit Discard completed: retire recovery copies.
-    Normal,
-    /// User chose "Close without waiting" during a slow Save: keep recovery copies.
+    Decided,
     WithoutWaiting,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum SaveOrigin {
-    /// Save was already in flight when the user requested close.
-    AlreadyRunning,
-    /// Save was started by Save / Save all inside the close modal.
-    SaveAllFromModal,
-}
-
-/// Read-only snapshot of everything in the window relevant to closing.
-#[derive(Debug, Clone, Default)]
-pub(crate) struct CloseSnapshot {
-    pub(crate) running_operation: Option<RunningOperation>,
-    pub(crate) running_save: Option<RunningSave>,
-    pub(crate) unsaved_documents: Vec<UnsavedDocument>,
-    pub(crate) edited_forms: Vec<EditedForm>,
-    pub(crate) tab_count: usize,
-}
-
-/// Mutable state of an in-progress close request.
-#[derive(Debug, Clone)]
-pub(crate) struct CloseState {
-    pub(crate) requested_at: Instant,
-    pub(crate) modal_shown: bool,
-    pub(crate) waiting_for_operation: bool,
-    pub(crate) save_origin: Option<SaveOrigin>,
-    pub(crate) current_save_started: Option<Instant>,
-    pub(crate) save_queue: VecDeque<UnsavedDocument>,
-    pub(crate) save_total: usize,
-    pub(crate) saves_completed: usize,
-    pub(crate) active_save_tab: Option<TabId>,
-    pub(crate) awaiting_save_as: Option<(TabId, String)>,
-    pub(crate) forms_acknowledged: bool,
-    pub(crate) discard_acknowledged: bool,
-    pub(crate) forced_exit_without_waiting: bool,
-    pub(crate) last_tabs_error_seen: bool,
-    pub(crate) last_tabs_acknowledged: bool,
-    pub(crate) error: Option<CloseError>,
-}
-
-impl CloseState {
-    pub(crate) fn new(now: Instant) -> Self {
-        Self {
-            requested_at: now,
-            modal_shown: false,
-            waiting_for_operation: false,
-            save_origin: None,
-            current_save_started: None,
-            save_queue: VecDeque::new(),
-            save_total: 0,
-            saves_completed: 0,
-            active_save_tab: None,
-            awaiting_save_as: None,
-            forms_acknowledged: false,
-            discard_acknowledged: false,
-            forced_exit_without_waiting: false,
-            last_tabs_error_seen: false,
-            last_tabs_acknowledged: false,
-            error: None,
-        }
-    }
-
-    pub(crate) fn save_progress(&self) -> Option<(usize, usize)> {
-        (self.save_origin == Some(SaveOrigin::SaveAllFromModal) && self.save_total > 1)
-            .then_some(((self.saves_completed + 1).min(self.save_total), self.save_total))
-    }
-}
-
-/// Pure output of [`plan_close`].
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum ClosePlan {
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Plan {
     Exit(ExitMode),
-    GraceWait {
-        until: Instant,
-    },
-    Operation {
-        kind: OperationKind,
-        owner: OperationOwner,
-        waiting: bool,
-    },
-    Saving {
-        document: String,
-        progress: Option<(usize, usize)>,
-        allow_close_without_waiting: bool,
-        slow_deadline: Option<Instant>,
-    },
-    Review {
-        documents: Vec<String>,
-        forms: Vec<EditedForm>,
-        error: Option<CloseError>,
-    },
-}
-
-/// Pure planner for the entire window-close flow.
-pub(crate) fn plan_close(
-    snapshot: &CloseSnapshot,
-    state: &CloseState,
-    now: Instant,
-) -> ClosePlan {
-    if state.forced_exit_without_waiting {
-        return ClosePlan::Exit(ExitMode::WithoutWaiting);
-    }
-
-    // 1. Running Save / Save As takes precedence (never show a destructive prompt first).
-    if let Some(save) = &snapshot.running_save {
-        let from_modal = state.save_origin == Some(SaveOrigin::SaveAllFromModal);
-        if !from_modal && !state.modal_shown {
-            let grace_deadline = state.requested_at + SHORT_OPERATION_GRACE;
-            if now < grace_deadline {
-                return ClosePlan::GraceWait {
-                    until: grace_deadline,
-                };
-            }
-        }
-        let wait_start = state.current_save_started.unwrap_or(state.requested_at);
-        let slow_deadline = wait_start + SLOW_SAVE_THRESHOLD;
-        let allow_close_without_waiting = now >= slow_deadline;
-        return ClosePlan::Saving {
-            document: save.document.clone(),
-            progress: state.save_progress(),
-            allow_close_without_waiting,
-            slow_deadline: (!allow_close_without_waiting).then_some(slow_deadline),
-        };
-    }
-
-    // 2. Waiting on a Save As chooser opened by Save all.
-    if let Some((_, document)) = &state.awaiting_save_as {
-        return ClosePlan::Saving {
-            document: document.clone(),
-            progress: state.save_progress(),
-            allow_close_without_waiting: false,
-            slow_deadline: None,
-        };
-    }
-
-    // 3. Running operation (Apply, Undo, Redo, Checkpoint, Create, Export).
-    if let Some(op) = snapshot.running_operation {
-        if !state.modal_shown && !state.waiting_for_operation {
-            let grace_deadline = state.requested_at + SHORT_OPERATION_GRACE;
-            if now < grace_deadline {
-                return ClosePlan::GraceWait {
-                    until: grace_deadline,
-                };
-            }
-        }
-        return ClosePlan::Operation {
-            kind: op.kind,
-            owner: op.owner,
-            waiting: state.waiting_for_operation,
-        };
-    }
-
-    // 4. Unsaved documents, edited forms, and any error holding exit.
-    let documents: Vec<String> = if state.discard_acknowledged {
-        Vec::new()
-    } else {
-        snapshot
-            .unsaved_documents
-            .iter()
-            .map(|doc| doc.name.clone())
-            .collect()
-    };
-    let forms = if state.forms_acknowledged {
-        Vec::new()
-    } else {
-        snapshot.edited_forms.clone()
-    };
-
-    if documents.is_empty() && forms.is_empty() && state.error.is_none() {
-        return ClosePlan::Exit(ExitMode::Normal);
-    }
-
-    ClosePlan::Review {
-        documents,
-        forms,
-        error: state.error.clone(),
-    }
-}
-
-/// Owned localized strings ready to borrow into [`CloseWindowModal`].
-pub(crate) enum RenderedCloseModal {
+    Grace(Instant),
     Operation {
         description: String,
         waiting: bool,
     },
     Saving {
         description: String,
-        allow_close_without_waiting: bool,
+        offer_at: Option<Instant>,
     },
+    SaveNext(TabId),
+    Path,
     Review {
         documents: Vec<String>,
         forms: Vec<String>,
@@ -453,347 +221,565 @@ pub(crate) enum RenderedCloseModal {
     },
 }
 
-impl RenderedCloseModal {
-    pub(crate) fn from_plan(plan: &ClosePlan, tab_count: usize, lang: Language) -> Option<Self> {
-        match plan {
-            ClosePlan::Exit(_) | ClosePlan::GraceWait { .. } => None,
-            ClosePlan::Operation { kind, waiting, .. } => Some(Self::Operation {
-                description: phrases::close_operation_running(lang, kind.label(lang)),
-                waiting: *waiting,
-            }),
-            ClosePlan::Saving {
-                document,
-                progress,
-                allow_close_without_waiting,
-                ..
-            } => {
-                let doc = phrases::display_tab_name(lang, document);
-                Some(Self::Saving {
-                    description: phrases::close_saving_status(lang, &doc, *progress),
-                    allow_close_without_waiting: *allow_close_without_waiting,
-                })
-            }
-            ClosePlan::Review {
-                documents,
-                forms,
-                error,
-            } => {
-                let multi_tab = tab_count > 1;
-                Some(Self::Review {
-                    documents: documents
-                        .iter()
-                        .map(|name| phrases::display_tab_name(lang, name))
-                        .collect(),
-                    forms: forms
-                        .iter()
-                        .map(|form| form.line(lang, multi_tab))
-                        .collect(),
-                    error: error.as_ref().map(|e| e.message(lang)),
-                })
-            }
-        }
-    }
-
-    pub(crate) fn as_modal(&self) -> CloseWindowModal<'_> {
-        match self {
-            Self::Operation {
-                description,
-                waiting,
-            } => CloseWindowModal {
-                phase: CloseWindowPhase::Operation {
-                    description,
-                    waiting: *waiting,
-                },
-            },
-            Self::Saving {
-                description,
-                allow_close_without_waiting,
-            } => CloseWindowModal {
-                phase: CloseWindowPhase::Saving {
-                    description,
-                    allow_close_without_waiting: *allow_close_without_waiting,
-                },
-            },
+impl Plan {
+    pub(crate) fn modal(&self) -> Option<CloseWindowModal<'_>> {
+        let phase = match self {
             Self::Review {
                 documents,
                 forms,
                 error,
-            } => CloseWindowModal {
-                phase: CloseWindowPhase::Review {
-                    documents,
-                    forms,
-                    error: error.as_deref(),
-                },
+            } => CloseWindowPhase::Review {
+                documents,
+                forms,
+                error: error.as_deref(),
             },
-        }
+            Self::Operation {
+                description,
+                waiting,
+            } => CloseWindowPhase::Operation {
+                description,
+                waiting: *waiting,
+            },
+            Self::Saving {
+                description,
+                offer_at,
+            } => CloseWindowPhase::Saving {
+                description,
+                allow_close_without_waiting: offer_at.is_none(),
+            },
+            _ => return None,
+        };
+        Some(CloseWindowModal { phase })
     }
 }
 
-/// Controller held by `App` for the active window-close flow.
-#[derive(Debug, Default)]
-pub(crate) struct CloseWindow {
-    state: Option<CloseState>,
-    next_wakeup: Option<Instant>,
-    last_plan_visible: bool,
+#[derive(Debug)]
+pub(crate) struct Close {
+    requested: Instant,
+    waiting: bool,
+    saving: Option<usize>,
+    pub(crate) path: Option<TabId>,
+    exit: Option<ExitMode>,
+    error: Option<String>,
 }
 
-impl CloseWindow {
-    pub(crate) fn is_active(&self) -> bool {
-        self.state.is_some()
-    }
-
-    pub(crate) fn modal_visible(&self) -> bool {
-        self.state.is_some() && self.last_plan_visible
-    }
-
-    pub(crate) fn next_wakeup(&self) -> Option<Instant> {
-        self.next_wakeup
-    }
-
-    pub(crate) fn is_saving_from_modal(&self) -> bool {
-        self.state
-            .as_ref()
-            .is_some_and(|s| s.save_origin == Some(SaveOrigin::SaveAllFromModal))
-    }
-
-    pub(crate) fn awaiting_save_as_tab(&self) -> Option<TabId> {
-        self.state
-            .as_ref()
-            .and_then(|s| s.awaiting_save_as.as_ref().map(|(tab, _)| *tab))
-    }
-
-    /// Start closing if inactive. Returns `true` if newly started, `false` if
-    /// already active (in which case a grace wait is promoted immediately so
-    /// the modal is visible when the window is focused).
-    pub(crate) fn begin(&mut self, now: Instant) -> bool {
-        if let Some(state) = self.state.as_mut() {
-            state.modal_shown = true;
-            return false;
+impl Close {
+    pub(crate) fn new(now: Instant) -> Self {
+        Self {
+            requested: now,
+            waiting: false,
+            saving: None,
+            path: None,
+            exit: None,
+            error: None,
         }
-        self.state = Some(CloseState::new(now));
-        self.next_wakeup = None;
-        self.last_plan_visible = false;
-        true
     }
 
-    /// Cancel closing without modifying any form, document, or running save.
-    pub(crate) fn cancel(&mut self) {
-        self.state = None;
-        self.next_wakeup = None;
-        self.last_plan_visible = false;
+    pub(crate) fn failed(&mut self, reason: String) {
+        self.error = Some(reason);
+        self.saving = None;
+        self.path = None;
+        self.exit = None;
     }
+}
 
-    /// Evaluate the current plan if a close is active.
-    pub(crate) fn evaluate(&mut self, snapshot: &CloseSnapshot, now: Instant) -> Option<ClosePlan> {
-        let state = self.state.as_mut()?;
-        if snapshot.running_save.is_some() && state.save_origin.is_none() {
-            state.save_origin = Some(SaveOrigin::AlreadyRunning);
-            if state.current_save_started.is_none() {
-                state.current_save_started = Some(state.requested_at);
+fn operation(kind: Kind) -> Option<OperationKind> {
+    Some(match kind {
+        Kind::Apply => OperationKind::Apply,
+        Kind::Undo => OperationKind::Undo,
+        Kind::Redo => OperationKind::Redo,
+        Kind::Checkpoint(CheckpointKind::Create) => OperationKind::CreateCheckpoint,
+        Kind::Checkpoint(CheckpointKind::Restore) => OperationKind::RestoreCheckpoint,
+        Kind::Checkpoint(CheckpointKind::Delete) => OperationKind::DeleteCheckpoint,
+        Kind::Save | Kind::SaveAs => return None,
+    })
+}
+
+/// Re-read accepted versions after every completion. In particular the
+/// first dirty tab is the next save only *after* the previous one succeeded.
+pub(crate) fn plan_close(
+    tabs: &Tabs,
+    active: &Sessions,
+    creates: &Creates,
+    exports: &Exports,
+    drawing: Option<&drawing::Form>,
+    lang: Language,
+    now: Instant,
+) -> Option<Plan> {
+    let close = tabs.close.as_ref()?;
+    if let Some(mode) = close.exit {
+        return Some(Plan::Exit(mode));
+    }
+    if close.path.is_some() {
+        return Some(Plan::Path);
+    }
+    let mut work = active.current_work().and_then(|(kind, _)| operation(kind));
+    if creates.running_started().is_some() {
+        work = Some(OperationKind::CreateDocument);
+    } else if exports.started().is_some() {
+        work = Some(OperationKind::Export);
+    }
+    if let Some(work) = work {
+        let deadline = close.requested + SHORT_OPERATION_GRACE;
+        return Some(if now < deadline && !close.waiting {
+            Plan::Grace(deadline)
+        } else {
+            Plan::Operation {
+                description: phrases::close_operation_running(lang, work.label(lang)),
+                waiting: close.waiting,
             }
-        }
-        let plan = plan_close(snapshot, state, now);
-        match &plan {
-            ClosePlan::GraceWait { until } => {
-                self.next_wakeup = Some(*until);
-                self.last_plan_visible = false;
-            }
-            ClosePlan::Saving { slow_deadline, .. } => {
-                state.modal_shown = true;
-                self.next_wakeup = *slow_deadline;
-                self.last_plan_visible = true;
-            }
-            ClosePlan::Operation { .. } | ClosePlan::Review { .. } => {
-                state.modal_shown = true;
-                self.next_wakeup = None;
-                self.last_plan_visible = true;
-            }
-            ClosePlan::Exit(_) => {
-                self.next_wakeup = None;
-                self.last_plan_visible = false;
-            }
-        }
-        Some(plan)
-    }
-
-    pub(crate) fn set_waiting_for_operation(&mut self) {
-        if let Some(state) = self.state.as_mut() {
-            state.waiting_for_operation = true;
-            state.modal_shown = true;
-        }
-    }
-
-    pub(crate) fn clear_after_abandon_operation(&mut self) {
-        if let Some(state) = self.state.as_mut() {
-            state.waiting_for_operation = false;
-            state.error = None;
-            state.modal_shown = true;
-        }
-    }
-
-    pub(crate) fn begin_save_all(&mut self, unsaved: &[UnsavedDocument], now: Instant) {
-        if let Some(state) = self.state.as_mut() {
-            state.save_queue = unsaved.iter().cloned().collect();
-            state.save_total = unsaved.len();
-            state.saves_completed = 0;
-            state.save_origin = Some(SaveOrigin::SaveAllFromModal);
-            state.current_save_started = Some(now);
-            state.active_save_tab = None;
-            state.awaiting_save_as = None;
-            state.forms_acknowledged = true;
-            state.error = None;
-            state.modal_shown = true;
-        }
-    }
-
-    pub(crate) fn next_queued_save(&mut self) -> Option<UnsavedDocument> {
-        let state = self.state.as_mut()?;
-        if state.active_save_tab.is_some() || state.awaiting_save_as.is_some() {
-            return None;
-        }
-        state.save_queue.pop_front()
-    }
-
-    pub(crate) fn mark_awaiting_save_as(&mut self, tab: TabId, document: String) {
-        if let Some(state) = self.state.as_mut() {
-            state.awaiting_save_as = Some((tab, document));
-            state.modal_shown = true;
-        }
-    }
-
-    pub(crate) fn mark_save_started(&mut self, tab: TabId, now: Instant) {
-        if let Some(state) = self.state.as_mut() {
-            state.awaiting_save_as = None;
-            state.active_save_tab = Some(tab);
-            state.current_save_started = Some(now);
-            state.modal_shown = true;
-        }
-    }
-
-    pub(crate) fn on_save_as_cancelled(&mut self) {
-        self.cancel();
-    }
-
-    pub(crate) fn on_save_as_refused(&mut self, document: String, reason: String) {
-        self.fail_save(SaveProblem {
-            document,
-            kind: SaveFailureKind::Failed,
-            detail: reason,
         });
     }
+    let mut documents = Vec::new();
+    let mut next = None;
+    let mut save = None;
+    let mut forms = Vec::new();
+    let multi = tabs.count() > 1;
+    let mut add = |kind, name: Option<String>| {
+        forms.push(
+            EditedForm {
+                kind,
+                document: name,
+            }
+            .line(lang, multi),
+        );
+    };
+    for &id in tabs.order() {
+        let Some(tab) = tabs.session(active, id) else {
+            continue;
+        };
+        let name = tab.name().unwrap_or_default();
+        let shown = phrases::display_tab_name(lang, &name).into_owned();
+        if let Some((Kind::Save | Kind::SaveAs, started)) = tab.current_work() {
+            save = Some((shown.clone(), started));
+        }
+        if tab.dirty() {
+            next.get_or_insert(id);
+            documents.push(shown);
+        }
+        let saved = tab.export_source().is_some_and(|s| s.has_drawing());
+        for kind in tabs.parked_inputs(id, saved) {
+            add(kind, Some(name.clone()));
+        }
+    }
+    if let Some((name, started)) = save {
+        let deadline = started + SLOW_SAVE_THRESHOLD;
+        let progress = close
+            .saving
+            .map(|total| (total.saturating_sub(documents.len()) + 1, total));
+        return Some(Plan::Saving {
+            description: phrases::close_saving_status(lang, &name, progress),
+            offer_at: (now < deadline).then_some(deadline),
+        });
+    }
+    if close.saving.is_some() {
+        return Some(next.map_or(Plan::Exit(ExitMode::Decided), Plan::SaveNext));
+    }
+    if creates.new_form_edited() {
+        add(FormKind::NewDocument, None);
+    }
+    if drawing.is_some_and(drawing::Form::has_input) {
+        add(FormKind::DrawingExport, None);
+    }
+    let saved = active.export_source().is_some_and(|s| s.has_drawing());
+    for kind in creates.sketch.edited_forms(saved) {
+        add(kind, active.name());
+    }
+    Some(
+        if documents.is_empty() && forms.is_empty() && close.error.is_none() {
+            Plan::Exit(ExitMode::Decided)
+        } else {
+            Plan::Review {
+                documents,
+                forms,
+                error: close.error.clone(),
+            }
+        },
+    )
+}
 
-    pub(crate) fn on_save_finished(
+impl Tabs {
+    pub(crate) fn begin_close(
         &mut self,
-        tab: TabId,
-        document: String,
-        outcome: Result<(), (SaveFailureKind, String)>,
-    ) {
-        let Some(state) = self.state.as_mut() else {
-            return;
-        };
-        if state.active_save_tab == Some(tab) {
-            state.active_save_tab = None;
-        }
-        match outcome {
-            Ok(()) => {
-                state.current_save_started = None;
-                if state.save_origin == Some(SaveOrigin::SaveAllFromModal) {
-                    state.saves_completed += 1;
-                    if state.save_queue.is_empty() {
-                        state.save_origin = None;
-                    }
-                } else {
-                    state.save_origin = None;
-                }
-            }
-            Err((kind, detail)) => {
-                self.fail_save(SaveProblem {
-                    document,
-                    kind,
-                    detail,
-                });
-            }
-        }
-    }
-
-    fn fail_save(&mut self, problem: SaveProblem) {
-        if let Some(state) = self.state.as_mut() {
-            state.save_queue.clear();
-            state.active_save_tab = None;
-            state.awaiting_save_as = None;
-            state.save_origin = None;
-            state.current_save_started = None;
-            state.forms_acknowledged = false;
-            state.discard_acknowledged = false;
-            state.error = Some(CloseError::Save(problem));
-            state.modal_shown = true;
-        }
-    }
-
-    pub(crate) fn on_operation_finished(&mut self, kind: OperationKind, failed: Option<String>) {
-        let Some(state) = self.state.as_mut() else {
-            return;
-        };
-        state.waiting_for_operation = false;
-        if let Some(detail) = failed {
-            state.error = Some(CloseError::OperationFailed { kind, detail });
-            state.modal_shown = true;
-        }
-    }
-
-    pub(crate) fn acknowledge_discard_or_close(&mut self) {
-        if let Some(state) = self.state.as_mut() {
-            if matches!(state.error, Some(CloseError::LastTabsFailed(_))) {
-                state.last_tabs_acknowledged = true;
-            }
-            state.forms_acknowledged = true;
-            state.discard_acknowledged = true;
-            state.error = None;
-        }
-    }
-
-    pub(crate) fn request_close_without_waiting(&mut self) {
-        if let Some(state) = self.state.as_mut() {
-            state.forced_exit_without_waiting = true;
-        }
-    }
-
-    /// Record a failure writing the open-tabs file on exit.
-    ///
-    /// Returns `true` if exit should stay open and show the error in the close
-    /// modal (first normal failure); returns `false` if exit should proceed
-    /// anyway (second attempt or "Close without waiting").
-    pub(crate) fn hold_for_last_tabs_error(&mut self, mode: ExitMode, detail: String) -> bool {
-        if mode == ExitMode::WithoutWaiting {
+        active: &mut Sessions,
+        creates: &mut Creates,
+        input: &mut ferritecad_ui::ViewportInput,
+    ) -> bool {
+        if self.quitting() {
             return false;
         }
-        let state = self
-            .state
-            .get_or_insert_with(|| CloseState::new(Instant::now()));
-        if state.last_tabs_acknowledged || state.last_tabs_error_seen {
-            return false;
+        if let Some(id) = self.form_close_id() {
+            self.cancel_form_close(active, id, &mut creates.sketch);
         }
-        state.last_tabs_error_seen = true;
-        state.forms_acknowledged = true;
-        state.discard_acknowledged = true;
-        state.error = Some(CloseError::LastTabsFailed(detail));
-        state.modal_shown = true;
-        self.last_plan_visible = true;
+        self.cancel_switch();
+        active.release_for_quit();
+        creates.dismiss_open_over_new();
+        creates.sketch.cancel_gestures();
+        input.handle(ferritecad_ui::ViewportEvent::GestureCancelled, false);
+        self.close = Some(Close::new(Instant::now()));
         true
     }
 
-    #[cfg(test)]
-    pub(crate) fn set_requested_at_for_test(&mut self, at: Instant) {
-        if let Some(state) = self.state.as_mut() {
-            state.requested_at = at;
-            if state.current_save_started.is_some() {
-                state.current_save_started = Some(at);
+    pub(crate) fn answer_close(&mut self, action: Action, plan: &Plan) {
+        let Some(close) = &mut self.close else { return };
+        match (action, plan) {
+            (Action::Cancel, _) => self.close = None,
+            (Action::CloseWhenFinished, Plan::Operation { .. }) => close.waiting = true,
+            (Action::CloseWithoutWaiting, Plan::Saving { offer_at: None, .. }) => {
+                close.exit = Some(ExitMode::WithoutWaiting);
+            }
+            (Action::SaveAll, Plan::Review { documents, .. }) if !documents.is_empty() => {
+                close.error = None;
+                close.saving = Some(documents.len());
+            }
+            (Action::Close | Action::DiscardAll, Plan::Review { .. }) => {
+                close.exit = Some(ExitMode::Decided);
+            }
+            _ => {}
+        }
+    }
+
+    pub(crate) fn end_window_quit(
+        &mut self,
+        active: &mut Sessions,
+        restores: &mut crate::restores::Restores,
+        mode: ExitMode,
+        lang: Language,
+    ) -> bool {
+        if self.close.is_none() {
+            return false;
+        }
+        if let Some(folder) = restores.folder()
+            && let Err(error) = folder.publish(&self.saved_set(active))
+        {
+            crate::journal::report(format_args!(
+                "ferritecad: the list of open files was not kept: {error}"
+            ));
+            if mode == ExitMode::Decided && restores.publication_failed() {
+                self.close
+                    .as_mut()
+                    .expect("closing")
+                    .failed(phrases::close_last_tabs_failed(lang, &error.to_string()));
+                return false;
+            }
+        }
+        if mode == ExitMode::Decided {
+            self.decide_exit(active);
+        }
+        self.close = None;
+        true
+    }
+
+    pub(crate) fn saved(
+        &mut self,
+        active: &mut Sessions,
+        address: sessions::Address,
+        result: Result<ferritecad_jobs::Saved, ferritecad_jobs::SaveFailure>,
+        lang: Language,
+    ) -> Option<sessions::SaveReport> {
+        let tab = self.session_mut(active, address.tab)?;
+        let failure = result.as_ref().err().map(|e| (e.kind, e.error.to_string()));
+        let report = tab.finish_save(address, result)?;
+        let name = tab.name().unwrap_or_default();
+        if let Some((kind, detail)) = failure
+            && let Some(close) = &mut self.close
+        {
+            close.failed(phrases::close_save_failed(
+                lang,
+                &phrases::display_tab_name(lang, &name),
+                kind,
+                &detail,
+            ));
+        }
+        Some(report)
+    }
+}
+
+/// Translate before routing input to Drawing or a manual path. AppKit sends
+/// the same event for Command-Q and the Dock menu.
+pub(crate) fn window_request(event: &winit::event::WindowEvent) -> Option<AppEvent> {
+    matches!(event, winit::event::WindowEvent::CloseRequested).then_some(AppEvent::QuitRequested)
+}
+
+pub(crate) fn dismiss_transient(
+    dialogs: &mut crate::dialogs::Dialogs,
+    restores: &mut crate::restores::Restores,
+    loads: &mut crate::Loads,
+    recoveries: &mut crate::recoveries::Recoveries,
+    exports: &mut Exports,
+) {
+    *dialogs = Default::default();
+    restores.cancel();
+    loads.cancel_current();
+    recoveries.abandon();
+    exports.dismiss_settings();
+}
+
+pub(crate) fn stop_operation(
+    active: &mut Sessions,
+    creates: &mut Creates,
+    exports: &mut Exports,
+    input: &mut ferritecad_ui::ViewportInput,
+) -> Option<sessions::Address> {
+    if creates.running_started().is_some() {
+        creates.abandon_for_close(input);
+    } else if exports.started().is_some() {
+        exports::leave_document(exports, input);
+    } else if active
+        .current_work()
+        .is_some_and(|(kind, _)| operation(kind).is_some())
+    {
+        return active.abandon();
+    }
+    None
+}
+
+impl App {
+    fn close_language(&self) -> Language {
+        self.live
+            .as_ref()
+            .map_or(Language::English, |live| Language::of(&live.egui))
+    }
+
+    pub(crate) fn request_quit(&mut self, event_loop: &ActiveEventLoop) {
+        if let Some(live) = &self.live {
+            live.window.set_minimized(false);
+            live.window.focus_window();
+        }
+        if self
+            .tabs
+            .begin_close(&mut self.sessions, &mut self.creates, &mut self.input)
+        {
+            self.model_confirmation = None;
+            self.model_menu = None;
+            dismiss_transient(
+                &mut self.dialogs,
+                &mut self.restores,
+                &mut self.loads,
+                &mut self.recoveries,
+                &mut self.exports,
+            );
+        }
+        self.advance_close(event_loop);
+        self.request_frame_now(event_loop);
+    }
+
+    pub(crate) fn advance_close(&mut self, event_loop: &ActiveEventLoop) -> Option<Plan> {
+        if event_loop.exiting() {
+            return None;
+        }
+        let lang = self.close_language();
+        loop {
+            let plan = plan_close(
+                &self.tabs,
+                &self.sessions,
+                &self.creates,
+                &self.exports,
+                self.drawing.as_ref(),
+                lang,
+                Instant::now(),
+            )?;
+            match plan {
+                Plan::SaveNext(id) => {
+                    let session = self.tabs.session(&self.sessions, id)?;
+                    if session.untitled() {
+                        self.tabs.close.as_mut()?.path = Some(id);
+                        if !self.choose_save_as_path(None) {
+                            self.abort_save_path();
+                        }
+                    } else if !self.start_save_for(id, SaveTarget::InPlace, None) {
+                        self.abort_save_path();
+                    }
+                }
+                Plan::Exit(mode) => {
+                    if let Some(live) = &mut self.live {
+                        live.normal_bounds.observe(&live.window);
+                        live.window.set_visible(false);
+                    }
+                    if self
+                        .tabs
+                        .end_window_quit(&mut self.sessions, &mut self.restores, mode, lang)
+                    {
+                        event_loop.exit();
+                        return None;
+                    }
+                    if let Some(live) = &self.live {
+                        live.window.set_visible(true);
+                    }
+                }
+                _ => return Some(plan),
             }
         }
     }
 
-    #[cfg(test)]
-    pub(crate) fn error(&self) -> Option<&CloseError> {
-        self.state.as_ref().and_then(|s| s.error.as_ref())
+    pub(crate) fn close_frame(
+        &mut self,
+        event_loop: &ActiveEventLoop,
+        plan: &Plan,
+        action: Action,
+    ) {
+        if action != Action::None {
+            self.answer_close(event_loop, action, plan);
+        } else {
+            match plan {
+                Plan::Path => {
+                    self.path_frame();
+                    if self.input.take_redraw() {
+                        self.request_frame_now(event_loop);
+                    }
+                }
+                Plan::Grace(at)
+                | Plan::Saving {
+                    offer_at: Some(at), ..
+                } => self.request_frame_at(event_loop, *at),
+                _ => {}
+            }
+        }
+    }
+
+    pub(crate) fn answer_close(
+        &mut self,
+        event_loop: &ActiveEventLoop,
+        action: Action,
+        plan: &Plan,
+    ) {
+        if action == Action::StopAndClose && matches!(plan, Plan::Operation { .. }) {
+            if let Some(address) = stop_operation(
+                &mut self.sessions,
+                &mut self.creates,
+                &mut self.exports,
+                &mut self.input,
+            ) {
+                self.finish_parameters(address, false);
+                self.checkpoint_naming = None;
+            }
+        } else {
+            self.tabs.answer_close(action, plan);
+        }
+        self.advance_close(event_loop);
+        self.request_frame_now(event_loop);
+    }
+
+    pub(crate) fn abort_save_path(&mut self) {
+        if !self
+            .tabs
+            .close
+            .as_ref()
+            .is_some_and(|close| close.path.is_some())
+        {
+            return;
+        }
+        if let Some(reason) = self.dialogs.failure() {
+            self.save_refused(reason.to_owned());
+        } else {
+            self.tabs.close = None;
+        }
+    }
+
+    fn save_refused(&mut self, reason: String) {
+        let lang = self.close_language();
+        if self.tabs.quitting() {
+            let id = self.save_tab();
+            let name = self
+                .tabs
+                .session(&self.sessions, id)
+                .and_then(Sessions::name);
+            let name = name.unwrap_or_default();
+            self.tabs
+                .close
+                .as_mut()
+                .expect("closing")
+                .failed(phrases::close_save_failed(
+                    lang,
+                    &phrases::display_tab_name(lang, &name),
+                    SaveFailureKind::Failed,
+                    &reason,
+                ));
+        }
+        self.sessions.status = reason;
+        self.input.request_redraw();
+    }
+
+    pub(crate) fn save_tab(&self) -> TabId {
+        self.tabs
+            .close
+            .as_ref()
+            .and_then(|close| close.path)
+            .unwrap_or(self.sessions.tab())
+    }
+
+    pub(crate) fn start_save_for(
+        &mut self,
+        id: TabId,
+        target: SaveTarget,
+        after: Option<sessions::Continuation>,
+    ) -> bool {
+        if let SaveTarget::As(path) | SaveTarget::Replace(path) = &target {
+            if let Some(reason) = self.tabs.save_as_refusal_for(&self.sessions, id, path) {
+                self.save_refused(reason);
+                return false;
+            }
+            if self.tabs.order().iter().any(|&tab| {
+                self.tabs
+                    .session(&self.sessions, tab)
+                    .and_then(Sessions::private_directory)
+                    .is_some_and(|dir| ferritecad_jobs::is_inside(dir, path))
+            }) {
+                self.save_refused(
+                    tr!(
+                        self.close_language(),
+                        "Choose a folder outside the temporary working directory."
+                    )
+                    .to_owned(),
+                );
+                return false;
+            }
+        }
+        let proxy = self.proxy.clone();
+        let started = self
+            .tabs
+            .session_mut(&mut self.sessions, id)
+            .and_then(|session| {
+                session.begin_save(target, after, |plan, generation, cancel| {
+                    sessions::spawn_save(plan, cancel.clone(), move |result| {
+                        let _ = proxy.send_event(AppEvent::Saved {
+                            generation,
+                            result: Box::new(result),
+                        });
+                    })
+                })
+            });
+        if started.is_some() {
+            if let Some(close) = &mut self.tabs.close {
+                close.path = None;
+            }
+        } else {
+            self.save_refused(tr!(self.close_language(), "Could not start saving.").to_owned());
+        }
+        self.input.request_redraw();
+        started.is_some()
+    }
+
+    pub(crate) fn finish_window_save(
+        &mut self,
+        address: sessions::Address,
+        result: Result<ferritecad_jobs::Saved, ferritecad_jobs::SaveFailure>,
+    ) {
+        let lang = self.close_language();
+        if let Some(report) = self.tabs.saved(&mut self.sessions, address, result, lang) {
+            if report.published {
+                self.recent.remember(
+                    self.tabs
+                        .session(&self.sessions, address.tab)
+                        .and_then(Sessions::logical_path),
+                );
+                self.refresh_title();
+            }
+            if let Some(next) = report.continuation {
+                self.continue_with(next);
+            } else if let Some(id) = self.tabs.form_close_id() {
+                self.return_close_form(id);
+            }
+        }
     }
 }

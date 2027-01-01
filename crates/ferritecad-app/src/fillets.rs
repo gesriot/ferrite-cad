@@ -293,10 +293,8 @@ impl Editor {
         else {
             return false;
         };
-        let variable = Variable::from_saved(
-            fillet.variable.as_ref(),
-            source.sketch_units.length_unit(),
-        );
+        let variable =
+            Variable::from_saved(fillet.variable.as_ref(), source.sketch_units.length_unit());
         let typed = crate::quantity::text(&choice.expression, source.sketch_units.length_unit());
         self.radius = Some(RadiusDraft {
             picker: crate::edge_selection::Picker::new(

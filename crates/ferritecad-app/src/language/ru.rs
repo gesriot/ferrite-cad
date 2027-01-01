@@ -118,6 +118,10 @@ pub(crate) const CATALOG: &[(&str, &str)] = &[
     ),
     ("Choose a DXF outline", "Выберите контур DXF"),
     (
+        "Choose a folder outside the temporary working directory.",
+        "Выберите папку вне временного рабочего каталога.",
+    ),
+    (
         "Choose a material in Details to calculate mass.",
         "Выберите материал в «Сведениях» для расчёта массы.",
     ),
@@ -244,6 +248,7 @@ pub(crate) const CATALOG: &[(&str, &str)] = &[
         "Сместить цепочку на заданное расстояние.",
     ),
     ("Copy…", "Копия…"),
+    ("Could not start saving.", "Не удалось начать сохранение."),
     ("Create", "Создать"),
     ("Create a document.", "Создать документ."),
     (
@@ -358,6 +363,7 @@ pub(crate) const CATALOG: &[(&str, &str)] = &[
     ),
     ("Equal", "Равенство"),
     ("Examples", "Примеры"),
+    ("Export", "Экспорт"),
     ("Export 3MF…", "Экспорт 3MF…"),
     ("Export DXF", "Экспорт DXF"),
     ("Export DXF…", "Экспорт DXF…"),

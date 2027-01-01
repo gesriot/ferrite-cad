@@ -81,11 +81,6 @@ impl Settings {
     fn is_draft(&self) -> bool {
         matches!(self, Self::Draft(_))
     }
-    fn input_state(&self) -> String {
-        let faces: Vec<_> = self.faces.iter().map(|f| f.reference.meaning).collect();
-        format!("{faces:?}|{}|{:?}", self.dimension, self.settings)
-    }
-
     fn unchanged(&self) -> bool {
         match self {
             Self::Shell { saved, direction } => saved == direction,

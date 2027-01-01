@@ -76,7 +76,7 @@ impl Ui {
                 open_over_new: None,
                 closing_form: false,
                 close_form: None,
-                quit_new: None,
+                close_window: None,
                 created: None,
                 reopen: Default::default(),
                 recovery: Default::default(),

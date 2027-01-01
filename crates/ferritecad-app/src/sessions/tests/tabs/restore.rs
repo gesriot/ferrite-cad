@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! §30R: the last window's saved files, kept at the end of a Quit and reopened at
-//! the next start. Through the window's own owners — the Quit pass (`Tabs`,
-//! `begin_window_quit`, `end_window_quit`), each tab's `Sessions`, the descriptor's
+//! the next start. Through the window owners,
 //! `last_tabs::Folder`, `Restores` and its `step`, the reading's `Loads`, the
 //! arrival statement `present` and the predicates the buttons and handlers share —
 //! without a graphics device.
@@ -11,8 +10,8 @@ use crate::exports::Exports;
 use crate::last_tabs::{Folder, LastTabs};
 use crate::recoveries::Recoveries;
 use crate::restores::{Outcome, Restores, Step};
-use crate::{LoadGeneration, Loads, ProgressRelay, QuitEnd};
-use ferritecad_ui::{NewChoice, PointerButton, ViewportEvent};
+use crate::{LoadGeneration, Loads, ProgressRelay};
+use ferritecad_ui::{PointerButton, ViewportEvent};
 
 impl Window {
     /// `App::start_reading`: a reading of `path`, numbered by the window's `Loads`.
@@ -131,34 +130,6 @@ impl Window {
         }
     }
 
-    /// `end_window_quit` with this window's own form state.
-    pub(super) fn end_quit(&mut self, restores: &mut Restores) -> QuitEnd {
-        let form = crate::form_open(&self.creates.sketch);
-        crate::end_window_quit(&mut self.tabs, &mut self.sessions, form, restores)
-    }
-
-    /// `begin_window_quit` with nothing else running.
-    pub(crate) fn begin_quit(&mut self) -> bool {
-        crate::begin_window_quit(
-            &mut self.tabs,
-            &mut self.sessions,
-            &self.creates,
-            &Loads::default(),
-            &Exports::default(),
-            &self.input,
-        )
-    }
-
-    /// Shows hidden `tab` for the Quit pass (`After::Quit`), as the window does.
-    pub(super) fn show_for_quit(&mut self, tab: TabId) {
-        let (generation, rx) = self.begin_switch(tab, Some(After::Quit));
-        let (shown, after) = self
-            .deliver_switch(generation, wait(&rx), Ok(()))
-            .expect("awaited");
-        shown.expect("shown");
-        assert_eq!(after, Some(After::Quit));
-    }
-
     /// Leave the selected extrusion's distance exactly as typed, without Apply.
     fn type_height(&mut self, text: &str) {
         self.open_extrude_form();
@@ -191,14 +162,6 @@ fn logical(w: &Window, tab: TabId) -> PathBuf {
     sessions.logical_path().expect("named").to_path_buf()
 }
 
-/// Quit keeps the list of saved files only when the window really ends: a
-/// running worker, a form open on the shown tab or kept by a hidden one, Cancel,
-/// a refused Save As and New's set-aside forms each stop it and leave the earlier
-/// window's list byte for byte — also when the window's quit end is reached late.
-/// At the end: the row's order, a named tab answered Discard as its saved file,
-/// an Untitled saved during the pass under its new path, an Untitled discarded and
-/// a tab closed before Quit left out, the shown tab marked. The next start offers
-/// exactly that, and Reopen reads the files as saved (never the discarded model).
 #[test]
 fn quit_keeps_the_saved_files_only_when_the_window_really_ends() {
     let user = tempfile::tempdir().expect("user");
@@ -227,171 +190,27 @@ fn quit_keeps_the_saved_files_only_when_the_window_really_ends() {
     w.open(&c_file);
     let c = w.sessions.tab();
 
-    // Every tab clean, B keeps a form: the pass shows B and stops there. Once the
-    // form is closed nothing is left to ask — yet the Quit was given up, and a
-    // late end of the window publishes nothing and decides nothing.
     w.switch(b);
-    w.type_height("19");
-    w.switch(c);
-    assert!(w.begin_quit());
-    assert_eq!(w.tabs.quit_step(&w.sessions, false), QuitStep::Show(b));
-    w.show_for_quit(b);
-    assert_eq!(w.tabs.quit_step(&w.sessions, true), QuitStep::Form);
-    w.tabs.abort_quit();
-    w.creates.sketch.dismiss();
-    assert_eq!(w.tabs.quit_step(&w.sessions, false), QuitStep::Exit);
-    assert_eq!(w.end_quit(&mut restores), QuitEnd::NotEnded);
-    unchanged("a Quit given up at a form, the form since closed");
-    assert_eq!(w.tabs.order(), [a, b, c]);
-
+    w.type_height("19x");
     w.switch(a);
-    w.apply(14.0);
-    w.switch(c);
+    assert!(w.begin_quit());
+    assert!(matches!(w.plan(), Plan::Review { forms, .. } if forms.len() == 1));
+    w.stop_quit();
+    assert!(!w.end_quit(&mut restores));
+    unchanged("Cancel");
+    w.close(c).expect("close clean tab");
+    w.apply(14.);
+    w.switch(b);
+    let u1_file = user.path().join("u1.fcad");
     w.create(NewDocument::Empty).expect("Untitled");
+    assert!(w.save(SaveTarget::As(u1_file.clone())).published);
     let u1 = w.sessions.tab();
     w.create(NewDocument::Empty).expect("Untitled");
-    let u2 = w.sessions.tab();
-    // C closed before Quit: a clean hidden tab closes at once.
-    assert_eq!(w.close(c).expect("closed"), None);
-    assert_eq!(w.tabs.order(), [a, b, u1, u2]);
-    w.switch(a);
-
-    // A running worker holds Quit: nothing is published, even by a late end.
-    let running = w
-        .sessions
-        .begin_apply(|_, _, _| std::thread::spawn(|| {}))
-        .expect("an Apply");
-    assert!(!w.begin_quit());
-    assert_eq!(w.end_quit(&mut restores), QuitEnd::NotEnded);
-    unchanged("a running worker");
-    assert_eq!(
-        w.sessions.finish_apply(running, Err(CadError::Cancelled)),
-        Edited::Failed
-    );
-
-    // A saved-object form now offers a Quit decision (§30V).
-    w.type_height("2..6");
-    assert!(w.begin_quit());
-    w.tabs.abort_quit();
-    assert_eq!(w.end_quit(&mut restores), QuitEnd::NotEnded);
-    unchanged("an open form");
-    w.creates.sketch.dismiss();
-
-    // A hidden tab's form: the pass shows it and stops there, closing nothing.
-    w.switch(b);
-    w.type_height("19");
-    w.switch(a);
-    assert!(w.tabs.has_draft(b));
-    assert!(w.begin_quit());
-    assert_eq!(w.tabs.quit_step(&w.sessions, false), QuitStep::Ask);
-    assert_eq!(
-        w.sessions.replacing(Some(UnsavedChoice::Discard)),
-        Replace::Discarded
-    );
-    w.decide_quit();
-    assert_eq!(w.tabs.quit_step(&w.sessions, false), QuitStep::Show(b));
-    w.show_for_quit(b);
-    assert_eq!(w.tabs.quit_step(&w.sessions, true), QuitStep::Form);
-    w.tabs.abort_quit();
-    assert_eq!(w.end_quit(&mut restores), QuitEnd::NotEnded);
-    unchanged("a hidden tab's form");
-    assert_eq!(w.tabs.order(), [a, b, u1, u2]);
-    w.creates.sketch.dismiss();
-
-    // Cancel at a tab: the pass stops; a late end of the window publishes nothing.
-    w.switch(a);
-    assert!(w.begin_quit());
-    assert_eq!(w.tabs.quit_step(&w.sessions, false), QuitStep::Ask);
-    assert_eq!(
-        w.sessions.replacing(Some(UnsavedChoice::Cancel)),
-        Replace::Stay
-    );
-    w.tabs.abort_quit();
-    assert_eq!(w.end_quit(&mut restores), QuitEnd::NotEnded);
-    unchanged("Cancel");
-
-    // A Save As refused (an occupied name): the pass stops.
     w.switch(u1);
     assert!(w.begin_quit());
-    assert_eq!(w.tabs.quit_step(&w.sessions, false), QuitStep::Ask);
-    let occupied = user.path().join("occupied.fcad");
-    std::fs::write(&occupied, b"theirs").expect("occupied");
-    assert!(!w.save(SaveTarget::As(occupied.clone())).published);
-    w.tabs.abort_quit();
-    assert_eq!(w.end_quit(&mut restores), QuitEnd::NotEnded);
-    unchanged("a refused Save As");
-    assert_eq!(bytes(&occupied), b"theirs");
-
-    // New over a form sets it aside: §30W asks, and no LastTabs is published yet.
-    w.switch(a);
-    w.type_height("3");
-    assert!(crate::open_new(
-        &mut w.tabs,
-        &mut w.sessions,
-        &mut w.creates,
-        &mut w.input,
-        |creates, input| crate::ask_new(creates, &Loads::default(), &Exports::default(), input),
-    ));
-    assert!(w.tabs.has_aside());
-    assert!(w.begin_quit());
-    assert_eq!(w.tabs.quit_step(&w.sessions, false), QuitStep::New);
-    assert_eq!(w.end_quit(&mut restores), QuitEnd::NotEnded);
-    unchanged("New's set-aside forms");
-    let id = w.tabs.quit_new_question().expect("New question");
-    assert!(crate::answer_window_quit_new(
-        &mut w.tabs,
-        &mut w.sessions,
-        &mut w.creates,
-        &Loads::default(),
-        &Exports::default(),
-        &mut w.input,
-        id,
-        ferritecad_ui::CloseFormChoice::Back
-    ));
-    crate::creates::answer_form(&mut w.creates, &mut w.input, NewChoice::Cancel);
-    crate::end_new(&mut w.tabs, &mut w.sessions, &mut w.creates);
-    assert!(!w.tabs.has_aside());
-    w.creates.sketch.dismiss();
-
-    // The pass to its end, from U2: Discard U2 (Untitled), Discard A (named, its
-    // file as saved), Save As U1 during the pass. B is clean.
-    w.switch(u2);
-    assert!(w.begin_quit());
-    assert_eq!(w.tabs.quit_step(&w.sessions, false), QuitStep::Ask);
-    assert_eq!(
-        w.sessions.replacing(Some(UnsavedChoice::Discard)),
-        Replace::Discarded
-    );
     w.decide_quit();
-    assert_eq!(w.tabs.quit_step(&w.sessions, false), QuitStep::Show(a));
-    w.show_for_quit(a);
-    assert_eq!(
-        w.sessions.replacing(Some(UnsavedChoice::Discard)),
-        Replace::Discarded
-    );
-    w.decide_quit();
-    assert_eq!(w.tabs.quit_step(&w.sessions, false), QuitStep::Show(u1));
-    w.show_for_quit(u1);
-    let u1_file = user.path().join("u1.fcad");
-    let quit_id = w.tabs.ask_quit_model(&w.sessions).expect("model question");
-    let (tx, rx) = mpsc::channel();
-    let generation = w
-        .sessions
-        .begin_save(
-            SaveTarget::As(u1_file.clone()),
-            Some(Continuation::Quit(quit_id)),
-            |plan, _, cancel| spawn_save(plan, cancel.clone(), move |v| tx.send(v).expect("save")),
-        )
-        .expect("a save");
-    let report = w
-        .sessions
-        .finish_save(generation, wait(&rx))
-        .expect("answered");
-    assert_eq!(report.continuation, Some(Continuation::Quit(quit_id)));
-    assert!(w.tabs.decide_quit_model(&w.sessions, quit_id));
-    assert_eq!(w.tabs.quit_step(&w.sessions, false), QuitStep::Exit);
     unchanged("nothing is published before the end");
-    assert_eq!(w.end_quit(&mut restores), QuitEnd::Exit);
+    assert!(w.end_quit(&mut restores));
     let published = folder.read().expect("read").expect("a list");
     assert_eq!(
         published,
@@ -402,9 +221,8 @@ fn quit_keeps_the_saved_files_only_when_the_window_really_ends() {
     );
     assert_eq!(logical(&w, a), a_file);
     // The end of the window publishes once: a repeated end changes nothing.
-    w.tabs.abort_quit();
     let after = bytes(&folder.descriptor());
-    assert_eq!(w.end_quit(&mut restores), QuitEnd::NotEnded);
+    assert!(!w.end_quit(&mut restores));
     assert_eq!(bytes(&folder.descriptor()), after);
     assert_eq!(
         [&a_file, &b_file, &c_file].map(|f| bytes(f)),
@@ -484,7 +302,7 @@ fn an_empty_end_clears_the_offer_and_a_list_that_cannot_be_kept_stops_quit_once(
         Replace::Discarded
     );
     w.decide_quit();
-    assert_eq!(w.end_quit(&mut restores), QuitEnd::Exit);
+    assert!(w.end_quit(&mut restores));
     assert_eq!(folder.read().expect("read"), Some(LastTabs::default()));
     let next = offered(&folder);
     assert!(
@@ -508,14 +326,11 @@ fn an_empty_end_clears_the_offer_and_a_list_that_cannot_be_kept_stops_quit_once(
         Replace::Discarded
     );
     w.decide_quit();
-    let QuitEnd::Stay(reason) = w.end_quit(&mut restores) else {
-        panic!("the first failure keeps the window");
-    };
+    assert!(!w.end_quit(&mut restores));
     assert!(
-        reason.contains("could not be kept") && reason.contains("Quit again"),
-        "{reason}"
+        matches!(w.plan(), Plan::Review {error: Some(reason), ..} if reason.contains("Could not save the list"))
     );
-    assert!(!w.tabs.quitting(), "the pass stopped");
+    w.stop_quit();
     assert!(
         w.sessions.dirty() && w.tabs.order() == [a],
         "nothing closed or decided"
@@ -528,7 +343,7 @@ fn an_empty_end_clears_the_offer_and_a_list_that_cannot_be_kept_stops_quit_once(
         Replace::Discarded
     );
     w.decide_quit();
-    assert_eq!(w.end_quit(&mut restores), QuitEnd::Exit);
+    assert!(w.end_quit(&mut restores));
     assert_eq!(bytes(&blocked), b"a file");
     assert_eq!(height_of(&a_file), 12.0);
     w.sessions.stop_all();
@@ -840,11 +655,7 @@ fn stub_reopen_is_refused_at_the_picture_and_keeps_the_open_tab() {
     w.open(&x_file);
     let mut restores = Restores::new(Ok(folder.clone()));
     assert!(w.begin_quit());
-    assert_eq!(
-        w.end_quit(&mut restores),
-        QuitEnd::Exit,
-        "kept without a kernel"
-    );
+    assert!(w.end_quit(&mut restores), "kept without a kernel");
     assert_eq!(
         folder.read().expect("read").expect("a list").paths,
         std::slice::from_ref(&x_file)
@@ -898,7 +709,7 @@ fn mixed_reopen_with_occt_and_no_solver() {
     w.open(&b_file);
     let mut restores = Restores::new(Ok(folder.clone()));
     assert!(w.begin_quit());
-    assert_eq!(w.end_quit(&mut restores), QuitEnd::Exit);
+    assert!(w.end_quit(&mut restores));
     w.sessions.stop_all();
     w.tabs.stop_all();
     let mut w = Window::new(Drawn::Native, None);
@@ -983,7 +794,7 @@ fn recipe_on_owners(root: &Path) {
     w.apply(26.0);
     assert!(w.save(SaveTarget::InPlace).published);
     assert!(w.begin_quit());
-    assert_eq!(w.end_quit(&mut restores), QuitEnd::Exit);
+    assert!(w.end_quit(&mut restores));
     w.sessions.stop_all();
     w.tabs.stop_all();
     // The generator's `--between`: a copy of the list as the first window left it.
@@ -1008,7 +819,7 @@ fn recipe_on_owners(root: &Path) {
     );
     assert!(w.save(SaveTarget::InPlace).published);
     assert!(w.begin_quit());
-    assert_eq!(w.end_quit(&mut restores), QuitEnd::Exit);
+    assert!(w.end_quit(&mut restores));
     w.sessions.stop_all();
     w.tabs.stop_all();
 }
@@ -1293,7 +1104,10 @@ fn launch_journal_child() {
             );
             w.decide_quit();
             let end = w.end_quit(&mut restores);
-            assert_eq!(end == QuitEnd::Exit, ends, "{end:?}");
+            assert_eq!(end, ends);
+            if !ends {
+                w.stop_quit();
+            }
         }
         w.sessions.stop_all();
         w.tabs.stop_all();
@@ -1505,7 +1319,7 @@ fn first_view_fits_then_keeps_each_tab_on_switch_and_reopen() {
     w.switch(first);
     assert_eq!(*w.input.camera(), a_view);
     assert!(w.begin_quit());
-    assert_eq!(w.end_quit(&mut offered(&folder)), QuitEnd::Exit);
+    assert!(w.end_quit(&mut offered(&folder)));
     crate::window_size::test_bounds()
         .save(
             &folder,

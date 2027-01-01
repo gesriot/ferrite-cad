@@ -142,7 +142,12 @@ impl Editor {
         form.tools.clone_from(&c.tools);
         form.operation = c.operation;
         form.keep_tools = c.keep_tools;
-        form.initial = (form.body, form.tools.clone(), form.operation, form.keep_tools);
+        form.initial = (
+            form.body,
+            form.tools.clone(),
+            form.operation,
+            form.keep_tools,
+        );
         self.blocked = Some("Preparing the model before this feature…".into());
         true
     }

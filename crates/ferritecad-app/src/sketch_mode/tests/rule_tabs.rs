@@ -365,8 +365,8 @@ fn cancelled(kind: Rules) {
     ui.settle(&mut w);
     assert_eq!((snapshot(&w), picture(&mut w, &ui)), before);
     assert!(w.begin_quit());
-    w.park_quit_form();
-    assert!(!w.creates.sketch.viewport.active());
+    assert!(w.creates.sketch.viewport.active());
+    assert!(matches!(w.plan(), crate::close_window::Plan::Review { .. }));
     w.stop_quit();
     ui.settle(&mut w);
     assert_eq!((snapshot(&w), picture(&mut w, &ui)), before);

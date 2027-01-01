@@ -315,7 +315,7 @@ impl App {
         );
         if !path.is_some_and(|p| self.start_file(entry.task, p, false)) {
             match after {
-                Some(sessions::Continuation::Quit(_)) => self.abort_quit(),
+                _ if self.tabs.quitting() => self.abort_save_path(),
                 Some(sessions::Continuation::CloseForm(id)) => self.return_close_form(id),
                 _ => {}
             }
@@ -389,6 +389,15 @@ mod tests {
             assert!(words.contains(&label), "{words:?}");
             assert!(words.contains(&"Cancel"));
             assert!(entry.result.is_none());
+            crate::close_window::dismiss_transient(
+                &mut dialogs,
+                &mut Default::default(),
+                &mut Default::default(),
+                &mut crate::recoveries::Recoveries::new(Err(ferritecad_types::CadError::Cancelled)),
+                &mut Default::default(),
+            );
+            assert!(!dialogs.active());
+            assert!(dialogs.failure().is_none());
         }
     }
 

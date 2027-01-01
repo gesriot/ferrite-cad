@@ -21,10 +21,7 @@ pub enum CloseWindowAction {
 #[derive(Debug, Clone, Copy)]
 pub enum CloseWindowPhase<'a> {
     /// A model, document-creation, or export operation is currently running.
-    Operation {
-        description: &'a str,
-        waiting: bool,
-    },
+    Operation { description: &'a str, waiting: bool },
     /// A Save or Save As is running.
     Saving {
         description: &'a str,
@@ -105,40 +102,40 @@ pub fn close_window_modal(
                 forms,
                 error,
             } => {
-                if let Some(message) = error {
-                    ui.add(
-                        egui::Label::new(
-                            egui::RichText::new(message).color(ui.visuals().error_fg_color),
-                        )
-                        .wrap(),
-                    );
-                    ui.add_space(6.0);
-                }
-                if !documents.is_empty() {
-                    let prompt = if documents.len() == 1 {
-                        ui_tr!(lang, "This document has unsaved changes:")
-                    } else {
-                        ui_tr!(lang, "These documents have unsaved changes:")
-                    };
-                    ui.add(egui::Label::new(prompt).wrap());
-                    ui.add_space(4.0);
-                    egui::ScrollArea::vertical()
-                        .max_height(180.0)
-                        .id_salt("close-window-unsaved-list")
-                        .show(ui, |ui| {
+                egui::ScrollArea::vertical()
+                    .max_height((ctx.content_rect().height() - 180.0).clamp(80.0, 340.0))
+                    .id_salt("close-window-review")
+                    .show(ui, |ui| {
+                        if let Some(message) = error {
+                            ui.add(
+                                egui::Label::new(
+                                    egui::RichText::new(message).color(ui.visuals().error_fg_color),
+                                )
+                                .wrap(),
+                            );
+                            ui.add_space(6.0);
+                        }
+                        if !documents.is_empty() {
+                            let prompt = if documents.len() == 1 {
+                                ui_tr!(lang, "This document has unsaved changes:")
+                            } else {
+                                ui_tr!(lang, "These documents have unsaved changes:")
+                            };
+                            ui.add(egui::Label::new(prompt).wrap());
+                            ui.add_space(4.0);
                             for doc in documents {
                                 ui.add(egui::Label::new(format!("• {doc}")).wrap());
                             }
-                        });
-                    if !forms.is_empty() {
-                        ui.add_space(6.0);
-                    }
-                }
-                if !forms.is_empty() {
-                    for line in forms {
-                        ui.add(egui::Label::new(line).wrap());
-                    }
-                }
+                            if !forms.is_empty() {
+                                ui.add_space(6.0);
+                            }
+                        }
+                        if !forms.is_empty() {
+                            for line in forms {
+                                ui.add(egui::Label::new(line).wrap());
+                            }
+                        }
+                    });
                 ui.add_space(10.0);
                 ui.horizontal_wrapped(|ui| {
                     if !documents.is_empty() {
@@ -224,15 +221,13 @@ mod tests {
         (output, action)
     }
 
-    fn click(
-        ctx: &egui::Context,
-        modal: CloseWindowModal<'_>,
-        label: &str,
-    ) -> CloseWindowAction {
+    fn click(ctx: &egui::Context, modal: CloseWindowModal<'_>, label: &str) -> CloseWindowAction {
+        // Let the modal measure itself and settle at its centred position.
+        render(ctx, Some(modal), Vec::new());
+        render(ctx, Some(modal), Vec::new());
         let (out, _) = render(ctx, Some(modal), Vec::new());
-        let pos = centre(&out, label).unwrap_or_else(|| {
-            panic!("button {label:?} not found in {:?}", texts(&out))
-        });
+        let pos = centre(&out, label)
+            .unwrap_or_else(|| panic!("button {label:?} not found in {:?}", texts(&out)));
         let (_, action) = render(
             ctx,
             Some(modal),
@@ -269,12 +264,18 @@ mod tests {
                 error: None,
             },
         };
-        assert_eq!(click(&ctx, single_modal, "Save"), CloseWindowAction::SaveAll);
+        assert_eq!(
+            click(&ctx, single_modal, "Save"),
+            CloseWindowAction::SaveAll
+        );
         assert_eq!(
             click(&ctx, single_modal, "Discard"),
             CloseWindowAction::DiscardAll
         );
-        assert_eq!(click(&ctx, single_modal, "Cancel"), CloseWindowAction::Cancel);
+        assert_eq!(
+            click(&ctx, single_modal, "Cancel"),
+            CloseWindowAction::Cancel
+        );
 
         let multi_modal = CloseWindowModal {
             phase: CloseWindowPhase::Review {

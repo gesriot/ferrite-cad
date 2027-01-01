@@ -229,6 +229,15 @@ impl WindowFrame {
             &w.sessions,
             &w.input,
         );
+        let close = crate::close_window::plan_close(
+            &w.tabs,
+            &w.sessions,
+            &w.creates,
+            exports,
+            None,
+            ferritecad_ui::Language::of(&self.ctx),
+            Instant::now(),
+        );
         let (form, sketch) = w.creates.forms();
         let sections = Sections {
             recent: &[],
@@ -245,7 +254,7 @@ impl WindowFrame {
             open_over_new: None,
             closing_form: false,
             close_form: None,
-            quit_new: None,
+            close_window: close.as_ref().and_then(crate::close_window::Plan::modal),
             created: None,
             reopen: Default::default(),
             recovery: Default::default(),

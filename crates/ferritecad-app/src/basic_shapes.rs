@@ -197,7 +197,11 @@ impl Editor {
             inputs,
             fields,
             position: ["0".into(), "0".into()],
-            initial: (SolidOperation::NewBody, Vec::new(), [String::new(), String::new()]),
+            initial: (
+                SolidOperation::NewBody,
+                Vec::new(),
+                [String::new(), String::new()],
+            ),
             centre,
             operation: SolidOperation::NewBody,
             grid: Snap::One,

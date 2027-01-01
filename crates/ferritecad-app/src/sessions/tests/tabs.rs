@@ -6,7 +6,10 @@
 //! (kernel-free) and, in the native gates, on Open CASCADE.
 
 use super::*;
-use crate::tabs::{After, CloseStep, MAX_TABS, Opening, QuitStep, TabId, Tabs};
+use crate::close_window::{ExitMode, Plan, plan_close};
+use ferritecad_ui::{CloseWindowAction as Action, Language};
+mod close_window;
+use crate::tabs::{After, CloseStep, MAX_TABS, Opening, TabId, Tabs};
 use ferritecad_document::CheckpointEntry;
 use ferritecad_jobs::{RecoveryRecorder, RecoveryStatus, RecoveryStore, SaveTarget};
 use ferritecad_ui::ViewportInput;
@@ -77,13 +80,6 @@ pub(crate) struct Window {
 }
 
 impl Window {
-    fn decide_quit(&mut self) {
-        let id = self
-            .tabs
-            .ask_quit_model(&self.sessions)
-            .expect("model question");
-        assert!(self.tabs.decide_quit_model(&self.sessions, id));
-    }
     pub(crate) fn new(drawn: Drawn, store: Option<&RecoveryStore>) -> Self {
         let mut input = ViewportInput::new();
         input.resize(800, 600);
@@ -722,103 +718,6 @@ fn closing_asks_only_about_unsaved_tabs_and_cancel_or_a_failed_save_keeps_the_ta
     assert!(refused.is_err());
     assert_eq!((w.sessions.tab(), w.tabs.count()), (b, 1));
     assert_eq!(w.scene.document, shown);
-}
-
-/// Quit asks about every unsaved tab in turn, the shown one first, each shown
-/// before it is asked. Cancel part way closes nothing and undoes nothing.
-#[test]
-fn quit_asks_every_unsaved_tab_in_turn_and_cancel_part_way_closes_nothing() {
-    let user = tempfile::tempdir().expect("user");
-    let a_file = user.path().join("a.fcad");
-    let b_file = user.path().join("b.fcad");
-    plate(&a_file, 12.0);
-    plate(&b_file, 15.0);
-    let store_root = tempfile::tempdir().expect("store");
-    let store = RecoveryStore::open(store_root.path()).expect("store");
-    let mut w = Window::new(Drawn::Mock, Some(&store));
-    w.open(&a_file);
-    let a = w.sessions.tab();
-    w.apply(21.0);
-    w.open(&b_file);
-    let b = w.sessions.tab();
-    w.create(NewDocument::Empty).expect("untitled");
-    let c = w.sessions.tab();
-    assert_eq!(w.tabs.order(), [a, b, c]);
-
-    // First pass: C (shown) Save As → published; A is next and is shown first;
-    // there Cancel stops the pass.
-    w.tabs.begin_quit();
-    assert_eq!(w.tabs.quit_step(&w.sessions, false), QuitStep::Ask);
-    let c_file = user.path().join("c.fcad");
-    let quit_id = w.tabs.ask_quit_model(&w.sessions).expect("model question");
-    let report = {
-        let (tx, rx) = mpsc::channel();
-        let generation = w
-            .sessions
-            .begin_save(
-                SaveTarget::As(c_file.clone()),
-                Some(Continuation::Quit(quit_id)),
-                |plan, _, cancel| {
-                    spawn_save(plan, cancel.clone(), move |v| tx.send(v).expect("save"))
-                },
-            )
-            .expect("a save");
-        w.sessions
-            .finish_save(generation, wait(&rx))
-            .expect("answered")
-    };
-    assert_eq!(report.continuation, Some(Continuation::Quit(quit_id)));
-    assert!(w.tabs.decide_quit_model(&w.sessions, quit_id));
-    assert_eq!(
-        w.tabs.quit_step(&w.sessions, false),
-        QuitStep::Show(a),
-        "B is clean"
-    );
-    let (generation, rx) = w.begin_switch(a, Some(After::Quit));
-    let (shown, after) = w
-        .deliver_switch(generation, wait(&rx), Ok(()))
-        .expect("awaited");
-    shown.expect("A is shown");
-    assert_eq!(after, Some(After::Quit));
-    assert_eq!(w.tabs.quit_step(&w.sessions, false), QuitStep::Ask);
-    assert_eq!(
-        w.sessions.replacing(Some(UnsavedChoice::Cancel)),
-        Replace::Stay
-    );
-    w.tabs.abort_quit();
-    // Nothing was closed; C stays saved; A is unsaved and still has its copy.
-    assert_eq!(w.tabs.order(), [a, b, c]);
-    assert!(w.sessions.dirty() && w.sessions.tab() == a);
-    assert!(!w.hidden(c).dirty());
-    assert!(c_file.exists());
-
-    // Second pass: Discard A. The tab stays open (and dirty) until the window
-    // actually ends; then every tab's crash copy goes.
-    w.tabs.begin_quit();
-    assert_eq!(w.tabs.quit_step(&w.sessions, false), QuitStep::Ask);
-    assert_eq!(
-        w.sessions.replacing(Some(UnsavedChoice::Discard)),
-        Replace::Discarded
-    );
-    w.decide_quit();
-    assert_eq!(w.tabs.quit_step(&w.sessions, false), QuitStep::Exit);
-    assert!(w.sessions.dirty(), "Discard acts only when the window ends");
-    // A pass Cancelled after Discard forgets that answer.
-    w.tabs.abort_quit();
-    w.tabs.begin_quit();
-    assert_eq!(w.tabs.quit_step(&w.sessions, false), QuitStep::Ask);
-    w.decide_quit();
-    assert_eq!(w.tabs.quit_step(&w.sessions, false), QuitStep::Exit);
-    settled(&w.sessions);
-    w.tabs.decide_exit(&mut w.sessions);
-    w.sessions.stop_all();
-    w.tabs.stop_all();
-    assert_eq!(
-        record_dirs(store_root.path()),
-        0,
-        "the person decided about every tab: no copy is kept"
-    );
-    assert_eq!(height_of(&a_file), 12.0, "Discard wrote nothing");
 }
 
 fn record_dirs(root: &Path) -> usize {
@@ -1860,109 +1759,15 @@ fn native_tabs_scenario_on_session_files_passes_the_comparator_and_its_controls(
     let next = w.close(untitled).expect("closed").expect("a neighbour");
     assert_eq!(next, b);
     w.switch(b);
-    // 10: Quit: B (shown) Save; A shown and asked; Cancel. Nothing closes.
-    w.tabs.begin_quit();
-    assert_eq!(w.tabs.quit_step(&w.sessions, false), QuitStep::Ask);
-    assert!(w.save(SaveTarget::InPlace).published);
-    assert_eq!(w.tabs.quit_step(&w.sessions, false), QuitStep::Show(a));
-    w.show_for_quit(a);
-    assert_eq!(w.tabs.quit_step(&w.sessions, false), QuitStep::Ask);
-    w.tabs.abort_quit();
+    assert!(w.begin_quit());
+    w.save_all();
+    assert_eq!(w.sessions.tab(), b);
     assert_eq!(w.tabs.order(), [a, b]);
-    // 11: Quit again: A Save; the window ends by the person's decision.
-    w.tabs.begin_quit();
-    assert!(w.save(SaveTarget::InPlace).published);
-    assert_eq!(w.tabs.quit_step(&w.sessions, false), QuitStep::Exit);
     w.tabs.decide_exit(&mut w.sessions);
     w.sessions.stop_all();
     w.tabs.stop_all();
     compare_with_controls(root);
     println!("\nFCAD_30O_SESSION_FILES_COMPARE_OK negative_controls=6 all_SQL_cells=true");
-}
-
-/// Native Quit and window-close enter through this same boundary, before the
-/// clean-document fast path. Neither an unaccepted form nor ongoing work may be
-/// discarded merely because the accepted model still matches the file on disk.
-#[test]
-fn quit_waits_for_open_forms_and_foreground_work_even_when_tabs_are_clean() {
-    let user = tempfile::tempdir().expect("user");
-    let file = user.path().join("clean.fcad");
-    plate(&file, 12.0);
-    let original = std::fs::read(&file).expect("source");
-    for held in ["new", "load", "session", "switch"] {
-        let mut w = Window::new(Drawn::Mock, None);
-        w.open(&file);
-        let tab = w.sessions.tab();
-        let current = w.sessions.export_path().expect("accepted");
-        let mut creates = crate::creates::Creates::default();
-        let mut loads = crate::Loads::default();
-        let exports = crate::exports::Exports::default();
-        match held {
-            "new" => assert!(crate::creates::open_form(&mut creates, &mut w.input)),
-            "load" => {
-                loads.open(
-                    Some(&file),
-                    Arc::new(crate::ProgressRelay::default()),
-                    |_, _| std::thread::spawn(|| {}),
-                );
-            }
-            "session" => {
-                assert!(
-                    w.sessions
-                        .begin_apply(|_, _, _| std::thread::spawn(|| {}))
-                        .is_some()
-                );
-            }
-            _ => assert!(w.sessions.hold_switch(41)),
-        }
-        assert!(!w.sessions.dirty(), "the accepted model is clean");
-        let begun = crate::begin_window_quit(
-            &mut w.tabs,
-            &mut w.sessions,
-            &creates,
-            &loads,
-            &exports,
-            &w.input,
-        );
-        if held == "new" {
-            assert!(begun, "§30W asks before discarding idle New");
-            assert_eq!(w.tabs.quit_step(&w.sessions, false), QuitStep::New);
-            let id = w.tabs.quit_new_question().expect("New question");
-            assert!(crate::answer_window_quit_new(
-                &mut w.tabs,
-                &mut w.sessions,
-                &mut creates,
-                &loads,
-                &exports,
-                &mut w.input,
-                id,
-                ferritecad_ui::CloseFormChoice::Back
-            ));
-            assert!(creates.form().is_some(), "Back lost idle New");
-        } else {
-            assert!(!begun, "Quit must keep an open {held}");
-            assert!(
-                !w.tabs.quitting(),
-                "a blocked Quit entered its clean fast path"
-            );
-            assert!(w.sessions.status.contains("before quitting"));
-        }
-        assert_eq!(w.sessions.tab(), tab);
-        assert_eq!(w.sessions.export_path().as_ref(), Some(&current));
-        assert_eq!(std::fs::read(&file).expect("unchanged"), original);
-        loads.stop_all();
-    }
-    let mut w = Window::new(Drawn::Mock, None);
-    w.open(&file);
-    assert!(crate::begin_window_quit(
-        &mut w.tabs,
-        &mut w.sessions,
-        &crate::creates::Creates::default(),
-        &crate::Loads::default(),
-        &crate::exports::Exports::default(),
-        &w.input,
-    ));
-    assert_eq!(w.tabs.quit_step(&w.sessions, false), QuitStep::Exit);
 }
 
 /// Cancelling a switch must invalidate it immediately, not only when another

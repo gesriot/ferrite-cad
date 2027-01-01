@@ -555,45 +555,18 @@ fn close_and_quit_keep_an_open_form_even_over_a_clean_model() {
     assert_eq!(w.tabs.count(), 2, "nothing closed");
     assert_eq!(w.distance_draft(), Some((feature, "21")));
 
-    // Quit over clean tabs: the shown form refuses it; a hidden one stops the
-    // pass once its tab is shown. Nothing is closed and nothing is applied.
-    let quit = |w: &mut Window| {
-        crate::begin_window_quit(
-            &mut w.tabs,
-            &mut w.sessions,
-            &w.creates,
-            &Loads::default(),
-            &Exports::default(),
-            &w.input,
-        )
-    };
-    assert!(quit(&mut w), "Quit offers the shown saved-object form");
-    w.tabs.abort_quit();
-    w.round(b);
-    assert!(quit(&mut w));
-    assert_eq!(w.tabs.quit_step(&w.sessions, form(&w)), QuitStep::Show(a));
-    let (generation, rx) = w.begin_switch(a, Some(After::Quit));
-    let loaded = wait(&rx);
-    let (outcome, after) = w
-        .deliver_switch(generation, loaded, Ok(()))
-        .expect("awaited");
-    outcome.expect("shown");
-    assert_eq!(after, Some(After::Quit));
-    assert_eq!(w.tabs.quit_step(&w.sessions, form(&w)), QuitStep::Form);
-    w.tabs.abort_quit();
-    assert_eq!(w.tabs.count(), 2);
-    assert_eq!(w.distance_draft(), Some((feature, "21")));
-    assert_eq!(height_in(&w.sessions), 12.0, "nothing was applied");
-
-    // An unsaved tab answered Discard does not end the pass before a clean tab
-    // whose form is hidden.
+    assert!(w.begin_quit());
+    assert!(matches!(w.plan(), Plan::Review {forms, ..} if forms.len() == 1));
+    w.stop_quit();
     w.round(b);
     w.apply(19.0);
-    assert!(quit(&mut w));
-    assert_eq!(w.tabs.quit_step(&w.sessions, form(&w)), QuitStep::Ask);
-    w.decide_quit();
-    assert_eq!(w.tabs.quit_step(&w.sessions, form(&w)), QuitStep::Show(a));
-    w.tabs.abort_quit();
+    assert!(w.begin_quit());
+    assert!(
+        matches!(w.plan(), Plan::Review {forms, documents, ..} if forms.len() == 1 && documents.len() == 1)
+    );
+    w.stop_quit();
+    assert_eq!(w.sessions.tab(), b);
+    assert_eq!(w.tabs.count(), 2);
 
     // The form done (Cancel), A closes, and takes only its own files with it.
     w.round(a);
@@ -1601,32 +1574,10 @@ fn native_tab_drafts_scenario_on_session_files_passes_the_comparator_and_its_con
         root,
         "b-unsaved",
     );
-    // 10: Quit: B asked → Save; A shown; its open form stops the pass.
-    let form = |w: &Window| crate::form_open(&w.creates.sketch);
-    let quit = |w: &mut Window| {
-        crate::begin_window_quit(
-            &mut w.tabs,
-            &mut w.sessions,
-            &w.creates,
-            &Loads::default(),
-            &Exports::default(),
-            &w.input,
-        )
-    };
-    assert!(quit(&mut w));
-    assert_eq!(w.tabs.quit_step(&w.sessions, form(&w)), QuitStep::Ask);
-    assert!(w.save(SaveTarget::InPlace).published);
-    assert_eq!(w.tabs.quit_step(&w.sessions, form(&w)), QuitStep::Show(a));
-    w.show_for_quit(a);
-    assert_eq!(w.tabs.quit_step(&w.sessions, form(&w)), QuitStep::Form);
-    w.tabs.abort_quit();
+    assert!(w.begin_quit());
+    assert!(matches!(w.plan(), Plan::Review {forms, ..} if !forms.is_empty()));
+    w.save_all();
     assert_eq!(w.tabs.order(), [a, b]);
-    // 11: Cancel A's form; Quit: A asked → Save; the window ends.
-    w.creates.sketch.dismiss();
-    assert!(quit(&mut w));
-    assert_eq!(w.tabs.quit_step(&w.sessions, form(&w)), QuitStep::Ask);
-    assert!(w.save(SaveTarget::InPlace).published);
-    assert_eq!(w.tabs.quit_step(&w.sessions, form(&w)), QuitStep::Exit);
     w.tabs.decide_exit(&mut w.sessions);
     w.sessions.stop_all();
     w.tabs.stop_all();

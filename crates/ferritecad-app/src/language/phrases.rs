@@ -577,11 +577,7 @@ pub(crate) fn object_prefix(lang: Language, prefix: &str) -> &str {
     }
 }
 
-pub(crate) fn close_form_will_close(
-    lang: Language,
-    form: &str,
-    document: Option<&str>,
-) -> String {
+pub(crate) fn close_form_will_close(lang: Language, form: &str, document: Option<&str>) -> String {
     match (lang, document) {
         (Language::English, None) => format!("The {form} form will close without applying."),
         (Language::English, Some(doc)) => {
@@ -649,13 +645,6 @@ pub(crate) fn close_operation_running(lang: Language, operation: &str) -> String
     }
 }
 
-pub(crate) fn close_operation_failed(lang: Language, operation: &str, detail: &str) -> String {
-    match lang {
-        Language::English => format!("Operation \"{operation}\" failed: {detail}"),
-        Language::Russian => format!("Операция «{operation}» завершилась с ошибкой: {detail}"),
-    }
-}
-
 pub(crate) fn close_saving_status(
     lang: Language,
     document: &str,
@@ -667,7 +656,9 @@ pub(crate) fn close_saving_status(
         }
         (Language::English, _) => format!("Saving {document}… closing when done."),
         (Language::Russian, Some((current, total))) if total > 1 => {
-            format!("Сохранение «{document}» ({current} из {total})… окно закроется после завершения.")
+            format!(
+                "Сохранение «{document}» ({current} из {total})… окно закроется после завершения."
+            )
         }
         (Language::Russian, _) => {
             format!("Сохранение «{document}»… окно закроется после завершения.")
@@ -693,7 +684,9 @@ pub(crate) fn close_save_failed(
             format!("Could not save {document}: the file is busy in another process. Try again.")
         }
         (Language::Russian, SaveFailureKind::Busy) => {
-            format!("Не удалось сохранить «{document}»: файл занят другим процессом. Попробуйте снова.")
+            format!(
+                "Не удалось сохранить «{document}»: файл занят другим процессом. Попробуйте снова."
+            )
         }
         (Language::English, SaveFailureKind::Occupied) => {
             format!("Could not save {document}: a file already exists at that path.")
@@ -701,9 +694,9 @@ pub(crate) fn close_save_failed(
         (Language::Russian, SaveFailureKind::Occupied) => {
             format!("Не удалось сохранить «{document}»: по этому пути уже есть файл.")
         }
-        (Language::English, SaveFailureKind::Unwritable) => format!(
-            "Could not save {document}: the file is read-only or cannot be replaced."
-        ),
+        (Language::English, SaveFailureKind::Unwritable) => {
+            format!("Could not save {document}: the file is read-only or cannot be replaced.")
+        }
         (Language::Russian, SaveFailureKind::Unwritable) => format!(
             "Не удалось сохранить «{document}»: файл доступен только для чтения или не может быть заменён."
         ),
@@ -724,9 +717,9 @@ pub(crate) fn close_save_failed(
 
 pub(crate) fn close_last_tabs_failed(lang: Language, detail: &str) -> String {
     match lang {
-        Language::English => format!(
-            "Could not save the list of open tabs: {detail}. Choose Close to exit anyway."
-        ),
+        Language::English => {
+            format!("Could not save the list of open tabs: {detail}. Choose Close to exit anyway.")
+        }
         Language::Russian => format!(
             "Не удалось сохранить список открытых вкладок: {detail}. Нажмите «Закрыть», чтобы выйти всё равно."
         ),

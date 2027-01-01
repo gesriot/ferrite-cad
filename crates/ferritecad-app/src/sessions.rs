@@ -80,8 +80,6 @@ impl std::ops::Add<u64> for Address {
 /// Open, New and Recover add a tab and ask nothing; only closing does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Continuation {
-    /// Close the window (the Quit pass goes on to the next unsaved tab).
-    Quit(crate::tabs::QuitId),
     /// Close this tab.
     Close,
     /// §30U: continue only this confirmed form Close attempt.
@@ -362,6 +360,17 @@ impl Sessions {
 
     pub(crate) fn dirty(&self) -> bool {
         self.session.as_ref().is_some_and(DocumentSession::is_dirty)
+    }
+
+    pub(crate) fn current_work(&self) -> Option<(Kind, std::time::Instant)> {
+        self.operation.as_ref().map(|op| (op.kind, op.started))
+    }
+
+    pub(crate) fn release_for_quit(&mut self) {
+        if self.reserved.is_some() {
+            self.cancel();
+        }
+        self.after_save = None;
     }
 
     pub(crate) fn busy(&self) -> bool {

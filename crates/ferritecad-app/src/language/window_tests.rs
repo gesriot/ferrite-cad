@@ -433,7 +433,7 @@ fn russian_first_screen_has_no_unexpected_latin_words() {
                 open_over_new: None,
                 closing_form: false,
                 close_form: None,
-                quit_new: None,
+                close_window: None,
                 created: None,
                 reopen: ferritecad_ui::ReopenPanel {
                     rows: &reopen_rows,

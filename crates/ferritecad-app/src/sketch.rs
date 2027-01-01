@@ -359,7 +359,10 @@ impl Editor {
         if let Some(handle) = self.parameters.cancel_and_take_worker() {
             handles.push(Box::new(handle));
         }
+        // Dropping the remaining sketch and import jobs signals their tokens.
+        *self = Self::default();
     }
+
     pub(crate) fn draw_choices(
         &mut self,
         ui: &mut egui::Ui,

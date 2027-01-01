@@ -338,7 +338,7 @@ pub(crate) const CATALOG: &[(&str, &str)] = &[
     ("Close", "Закрыть"),
     ("Close FerriteCAD", "Закрыть FerriteCAD"),
     ("Close when finished", "Дождаться и закрыть"),
-    ("Close without waiting", "Закрыть не дожидаясь"),
+    ("Close without waiting", "Закрыть без ожидания"),
     ("Collapse", "Свернуть"),
     ("Copy", "Копировать"),
     ("Copy definition", "Копировать описание"),

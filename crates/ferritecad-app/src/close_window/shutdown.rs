@@ -46,7 +46,9 @@ impl crate::App {
         self.sessions.shutdown(&mut workers);
         self.tabs.shutdown(&mut workers);
         self.creates.cancel_and_take_workers(&mut workers);
-        self.creates.sketch.cancel_workers_for_shutdown(&mut workers);
+        self.creates
+            .sketch
+            .cancel_workers_for_shutdown(&mut workers);
         if let Some(form) = &mut self.drawing
             && let Some(worker) = form.cancel_and_take_worker()
         {
@@ -84,6 +86,9 @@ mod tests {
         assert!(!wait_bounded(&workers, start + EXIT_WAIT_LIMIT));
         assert!(start.elapsed() < Duration::from_millis(2600));
         drop(send);
-        assert!(wait_bounded(&workers, Instant::now() + Duration::from_secs(1)));
+        assert!(wait_bounded(
+            &workers,
+            Instant::now() + Duration::from_secs(1)
+        ));
     }
 }

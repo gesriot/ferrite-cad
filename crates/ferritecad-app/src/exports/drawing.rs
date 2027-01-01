@@ -66,6 +66,23 @@ pub(crate) struct Form {
 }
 
 impl Form {
+    #[cfg(test)]
+    pub(crate) fn for_test() -> Self {
+        Self::new(
+            Source {
+                document: "part.fcad".into(),
+                alias: "part.fcad".into(),
+                lease: None,
+            },
+            Vec::new(),
+        )
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_scale_for_test(&mut self, scale: &str) {
+        self.scale = scale.to_owned();
+    }
+
     pub(crate) fn has_input(&self) -> bool {
         self.options != Options::default()
             || self.scale != "1:1"

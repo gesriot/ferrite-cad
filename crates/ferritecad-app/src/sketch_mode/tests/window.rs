@@ -822,17 +822,9 @@ fn mode_uses_existing_availability_tab_parking_close_and_quit_questions() {
             .cancel_form_close(&mut w.sessions, id, &mut w.creates.sketch)
     );
     assert_eq!(draft(&w).state, state);
-    w.tabs.begin_quit();
-    let id = w
-        .tabs
-        .ask_quit_form(&w.sessions, &mut w.creates.sketch)
-        .expect("quit question");
-    assert_eq!(
-        w.tabs.quit_form_question(&w.sessions).expect("question").0,
-        id
-    );
-    assert!(w.tabs.back_quit_form(&w.sessions, id));
-    crate::restore_window_quit(&mut w.tabs, &mut w.sessions, &mut w.creates);
+    assert!(w.begin_quit());
+    assert!(matches!(w.plan(), crate::close_window::Plan::Review { .. }));
+    w.stop_quit();
     assert_eq!(draft(&w).state, state);
     assert_eq!(draft(&w).undo, history);
 }

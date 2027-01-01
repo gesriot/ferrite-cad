@@ -548,38 +548,16 @@ fn new_over_unfinished_forms_sets_them_aside_and_gives_them_back_exactly() {
     assert!(w.begin_new());
     set_aside(&w);
     assert!(w.creates.form().is_some());
-    // New still holds tab changes and Recover; §30T Open asks, and §30W Quit
-    // asks before taking New. A's set-aside forms remain owned on Back.
+    // New retains the underlying forms when close is cancelled.
     assert!(!w.can_leave());
     assert!(!crate::may_leave_tab(&w.creates, &w.sessions, &w.input).is_ok());
-    assert!(crate::begin_window_quit(
-        &mut w.tabs,
-        &mut w.sessions,
-        &w.creates,
-        &Loads::default(),
-        &Exports::default(),
-        &w.input,
-    ));
-    assert_eq!(w.tabs.quit_step(&w.sessions, false), QuitStep::New);
-    let id = w.tabs.quit_new_question().expect("idle New question");
-    assert!(crate::answer_window_quit_new(
-        &mut w.tabs,
-        &mut w.sessions,
-        &mut w.creates,
-        &Loads::default(),
-        &Exports::default(),
-        &mut w.input,
-        id,
-        ferritecad_ui::CloseFormChoice::Back
-    ));
+    assert!(w.begin_quit());
+    assert!(matches!(w.plan(), Plan::Review {forms, ..} if !forms.is_empty()));
+    w.stop_quit();
     assert_eq!(
         w.tabs.close_step(&w.sessions, a, false),
         Some(CloseStep::Form)
     );
-    w.tabs.begin_quit();
-    assert_eq!(w.tabs.quit_step(&w.sessions, false), QuitStep::Form);
-    w.tabs.abort_quit();
-
     // A size that is not a number: refused in the form, kept as typed.
     {
         let form = w.creates.form().expect("New's form");
@@ -1136,15 +1114,8 @@ fn recipe_on_owners(root: &Path) {
     w.round(n);
     assert!(w.save(SaveTarget::As(root.join("n.fcad"))).published);
     // 12: Quit: nothing unsaved and no form: the window ends.
-    assert!(crate::begin_window_quit(
-        &mut w.tabs,
-        &mut w.sessions,
-        &w.creates,
-        &Loads::default(),
-        &Exports::default(),
-        &w.input,
-    ));
-    assert_eq!(w.tabs.quit_step(&w.sessions, false), QuitStep::Exit);
+    assert!(w.begin_quit());
+    assert!(matches!(w.plan(), Plan::Exit(_)));
     w.tabs.decide_exit(&mut w.sessions);
     w.sessions.stop_all();
     w.tabs.stop_all();

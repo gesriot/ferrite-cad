@@ -258,10 +258,7 @@ impl Creates {
     }
 
     /// Cancel all creation workers and return their handles for bounded shutdown.
-    pub(crate) fn cancel_and_take_workers(
-        &mut self,
-        handles: &mut crate::close_window::Workers,
-    ) {
+    pub(crate) fn cancel_and_take_workers(&mut self, handles: &mut crate::close_window::Workers) {
         self.current = None;
         self.started = None;
         self.form = None;

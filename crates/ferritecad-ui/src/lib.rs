@@ -77,9 +77,7 @@ pub use close_form::{
 };
 
 mod close_window;
-pub use close_window::{
-    CloseWindowAction, CloseWindowModal, CloseWindowPhase, close_window_modal,
-};
+pub use close_window::{CloseWindowAction, CloseWindowModal, CloseWindowPhase, close_window_modal};
 
 mod model;
 mod scroll_rows;

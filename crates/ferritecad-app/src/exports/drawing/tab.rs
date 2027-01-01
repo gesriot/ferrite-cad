@@ -80,10 +80,14 @@ impl SheetView {
             return None;
         }
         if !has_saved_drawing {
-            let has_settings = self.initial.as_ref().is_some_and(|o| *o != Options::default())
+            let has_settings = self
+                .initial
+                .as_ref()
+                .is_some_and(|o| *o != Options::default())
                 || !self.auto_size
                 || !self.auto_scale;
-            (has_settings || self.title.is_some()).then_some(crate::close_window::FormKind::NewSheet)
+            (has_settings || self.title.is_some())
+                .then_some(crate::close_window::FormKind::NewSheet)
         } else {
             self.title
                 .is_some()
@@ -136,12 +140,9 @@ impl Editor {
     }
 
     pub(crate) fn title_modified(&self) -> bool {
-        self.title_edited
-            || self
-                .initial_title
-                .as_deref()
-                .or_else(|| self.ready.as_ref().map(|r| r.sheet.plan.title.as_str()))
-                .map_or(!self.title.is_empty(), |initial| self.title != initial)
+        self.initial_title
+            .as_ref()
+            .map_or(self.title_edited, |initial| &self.title != initial)
     }
 
     pub(crate) fn edited_kind(
@@ -152,7 +153,10 @@ impl Editor {
             return None;
         }
         if !has_saved_drawing {
-            let has_settings = self.initial.as_ref().is_some_and(|o| *o != Options::default())
+            let has_settings = self
+                .initial
+                .as_ref()
+                .is_some_and(|o| *o != Options::default())
                 || !self.auto_size
                 || !self.auto_scale;
             (has_settings || self.title_modified() || self.dialog.is_some())
@@ -165,8 +169,9 @@ impl Editor {
 
     #[cfg(test)]
     pub(crate) fn set_title_for_test(&mut self, title: impl Into<String>) {
+        self.initial_title.get_or_insert_with(|| self.title.clone());
         self.title = title.into();
-        self.title_edited = true;
+        self.title_edited = self.title_modified();
     }
 
     pub(crate) fn cancel_and_take_worker(
@@ -337,6 +342,7 @@ impl Editor {
                             self.title = sheet.plan.title.clone();
                         }
                         self.initial_title = Some(sheet.plan.title.clone());
+                        self.title_edited = self.title_modified();
                         let crops = sheet
                             .drawing
                             .views
@@ -582,6 +588,9 @@ impl Editor {
                     .char_limit(120)
                     .desired_width(165.),
             );
+            if title.changed() {
+                self.title_edited = self.title_modified();
+            }
             if ui
                 .add_enabled(
                     editable && (creating || self.title != plan.title),
@@ -591,8 +600,6 @@ impl Editor {
                 || editable && title.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter))
             {
                 plan.title = self.title.clone();
-                self.title_edited = false;
-                self.initial_title = Some(self.title.clone());
                 change = Some(plan.clone());
             }
             ui.separator();

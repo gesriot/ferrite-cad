@@ -1,47 +1,11 @@
 // SPDX-License-Identifier: MIT
 //! §30W: the window's New and every tab form, on the real owners without a window.
 use super::*;
-use crate::creates::{CreateStatus, tests::hold_creation};
 use crate::last_tabs::{Folder, LastTabs};
 use crate::restores::Restores;
-use crate::tabs::QuitNewId;
-use ferritecad_ui::{CloseFormChoice, NewChoice, NewContent};
+use ferritecad_ui::{NewChoice, NewContent};
 
 impl Window {
-    /// A channel answer may arrive before the worker's final return. Quit keeps
-    /// that live-thread hold; an idle-Quit scenario must wait for it explicitly.
-    fn wait_for_create_idle(&self) {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-        while !self.creates.quit_idle() {
-            assert!(
-                std::time::Instant::now() < deadline,
-                "creation did not become idle after its answer was accepted"
-            );
-            std::thread::sleep(std::time::Duration::from_millis(1));
-        }
-    }
-
-    fn answer_quit_new(&mut self, id: QuitNewId, choice: CloseFormChoice) -> bool {
-        crate::answer_window_quit_new(
-            &mut self.tabs,
-            &mut self.sessions,
-            &mut self.creates,
-            &Loads::default(),
-            &Exports::default(),
-            &mut self.input,
-            id,
-            choice,
-        )
-    }
-    fn hold_quit_new(&mut self) -> QuitNewId {
-        assert!(self.begin_quit(), "idle New must allow Quit");
-        let id = self.tabs.quit_new_question().expect("New question");
-        assert_eq!(self.tabs.quit_step(&self.sessions, true), QuitStep::New);
-        assert!(self.tabs.ask_quit_model(&self.sessions).is_none());
-        assert!(self.answer_quit_new(id, CloseFormChoice::Discard));
-        assert!(self.creates.has_held_new());
-        id
-    }
     fn literal_new(&mut self, content: NewContent) {
         let form = self.creates.form().expect("New form");
         form.content = content;
@@ -72,7 +36,7 @@ impl Window {
         self.create_from_new(request, Ok(()))
             .expect("original creation job");
         assert!(self.sessions.untitled() && self.sessions.dirty());
-        assert!(!self.creates.making_new() && !self.creates.has_held_new());
+        assert!(!self.creates.making_new());
         let source = self.sessions.export_path().expect("created");
         let reading = crate::sketch_facts::read(&source).expect("created model");
         if content == NewContent::SamplePlate {
@@ -106,7 +70,6 @@ impl Window {
                     .is_empty()
             );
         }
-        self.wait_for_create_idle();
     }
 }
 
@@ -117,34 +80,12 @@ fn idle_empty_and_sample_new_back_late_abort_and_original_create_are_executable(
         assert!(w.begin_new());
         w.literal_new(content);
         assert!(w.begin_quit());
-        let first = w.tabs.quit_new_question().expect("question");
-        assert!(!w.begin_quit(), "repeat Quit reset New question");
-        assert_eq!(w.tabs.quit_new_question(), Some(first));
-        assert!(w.answer_quit_new(first, CloseFormChoice::Back));
-        w.assert_literal_new(content);
-        assert_eq!(w.tabs.count(), 0, "New became a fictitious tab");
-        w.hold_quit_new();
+        assert!(!w.begin_quit());
+        assert!(matches!(w.plan(), Plan::Review { forms, .. } if forms.len() == 1));
         w.stop_quit();
-        w.assert_literal_new(content);
         w.create_returned_form(content);
         assert_eq!(w.tabs.count(), 1);
-        assert!(w.begin_quit());
-        assert!(
-            w.tabs.quit_new_question().is_none(),
-            "accepted creation asked about old New"
-        );
-        w.decide_quit();
-        let mut restores = Restores::default();
-        assert_eq!(w.complete_quit(&mut restores), crate::QuitEnd::Exit);
     }
-    let mut empty = Window::new(Drawn::Mock, None);
-    assert!(empty.begin_new());
-    empty.hold_quit_new();
-    assert_eq!(
-        empty.complete_quit(&mut Restores::default()),
-        crate::QuitEnd::Exit
-    );
-    assert!(!empty.creates.has_held_new() && empty.tabs.count() == 0);
 }
 
 fn two_forms(w: &mut Window, root: &Path) -> (TabId, TabId, ObjectId, ObjectId) {
@@ -234,668 +175,25 @@ fn finish_returned_triangle(w: &mut Window) {
         .value(),
         10.
     );
-    w.wait_for_create_idle();
 }
 
 #[test]
-fn late_cancel_after_save_or_deferred_discard_returns_new_above_b_and_both_tab_forms() {
-    for save in [true, false] {
-        let root = tempfile::tempdir().expect("root");
-        let mut w = Window::new(Drawn::Mock, None);
-        let (a, b, af, bf) = two_forms(&mut w, root.path());
-        open_empty_form(&mut w);
-        assert!(w.tabs.has_aside());
-        let tab_count = w.tabs.count();
-        w.hold_quit_new();
-        assert_eq!(
-            w.distance_draft(),
-            Some((af, " 26x ")),
-            "underlying A form lost before question"
-        );
-        w.confirm_quit();
-        if save {
-            assert!(w.save_quit(SaveTarget::InPlace, false).published);
-        } else {
-            assert_eq!(
-                w.sessions.replacing(Some(UnsavedChoice::Discard)),
-                Replace::Discarded
-            );
-            w.decide_quit();
-        }
-        w.show_for_quit(b);
-        let b_question = w.confirm_quit();
-        assert_eq!(
-            w.sessions.replacing(Some(UnsavedChoice::Cancel)),
-            Replace::Stay
-        );
-        w.stop_quit();
-        assert_eq!(w.sessions.tab(), b);
-        assert!(w.creates.making_new(), "held New lost on late cancel");
-        assert!(w.tabs.has_aside(), "B form overwritten by returned New");
-        assert!(w.tabs.has_draft(a), "early confirmed A form destroyed");
-        assert_eq!(w.tabs.count(), tab_count);
-        assert!(!w.tabs.back_quit_form(&w.sessions, b_question));
-        assert_eq!(
-            height_of(&root.path().join("a.fcad")),
-            if save { 18. } else { 12. }
-        );
-        assert_eq!(
-            w.hidden(a).dirty(),
-            !save,
-            "published Save or deferred Discard changed"
-        );
-        finish_returned_triangle(&mut w);
-        let n = w.sessions.tab();
-        assert_eq!(w.tabs.count(), tab_count + 1);
-        w.round(b);
-        assert_eq!(w.distance_draft(), Some((bf, " Bx ")));
-        w.round(a);
-        assert_eq!(w.distance_draft(), Some((af, " 26x ")));
-        w.round(n);
-        assert!(w.begin_quit());
-        assert!(w.tabs.quit_new_question().is_none());
-        assert_eq!(
-            w.complete_quit(&mut Restores::default()),
-            crate::QuitEnd::Exit
-        );
-    }
-}
-
-#[test]
-fn consent_names_quit_and_new_once_and_never_skips_the_dirty_model() {
-    let root = tempfile::tempdir().expect("root");
-    let file = root.path().join("a.fcad");
-    plate(&file, 12.);
-    let mut w = Window::new(Drawn::Mock, None);
-    w.open(&file);
-    w.apply(18.);
-    assert!(w.begin_new());
-    w.literal_new(NewContent::SamplePlate);
-    assert!(w.begin_quit());
-    let old = w.tabs.quit_new_question().expect("old question");
-    assert!(w.answer_quit_new(old, CloseFormChoice::Back));
-    assert!(w.begin_quit());
-    let current = w.tabs.quit_new_question().expect("new attempt");
-    assert_ne!(old, current);
-    for choice in [CloseFormChoice::Discard, CloseFormChoice::Back] {
-        assert!(
-            !w.answer_quit_new(old, choice),
-            "stale Quit answer accepted"
-        );
-        assert_eq!(
-            w.tabs.quit_new_question(),
-            Some(current),
-            "stale answer reset attempt"
-        );
-        w.assert_literal_new(NewContent::SamplePlate);
-    }
-    assert!(w.answer_quit_new(current, CloseFormChoice::Discard));
-    assert!(!w.answer_quit_new(current, CloseFormChoice::Discard));
-    assert!(!w.answer_quit_new(current, CloseFormChoice::Back));
-    assert_eq!(
-        w.tabs.quit_step(&w.sessions, false),
-        QuitStep::Ask,
-        "New consent skipped dirty model"
-    );
-    let model = w.tabs.ask_quit_model(&w.sessions).expect("dirty question");
-    w.stop_quit();
-    w.answer_new(NewChoice::Cancel);
-    assert!(w.begin_new());
-    w.literal_new(NewContent::Empty);
-    assert!(w.begin_quit());
-    let newer = w.tabs.quit_new_question().expect("new New");
-    assert_ne!(newer.over, current.over);
-    assert!(
-        !w.answer_quit_new(current, CloseFormChoice::Discard),
-        "old New answer destroyed new New"
-    );
-    assert!(!w.tabs.decide_quit_model(&w.sessions, model));
-    assert!(w.answer_quit_new(newer, CloseFormChoice::Back));
-    w.assert_literal_new(NewContent::Empty);
-}
-
-#[test]
-fn save_refusals_dialog_cancel_save_as_and_external_conflict_return_whole_new() {
-    for refusal in 0..4 {
-        let root = tempfile::tempdir().expect("root");
-        let file = root.path().join("a.fcad");
-        plate(&file, 12.);
-        let mut w = Window::new(Drawn::Mock, None);
-        w.open(&file);
-        w.apply(18.);
-        w.open_extrude_form();
-        let af = w.feature();
-        w.type_distance(af, " a literal ");
-        assert!(w.begin_new());
-        w.literal_new(NewContent::SamplePlate);
-        w.hold_quit_new();
-        w.confirm_quit();
-        match refusal {
-            0 => {
-                assert!(!w.save_quit(SaveTarget::InPlace, true).published);
-            }
-            1 => {
-                let target = root.path().join("occupied.fcad");
-                std::fs::write(&target, b"occupied").expect("occupied");
-                assert!(!w.save_quit(SaveTarget::As(target.clone()), false).published);
-                assert_eq!(std::fs::read(target).expect("kept"), b"occupied");
-            }
-            2 => {
-                let theirs = root.path().join("theirs.fcad");
-                plate(&theirs, 24.);
-                std::fs::rename(theirs, &file).expect("external publication");
-                assert!(!w.save_quit(SaveTarget::InPlace, false).published);
-                assert_eq!(height_of(&file), 24., "external writer overwritten");
-            }
-            _ => {
-                let id = w.tabs.ask_quit_model(&w.sessions).expect("question");
-                let mut dialogs = crate::dialogs::Dialogs::default();
-                assert!(
-                    dialogs
-                        .receive(
-                            crate::dialogs::Action::SaveAs,
-                            crate::dialogs::Outcome::Cancelled,
-                            &mut w.input,
-                            None
-                        )
-                        .is_none()
-                );
-                w.stop_quit();
-                assert!(!w.tabs.decide_quit_model(&w.sessions, id));
-            }
-        }
-        w.assert_literal_new(NewContent::SamplePlate);
-        assert!(w.sessions.dirty() && w.tabs.has_aside());
-        w.answer_new(NewChoice::Cancel);
-        assert_eq!(w.distance_draft(), Some((af, " a literal ")));
-    }
-    // Save As of an accepted Untitled is separate from the uncreated window New.
+fn cancel_preserves_new_and_every_parked_form() {
     let root = tempfile::tempdir().expect("root");
     let mut w = Window::new(Drawn::Mock, None);
-    w.create(NewDocument::Empty).expect("accepted Untitled");
-    assert!(w.begin_new());
-    w.literal_new(NewContent::Empty);
-    w.hold_quit_new();
-    let occupied = root.path().join("occupied.fcad");
-    std::fs::write(&occupied, b"occupied").expect("occupied");
-    assert!(!w.save_quit(SaveTarget::As(occupied), false).published);
-    w.assert_literal_new(NewContent::Empty);
-    w.hold_quit_new();
-    assert!(
-        w.save_quit(SaveTarget::As(root.path().join("saved.fcad")), false)
-            .published
-    );
-    w.stop_quit();
-    w.assert_literal_new(NewContent::Empty);
-    assert!(!w.sessions.dirty());
-    assert!(
-        crate::sketch_facts::read(&root.path().join("saved.fcad"))
-            .expect("saved accepted Empty")
-            .expression_slots
-            .iter()
-            .filter(|s| s.slot == ferritecad_document::ExpressionSlot::ExtrudeDistance)
-            .cloned()
-            .collect::<Vec<_>>()
-            .is_empty()
-    );
-}
-
-#[test]
-fn scene_switch_refusals_and_first_last_tabs_error_return_all_owners_second_error_exits() {
-    for refusal in 0..3 {
-        let root = tempfile::tempdir().expect("root");
-        let mut w = Window::new(Drawn::Mock, None);
-        let (a, b, af, bf) = two_forms(&mut w, root.path());
-        assert!(w.begin_new());
-        w.literal_new(NewContent::SamplePlate);
-        w.hold_quit_new();
-        w.confirm_quit();
-        w.decide_quit();
-        let (g, rx) = w.begin_switch(b, Some(After::Quit));
-        if refusal == 2 {
-            w.tabs.cancel_switch();
-            w.sessions.cancel();
-            assert!(w.deliver_switch(g, wait(&rx), Ok(())).is_none());
-        } else {
-            let scene = if refusal == 0 {
-                wait(&rx)
-            } else {
-                let _ = wait(&rx);
-                Err(CadError::kernel("scene preparation refused"))
-            };
-            let upload = if refusal == 0 {
-                Err(CadError::rendering("device refused"))
-            } else {
-                Ok(())
-            };
-            assert!(
-                w.deliver_switch(g, scene, upload)
-                    .expect("answer")
-                    .0
-                    .is_err()
-            );
-        }
-        w.restore_after_quit();
-        assert_eq!(w.sessions.tab(), a);
-        w.assert_literal_new(NewContent::SamplePlate);
-        w.answer_new(NewChoice::Cancel);
-        assert_eq!(w.distance_draft(), Some((af, " 26x ")));
-        w.round(b);
-        assert_eq!(w.distance_draft(), Some((bf, " Bx ")));
-    }
-    let root = tempfile::tempdir().expect("root");
-    let folder = Folder::at(&root.path().join("tabs")).expect("folder");
-    folder.publish(&LastTabs::default()).expect("prior");
-    std::fs::remove_file(folder.descriptor()).expect("remove own descriptor");
-    std::fs::create_dir(folder.descriptor()).expect("force publication refusal");
-    let mut restores = Restores::new(Ok(folder));
-    let mut w = Window::new(Drawn::Mock, None);
-    let (a, _, af, bf) = two_forms(&mut w, root.path());
-    assert!(w.begin_new());
-    w.literal_new(NewContent::SamplePlate);
-    w.hold_quit_new();
-    assert!(matches!(
-        w.complete_quit(&mut restores),
-        crate::QuitEnd::Stay(_)
-    ));
-    w.assert_literal_new(NewContent::SamplePlate);
-    assert!(w.tabs.has_aside() && w.tabs.has_draft(a));
-    w.answer_new(NewChoice::Cancel);
-    assert_eq!(w.distance_draft(), Some((bf, " Bx ")));
-    w.round(a);
-    assert_eq!(w.distance_draft(), Some((af, " 26x ")));
-    assert!(w.begin_new());
-    w.literal_new(NewContent::Empty);
-    w.hold_quit_new();
-    assert_eq!(
-        w.complete_quit(&mut restores),
-        crate::QuitEnd::Exit,
-        "changed §30R second-refusal boundary"
-    );
-    assert!(!w.creates.has_held_new());
-}
-
-#[test]
-fn running_queued_and_unaccepted_create_hold_quit_and_deliver_their_original_result() {
-    for made_first in [false, true] {
-        let mut w = Window::new(Drawn::Mock, None);
-        assert!(w.begin_new());
-        w.literal_new(NewContent::Empty);
-        let held = hold_creation(
-            &mut w.creates,
-            &mut w.input,
-            w.private.path(),
-            NewDocument::Empty,
-            made_first,
-        );
-        held.at_barrier();
-        assert!(!w.begin_quit(), "running Create was cancelled for Quit");
-        assert_eq!(w.creates.accounted(), 1);
-        let (g, result) = held.finish();
-        assert_eq!(g, held_generation(&w.creates));
-        assert!(!w.begin_quit(), "queued result lost its hold");
-        let candidate = crate::creates::finish_create(&mut w.creates, &mut w.input, g, result)
-            .expect("result not lost");
-        assert_eq!(w.creates.status(), &CreateStatus::Made);
-        assert!(!w.begin_quit(), "unaccepted candidate lost its hold");
-        w.bind_candidate(candidate, Ok(()))
-            .expect("same creation accepted");
-        w.wait_for_create_idle();
-        assert!(w.begin_quit());
-        assert!(w.tabs.quit_new_question().is_none());
-        assert_eq!(w.tabs.quit_step(&w.sessions, false), QuitStep::Ask);
-        w.stop_quit();
-    }
-    let mut w = Window::new(Drawn::Mock, None);
-    assert!(w.begin_new());
-    w.literal_new(NewContent::SamplePlate);
-    let held = hold_creation(
-        &mut w.creates,
-        &mut w.input,
-        w.private.path(),
-        NewDocument::Empty,
-        true,
-    );
-    held.at_barrier();
-    let (g, result) = held.finish();
-    let candidate =
-        crate::creates::finish_create(&mut w.creates, &mut w.input, g, result).expect("candidate");
-    assert!(
-        w.bind_candidate(candidate, Err(CadError::rendering("completed refusal")))
-            .is_err()
-    );
-    assert!(matches!(w.creates.status(), CreateStatus::Failed { .. }));
-    w.wait_for_create_idle();
-    w.hold_quit_new();
-    w.stop_quit();
-    w.assert_literal_new(NewContent::SamplePlate);
-    w.create_returned_form(NewContent::SamplePlate);
-
-    // Receiving the result is not proof the thread exited: hold it after its
-    // answer, so this boundary does not depend on the host scheduler's speed.
-    let mut trailing = Window::new(Drawn::Mock, None);
-    assert!(trailing.begin_new());
-    trailing.literal_new(NewContent::Empty);
-    let (answered, answer) = mpsc::channel();
-    let (release, resume) = mpsc::channel();
-    let generation = crate::creates::begin_create(
-        &mut trailing.creates,
-        &mut trailing.input,
-        NewDocument::Empty,
-        move |_, generation, _| {
-            std::thread::spawn(move || {
-                answered.send(generation).expect("answer");
-                resume.recv().expect("release trailing worker");
-            })
-        },
-    )
-    .expect("start");
-    assert_eq!(
-        answer
-            .recv_timeout(std::time::Duration::from_secs(10))
-            .expect("answered while held"),
-        generation
-    );
-    assert!(
-        crate::creates::finish_create(
-            &mut trailing.creates,
-            &mut trailing.input,
-            generation,
-            Err(CadError::input("controlled creation refusal")),
-        )
-        .is_none()
-    );
-    let was_held = !trailing.begin_quit();
-    release.send(()).expect("let worker exit");
-    trailing.wait_for_create_idle();
-    assert!(
-        was_held,
-        "answered but live Create thread lost its Quit hold"
-    );
-    trailing.hold_quit_new();
-    trailing.stop_quit();
-    trailing.assert_literal_new(NewContent::Empty);
-}
-
-fn held_generation(creates: &crate::creates::Creates) -> crate::creates::CreateGeneration {
-    let CreateStatus::Running { generation } = creates.status() else {
-        panic!("not Running");
-    };
-    *generation
-}
-
-fn new_frame(
-    w: &Window,
-    ctx: &egui::Context,
-    events: Vec<egui::Event>,
-) -> (egui::FullOutput, CloseFormChoice) {
-    let mut choice = CloseFormChoice::Waiting;
-    let mut out = ctx.run_ui(
-        egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(
-                egui::Pos2::ZERO,
-                egui::vec2(1100., 900.),
-            )),
-            events,
-            ..Default::default()
-        },
-        |ui| {
-            if let Some(loss) = w
-                .tabs
-                .quit_new_question()
-                .and_then(|id| w.creates.quit_new_loss(id))
-            {
-                choice = ferritecad_ui::quit_new_panel(ui, loss);
-            }
-        },
-    );
-    out.textures_delta.clear();
-    (out, choice)
-}
-
-#[test]
-fn real_new_quit_widgets_explain_loss_and_back_and_discard_address_the_actual_owners() {
-    for content in [NewContent::Empty, NewContent::SamplePlate] {
-        let mut w = Window::new(Drawn::Mock, None);
-        assert!(w.begin_new());
-        w.literal_new(content);
-        assert!(w.begin_quit());
-        let ctx = egui::Context::default();
-        let out = new_frame(&w, &ctx, vec![]).0;
-        let words = out
-            .shapes
-            .iter()
-            .filter_map(|s| match &s.shape {
-                egui::Shape::Text(t) => Some(t.galley.text()),
-                _ => None,
-            })
-            .collect::<Vec<_>>()
-            .join(" ");
-        for word in [
-            "New is not finished",
-            "whole Quit",
-            "every tab form",
-            "Saves already published",
-            "choices and sizes",
-        ] {
-            assert!(words.contains(word), "missing {word}: {words}");
-        }
-        for label in [
-            ferritecad_ui::BACK_TO_NEW,
-            ferritecad_ui::DISCARD_NEW_AND_QUIT,
-        ] {
-            if !w.tabs.quitting() {
-                assert!(w.begin_quit());
-            }
-            let id = w.tabs.quit_new_question().expect("question");
-            let out = new_frame(&w, &ctx, vec![egui::Event::Text("999".into())]).0;
-            let at = close_form::centre(&out, label);
-            new_frame(&w, &ctx, vec![egui::Event::PointerMoved(at)]);
-            let mut answer = CloseFormChoice::Waiting;
-            for pressed in [true, false] {
-                let (_, choice) = new_frame(
-                    &w,
-                    &ctx,
-                    vec![egui::Event::PointerButton {
-                        pos: at,
-                        button: egui::PointerButton::Primary,
-                        pressed,
-                        modifiers: Default::default(),
-                    }],
-                );
-                if choice != CloseFormChoice::Waiting {
-                    answer = choice;
-                }
-            }
-            assert_eq!(
-                answer,
-                if label == ferritecad_ui::BACK_TO_NEW {
-                    CloseFormChoice::Back
-                } else {
-                    CloseFormChoice::Discard
-                }
-            );
-            assert!(w.answer_quit_new(id, answer));
-            if answer == CloseFormChoice::Discard {
-                w.stop_quit();
-            }
-            w.assert_literal_new(content);
-        }
-    }
-}
-
-#[test]
-fn stub_real_creation_refusal_returns_idle_new_and_underlying_form() {
-    if ferritecad_occt::is_available() {
-        return;
-    }
-    let root = tempfile::tempdir().expect("root");
-    let file = root.path().join("a.fcad");
-    plate(&file, 12.);
-    let mut w = Window::new(Drawn::Mock, None);
-    w.open(&file);
-    w.open_extrude_form();
-    let af = w.feature();
-    w.type_distance(af, " a literal ");
-    assert!(w.begin_new());
-    w.literal_new(NewContent::SamplePlate);
-    let (tx, rx) = mpsc::channel();
-    let root_path = w.private.path().to_path_buf();
-    let g = crate::start_new(
-        &mut w.creates,
-        &Loads::default(),
-        &Exports::default(),
-        &mut w.input,
-        NewDocument::Empty,
-        move |content, _, cancel| {
-            let context = OperationContext::default().with_cancel(cancel.clone());
-            std::thread::spawn(move || {
-                tx.send(crate::creates::run_create(&root_path, content, &context))
-                    .expect("answer");
-            })
-        },
-    )
-    .expect("start");
-    let result = wait(&rx);
-    assert!(result.is_err(), "true stub unexpectedly drew a scene");
-    assert!(crate::creates::finish_create(&mut w.creates, &mut w.input, g, result).is_none());
-    assert!(matches!(w.creates.status(), CreateStatus::Failed { .. }));
-    w.wait_for_create_idle();
-    w.hold_quit_new();
-    w.stop_quit();
-    w.assert_literal_new(NewContent::SamplePlate);
-    w.answer_new(NewChoice::Cancel);
-    assert_eq!(w.distance_draft(), Some((af, " a literal ")));
-}
-
-#[test]
-fn idle_new_transition_checks_foreground_and_gestures_before_taking_any_form() {
-    let root = tempfile::tempdir().expect("root");
-    let file = root.path().join("a.fcad");
-    plate(&file, 12.);
-    let mut w = Window::new(Drawn::Mock, None);
-    w.open(&file);
-    w.open_extrude_form();
-    w.type_distance(w.feature(), " underneath New ");
-    assert!(w.begin_new());
-    w.literal_new(NewContent::SamplePlate);
-    assert!(w.begin_quit());
-    let id = w.tabs.quit_new_question().expect("question");
-    w.restore_after_quit();
-    w.assert_literal_new(NewContent::SamplePlate);
-    assert!(
-        w.tabs.has_aside() && !w.creates.sketch.sweeps.active(),
-        "late callback restored a tab form over live New"
-    );
-    let g = w
-        .sessions
-        .begin_apply(|_, _, _| std::thread::spawn(|| {}))
-        .expect("operation");
-    assert!(
-        !w.answer_quit_new(id, CloseFormChoice::Discard),
-        "form taken before operation guard"
-    );
-    assert_eq!(w.tabs.quit_new_question(), Some(id));
-    w.assert_literal_new(NewContent::SamplePlate);
-    w.sessions.finish_apply(g, Err(CadError::Cancelled));
-    w.input
-        .handle(ViewportEvent::PointerPressed(PointerButton::Primary), false);
-    assert!(
-        !w.answer_quit_new(id, CloseFormChoice::Discard),
-        "form taken during gesture"
-    );
-    w.input.forget_pending();
-    assert!(w.answer_quit_new(id, CloseFormChoice::Back));
-    w.assert_literal_new(NewContent::SamplePlate);
-    let mut loads = Loads::default();
-    Window::begin_load(&mut loads, &file);
-    assert!(!crate::begin_window_quit(
-        &mut w.tabs,
-        &mut w.sessions,
-        &w.creates,
-        &loads,
-        &Exports::default(),
-        &w.input
-    ));
-    loads.stop_all();
-    // §30T's pending Open decision keeps its original guard and values.
-    assert!(w.creates.ask_open(root.path().join("b.fcad"), &mut w.input));
-    assert!(!w.begin_quit());
-    w.creates.keep_new(&mut w.input);
-    w.answer_new(NewChoice::Cancel);
-    assert_eq!(w.distance_draft(), Some((w.feature(), " underneath New ")));
-    crate::sketch::tests::press(&mut w.creates.sketch, "Cancel");
-    assert!(!w.creates.sketch.active());
-    let source = w.sessions.export_path().expect("saved model");
-    let reading = crate::sketch_facts::read(&source).expect("model");
-    let sketch = crate::sketch_mode::tests::curve_edits::sketch_id(&reading);
-    assert!(
-        w.creates
-            .sketch
-            .begin_test_drawing(&source, &reading, sketch)
-    );
-    let (ctx, at) = crate::sketch::drag_tests::hold_vertex(&mut w.creates.sketch);
-    assert!(!w.begin_quit(), "a held vertex keeps the transition");
-    crate::sketch::drag_tests::release_vertex(&ctx, &mut w.creates.sketch, at);
-    crate::sketch::navigation_tests::hold_camera(&mut w.input);
-    assert!(!w.begin_quit(), "a held canvas pan keeps the transition");
-    crate::sketch::navigation_tests::release_camera(&mut w.input);
-}
-
-#[test]
-fn new_contour_over_saved_sketch_returns_both_editors_with_functional_history() {
-    let root = tempfile::tempdir().expect("root");
-    let a_file = root.path().join("a.fcad");
-    let b_file = root.path().join("b.fcad");
-    plate(&a_file, 12.);
-    plate(&b_file, 15.);
-    let mut w = Window::new(Drawn::Mock, None);
-    w.open(&a_file);
-    let a = w.sessions.tab();
-    let source = w.sessions.export_path().expect("A");
-    let reading = crate::sketch_facts::read(&source).expect("A");
-    w.creates.sketch = crate::sketch::tests::typed_apply(
-        &source,
-        &reading,
-        crate::sketch_mode::tests::curve_edits::sketch_id(&reading),
-        "80",
-        "90",
-    )
-    .0;
-    let saved = crate::sketch::tests::sketch_draft(&w.creates.sketch).expect("saved Sketch");
-    w.open(&b_file);
-    let b = w.sessions.tab();
-    w.open_extrude_form();
-    w.round(a);
+    let (a, b, af, bf) = two_forms(&mut w, root.path());
     open_empty_form(&mut w);
-    w.hold_quit_new();
-    assert_eq!(
-        crate::sketch::tests::sketch_draft(&w.creates.sketch),
-        Some(saved.clone()),
-        "shared Editor lost underlying saved Sketch"
+    assert!(w.begin_quit());
+    assert!(
+        matches!(w.plan(), Plan::Review {forms, documents, ..} if forms.len() == 3 && documents.len() == 2)
     );
-    w.confirm_quit();
-    w.decide_quit();
-    w.show_for_quit(b);
-    let id = w.park_quit_form();
-    assert!(w.tabs.back_quit_form(&w.sessions, id));
-    w.restore_after_quit();
-    finish_returned_triangle(&mut w);
-    w.round(a);
-    assert_eq!(
-        crate::sketch::tests::sketch_draft(&w.creates.sketch),
-        Some(saved.clone())
-    );
-    crate::sketch::tests::press(&mut w.creates.sketch, "Undo");
-    assert_ne!(
-        crate::sketch::tests::sketch_draft(&w.creates.sketch),
-        Some(saved.clone())
-    );
-    crate::sketch::tests::press(&mut w.creates.sketch, "Redo");
-    assert_eq!(
-        crate::sketch::tests::sketch_draft(&w.creates.sketch),
-        Some(saved)
-    );
+    w.stop_quit();
+    assert_eq!(w.sessions.tab(), a);
+    w.assert_literal_new(NewContent::Empty);
+    assert!(w.answer_new(NewChoice::Cancel).is_none());
+    assert_eq!(w.distance_draft(), Some((af, " 26x ")));
+    w.round(b);
+    assert_eq!(w.distance_draft(), Some((bf, " Bx ")));
 }
 
 const NEW_OUTPUTS: &[&str] = &[
@@ -910,7 +208,6 @@ const NEW_OUTPUTS: &[&str] = &[
     "tabs/last-window",
 ];
 
-/// Window comparator: preflight every actual output before the first peer job.
 fn compare_new_outputs(root: &Path) {
     use super::super::super::checkpoints::{all_sql, ids_and_refs, stl_facts};
     use crate::creates::tests::read_semantics;
@@ -1034,7 +331,7 @@ fn compare_new_outputs(root: &Path) {
         .iter()
         .map(|path| std::fs::canonicalize(path).expect("listed file"))
         .collect();
-    let expected: Vec<_> = [root.join("a.fcad"), root.join("b.fcad"), saved]
+    let expected: Vec<_> = [root.join("a.fcad"), saved, root.join("b.fcad")]
         .iter()
         .map(|path| std::fs::canonicalize(path).expect("expected file"))
         .collect();
@@ -1121,24 +418,15 @@ fn native_new_recipe(root: &Path) {
     let b_form = format!("{:?}", w.creates.sketch);
     w.round(a);
     open_empty_form(&mut w);
-    w.hold_quit_new();
-    w.confirm_quit();
-    assert!(w.save_quit(SaveTarget::InPlace, false).published);
-    assert_eq!(height_of(&root.join("a.fcad")), 18.);
-    w.show_for_quit(b);
-    w.confirm_quit();
-    w.tabs
-        .ask_quit_model(&w.sessions)
-        .expect("late B model question");
-    assert_eq!(
-        w.sessions.replacing(Some(UnsavedChoice::Cancel)),
-        Replace::Stay
-    );
-    w.stop_quit();
-    assert!(w.tabs.has_aside() && w.tabs.has_draft(a));
     assert!(w.begin_quit());
-    let again = w.tabs.quit_new_question().expect("repeat New question");
-    assert!(w.answer_quit_new(again, CloseFormChoice::Back));
+    w.choose(Action::SaveAll);
+    assert_eq!(w.plan(), Plan::SaveNext(a));
+    assert!(w.write_tab(a, SaveTarget::InPlace).published);
+    assert_eq!(height_of(&root.join("a.fcad")), 18.);
+    assert_eq!(w.plan(), Plan::SaveNext(b));
+    w.stop_quit();
+    assert!(w.tabs.has_aside() && w.tabs.has_draft(b));
+    assert_eq!(w.sessions.tab(), a);
     finish_returned_triangle(&mut w);
     let n = w.sessions.tab();
     assert!(
@@ -1190,12 +478,15 @@ fn native_new_recipe(root: &Path) {
     w.type_distance(af, " 99x ");
     let private = w.private.path().to_path_buf();
     assert!(w.begin_quit());
-    assert!(w.tabs.quit_new_question().is_none());
-    w.confirm_quit();
-    assert!(w.save_quit(SaveTarget::InPlace, false).published);
-    assert_eq!(w.complete_quit(&mut restores), crate::QuitEnd::Exit);
+    w.choose(Action::SaveAll);
+    assert_eq!(w.plan(), Plan::SaveNext(a));
+    assert!(w.write_tab(a, SaveTarget::InPlace).published);
+    assert_eq!(w.plan(), Plan::SaveNext(b));
+    w.stop_quit();
+    assert!(w.begin_quit());
+    w.decide_quit();
+    assert!(w.end_quit(&mut restores));
     assert_eq!(w.tabs.count(), 3);
-    assert!(!w.creates.has_held_new());
     assert!(w.tabs.order().contains(&n));
     w.creates.stop_all();
     w.sessions.stop_all();
@@ -1242,8 +533,7 @@ fn mixed_returned_new_creates_with_occt_without_solver_and_keeps_both_forms() {
     w.type_distance(af, " a literal ");
     assert!(w.begin_new());
     w.literal_new(NewContent::SamplePlate);
-    w.hold_quit_new();
-    w.confirm_quit();
+    assert!(w.begin_quit());
     w.stop_quit();
     w.create_returned_form(NewContent::SamplePlate);
     assert!(!w.scene.catalogue.is_empty(), "OCCT picture never executed");

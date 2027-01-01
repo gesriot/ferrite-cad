@@ -109,17 +109,6 @@ fn can_open_here(w: &Window, restores: &Restores) -> bool {
     crate::can_open(&w.creates, &w.sessions, &w.input, restores)
 }
 
-fn quit_allowed(w: &mut Window, loads: &Loads) -> bool {
-    crate::begin_window_quit(
-        &mut w.tabs,
-        &mut w.sessions,
-        &w.creates,
-        loads,
-        &Exports::default(),
-        &w.input,
-    )
-}
-
 fn scratch_entries(root: &Path) -> usize {
     std::fs::read_dir(root).expect("scratch").count()
 }
@@ -185,12 +174,12 @@ fn open_over_an_unfinished_new_asks_first_and_discards_only_when_told() {
     assert!(w.creates.asking().is_none() && loads.current.is_none());
     assert_eq!(w.typed_new(), typed);
 
-    // A choice asks. Nothing is read, nothing is thrown away, Quit still waits.
+    // A choice asks. Nothing is read, nothing is thrown away, New stays in place.
     assert_eq!(w.choose_file(&restores, &broken), None);
     assert_eq!(w.creates.asking().map(|(file, _)| file), Some(&*broken));
     assert!(loads.current.is_none() && w.tabs.count() == 1);
     assert_eq!(w.typed_new(), typed);
-    assert!(!quit_allowed(&mut w, &loads), "New's form holds Quit");
+
     // A second choice replaces the first (the same New: one question).
     assert_eq!(w.choose_file(&restores, &b_file), None);
     let (asked, losing) = w.creates.asking().expect("the question");
@@ -216,10 +205,6 @@ fn open_over_an_unfinished_new_asks_first_and_discards_only_when_told() {
     );
     a_is_as_left(&w);
     let reading = w.read_file(&mut loads, &broken).expect("a reading");
-    assert!(
-        !quit_allowed(&mut w, &loads),
-        "a reading holds Quit; so does A's form"
-    );
     assert!(!w.deliver_load(&mut loads, reading, w.read(&broken), Ok(())));
     assert!(matches!(loads.status(), Status::Failed { .. }));
     a_is_as_left(&w);
@@ -953,15 +938,8 @@ fn open_over_new_recipe_on_owners(root: &Path) {
     );
     assert!(w.save(SaveTarget::InPlace).published);
     // 9: Quit: B is clean and nothing is open or running.
-    assert!(crate::begin_window_quit(
-        &mut w.tabs,
-        &mut w.sessions,
-        &w.creates,
-        &Loads::default(),
-        &Exports::default(),
-        &w.input,
-    ));
-    assert_eq!(w.tabs.quit_step(&w.sessions, false), QuitStep::Exit);
+    assert!(w.begin_quit());
+    assert!(matches!(w.plan(), Plan::Exit(_)));
     w.tabs.decide_exit(&mut w.sessions);
     w.sessions.stop_all();
     w.tabs.stop_all();

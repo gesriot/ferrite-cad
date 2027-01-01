@@ -191,7 +191,6 @@ fn preview_apply_reuses_the_candidate_and_matches_a_fresh_apply() {
 
 #[test]
 fn preview_lifetime_follows_the_active_tab_and_never_records_recovery() -> Result<()> {
-    use crate::tabs::QuitStep;
     use ferritecad_jobs::{RecoveryStore, SaveTarget};
     fn files(root: &Path) -> std::io::Result<std::collections::BTreeMap<PathBuf, Vec<u8>>> {
         let mut contents = std::collections::BTreeMap::new();
@@ -259,8 +258,8 @@ fn preview_lifetime_follows_the_active_tab_and_never_records_recovery() -> Resul
     assert!(w.sessions.trial.is_none());
     w.switch(tab);
     ready(&mut w, 24.);
-    w.tabs.begin_quit();
-    assert_eq!(w.tabs.quit_step(&w.sessions, false), QuitStep::Exit);
+    assert!(w.begin_quit());
+    assert!(matches!(w.plan(), crate::close_window::Plan::Exit(_)));
     w.sessions.stop_all();
     assert!(w.sessions.trial.is_none());
     Ok(())
