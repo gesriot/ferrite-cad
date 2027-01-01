@@ -5,8 +5,7 @@
 //! and nothing else decides anything about its document: its name, `*`, Undo,
 //! Save and checkpoints are its session's. This module owns only which tabs exist,
 //! in what order, the hidden tabs' controllers with how they were being looked at,
-//! and the two things that move between tabs: showing another tab, and the Quit
-//! pass over every unsaved one.
+//! and the decision to close the window.
 //!
 //! The shown tab's `Sessions` is the window's own field, so every existing route
 //! (Apply, Add, exports, Save, checkpoints, Recover) keeps working on exactly the
@@ -150,44 +149,9 @@ struct FormClose {
     model_decided: bool,
 }
 
-/// One window Quit attempt and one runtime tab, never a DocumentId or row.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct QuitId {
-    tab: TabId,
-    generation: u64,
-}
-
-struct QuitForm {
-    id: QuitId,
-    draft: Draft,
-    confirmed: bool,
-}
-
-struct QuitModel {
-    id: QuitId,
-    base: Arc<Snapshot>,
-}
-
-/// Window New is not a tab. Consent names both its opening and this Quit pass.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct QuitNewId {
-    generation: u64,
-    pub(crate) over: crate::creates::NewGeneration,
-}
-
-struct QuitPass {
-    generation: u64,
-    forms: Vec<QuitForm>,
-    answered: Vec<QuitModel>,
-    model: Option<QuitModel>,
-    new: Option<(QuitNewId, bool)>,
-}
-
 /// What follows once a tab is shown.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum After {
-    /// Ask about this tab, then go on with Quit.
-    Quit,
     /// Ask about this tab, then close it.
     Close,
 }
@@ -200,8 +164,6 @@ struct Switch {
     after: Option<After>,
     /// Keeps the version being drawn alive while the worker reads it.
     _lease: Arc<Snapshot>,
-    /// §30V: the Quit pass that asked to show this runtime tab.
-    quit: Option<QuitId>,
 }
 
 /// What an Open of a path does (§30O).
@@ -231,22 +193,6 @@ pub(crate) enum CloseStep {
     Form,
 }
 
-/// The next thing a Quit pass does.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum QuitStep {
-    /// Decide the window's unfinished New before any tab form or model.
-    New,
-    /// §30P: the shown tab has a form open: the pass stops there, nothing closed.
-    Form,
-    /// The shown tab is unsaved and has not been answered: ask about it.
-    Ask,
-    /// This hidden tab is unsaved, or keeps an open form, and has not been
-    /// answered: show it first.
-    Show(TabId),
-    /// Every unsaved tab was saved or answered Discard: the window may end.
-    Exit,
-}
-
 /// The open documents of one window, except the shown one's controller, which is
 /// the window's own field and is passed in as `active`.
 pub(crate) struct Tabs {
@@ -261,9 +207,7 @@ pub(crate) struct Tabs {
     /// Both are released only after the worker ends.
     retired: Vec<(JoinHandle<()>, Arc<Snapshot>)>,
     issued: u64,
-    /// §30V: decisions and whole moved forms, held until the window really ends.
-    quitting: Option<QuitPass>,
-    quit_issued: u64,
+    pub(crate) close: Option<crate::close_window::Close>,
     /// §30Q: the shown tab's forms, set aside while New uses the window's forms.
     aside: Option<(TabId, Draft)>,
     /// §30U: the original form, held until actual Close or returned on failure.
@@ -324,8 +268,7 @@ impl Tabs {
             switch: None,
             retired: Vec::new(),
             issued: 0,
-            quitting: None,
-            quit_issued: 0,
+            close: None,
             aside: None,
             form_close: None,
             close_issued: 0,
@@ -428,8 +371,18 @@ impl Tabs {
     /// Why the shown tab may not be saved as `path`: another tab's file (by any
     /// name, on disk or not) would have two writers. `None` when nothing here
     /// objects; the save's own no-clobber and version guards still apply.
+    #[cfg(test)]
     pub(crate) fn save_as_refusal(&self, active: &Sessions, path: &Path) -> Option<String> {
-        self.owner_of(active, path, Some(active.tab())).map(|_| {
+        self.save_as_refusal_for(active, active.tab(), path)
+    }
+
+    pub(crate) fn save_as_refusal_for(
+        &self,
+        active: &Sessions,
+        tab: TabId,
+        path: &Path,
+    ) -> Option<String> {
+        self.owner_of(active, path, Some(tab)).map(|_| {
             format!(
                 "Not saved: {} is open in another tab. Save it there, or choose another name.",
                 path.file_name().unwrap_or_default().to_string_lossy()
@@ -504,7 +457,7 @@ impl Tabs {
         checkpoint_name: &mut String,
         forms: &mut Editor,
     ) -> Result<()> {
-        if self.closing_form() || (self.quitting() && !matches!(bind, Bind::Switch(_))) {
+        if self.closing_form() {
             return Err(CadError::input(
                 "Answer the unfinished-form Close question first.",
             ));
@@ -673,11 +626,7 @@ impl Tabs {
         after: Option<After>,
         spawn: impl FnOnce(PathBuf, u64, &CancelToken) -> Option<JoinHandle<()>>,
     ) -> std::result::Result<u64, String> {
-        if self.closing_form()
-            || (self.quitting()
-                && (after != Some(After::Quit)
-                    || self.quit_step(active, false) != QuitStep::Show(target)))
-        {
+        if self.closing_form() || self.quitting() {
             return Err("Answer the unfinished-form Close question first.".to_owned());
         }
         let lease = self
@@ -700,14 +649,6 @@ impl Tabs {
             worker,
             after,
             _lease: lease,
-            quit: self
-                .quitting
-                .as_ref()
-                .filter(|_| after == Some(After::Quit))
-                .map(|pass| QuitId {
-                    tab: target,
-                    generation: pass.generation,
-                }),
         });
         active.status = format!(
             "Showing {}…",
@@ -768,21 +709,6 @@ impl Tabs {
         if self.hidden(target).is_none() {
             return Err(CadError::input("that tab was closed"));
         }
-        let switch = self.switch.as_ref().expect("address checked");
-        if let Some(id) = switch.quit
-            && (self
-                .quitting
-                .as_ref()
-                .is_none_or(|pass| pass.generation != id.generation)
-                || !self
-                    .hidden(target)
-                    .and_then(|h| h.sessions.export_source())
-                    .is_some_and(|base| Arc::ptr_eq(&base, &switch._lease)))
-        {
-            return Err(CadError::input(
-                "that Quit switch no longer addresses this version",
-            ));
-        }
         if !active.finish_switch(generation) {
             return Err(CadError::Cancelled);
         }
@@ -819,7 +745,7 @@ impl Tabs {
 
     /// The switch `generation` is over, shown or not; returns what was to follow
     /// it when it was shown. Not shown: the slot is released, the tab that was
-    /// shown stays, and a Quit pass it belonged to stops.
+    /// shown stays.
     pub(crate) fn end_switch(
         &mut self,
         active: &mut Sessions,
@@ -839,9 +765,6 @@ impl Tabs {
             } else {
                 format!("The other document could not be shown; this one stays: {error}")
             };
-            if switch.after == Some(After::Quit) {
-                self.abort_quit();
-            }
             return None;
         }
         switch.after
@@ -850,13 +773,6 @@ impl Tabs {
     /// Cancel was pressed: the switch is given up on, its worker asked to stop.
     /// The slot itself is released by the shown tab's own Cancel.
     pub(crate) fn cancel_switch(&mut self) {
-        if self
-            .switch
-            .as_ref()
-            .is_some_and(|switch| switch.after == Some(After::Quit))
-        {
-            self.abort_quit();
-        }
         // Cancel invalidates the address now. Otherwise a late answer could
         // prepare a discarded picture and overwrite a newer Apply's status.
         self.retire_switch();
@@ -1037,10 +953,10 @@ impl Tabs {
             .iter()
             .position(|other| *other == tab)
             .ok_or_else(|| CadError::input("that tab is not open"))?;
+        if self.session(active, tab).is_some_and(Sessions::busy) {
+            return Err(CadError::input("wait for the current operation to finish"));
+        }
         let mut closed = if active.has_session() && active.tab() == tab {
-            if active.busy() {
-                return Err(CadError::input("wait for the current operation to finish"));
-            }
             std::mem::take(active)
         } else {
             self.take_hidden(tab)
@@ -1065,253 +981,53 @@ impl Tabs {
             .copied())
     }
 
-    // --- Quit ------------------------------------------------------------------
-
-    pub(crate) fn begin_quit(&mut self) {
-        self.begin_quit_with_new(None);
-    }
-
-    pub(crate) fn begin_quit_with_new(&mut self, new: Option<crate::creates::NewGeneration>) {
-        if self.quitting() || self.closing_form() || (self.aside.is_some() && new.is_none()) {
-            return;
-        }
-        self.quit_issued += 1;
-        self.quitting = Some(QuitPass {
-            generation: self.quit_issued,
-            forms: Vec::new(),
-            answered: Vec::new(),
-            model: None,
-            new: new.map(|over| {
-                (
-                    QuitNewId {
-                        generation: self.quit_issued,
-                        over,
-                    },
-                    false,
-                )
-            }),
-        });
-    }
-
-    pub(crate) fn quit_new_question(&self) -> Option<QuitNewId> {
-        let (id, confirmed) = self.quitting.as_ref()?.new?;
-        (!confirmed).then_some(id)
-    }
-
-    /// Only the still-pending New question can be confirmed or taken back.
-    pub(crate) fn confirm_quit_new(&mut self, id: QuitNewId) -> bool {
-        if self.quit_new_question() != Some(id) {
-            return false;
-        }
-        self.quitting.as_mut().expect("address checked").new = Some((id, true));
-        true
-    }
-
     pub(crate) fn quitting(&self) -> bool {
-        self.quitting.is_some()
+        self.close.is_some()
     }
 
-    /// Cancel, a failed or cancelled Save, or a tab that could not be shown: the
-    /// pass stops. Nothing it did is undone (saved files stay saved), and nothing
-    /// it was told is acted on (tabs answered Discard stay open and unsaved).
-    pub(crate) fn abort_quit(&mut self) {
-        let Some(pass) = self.quitting.take() else {
-            return;
-        };
-        for form in pass.forms {
-            if let Some(hidden) = self
-                .hidden
-                .iter_mut()
-                .find(|h| h.sessions.tab() == form.id.tab)
-            {
-                debug_assert!(hidden.draft.is_none());
-                hidden.draft = Some(form.draft);
-            } else {
-                // The shown form returns through the existing aside/restore
-                // owner, including after a refused switch or LastTabs write.
-                debug_assert!(self.aside.is_none());
-                self.aside = Some((form.id.tab, form.draft));
+    pub(crate) fn session<'a>(&'a self, active: &'a Sessions, id: TabId) -> Option<&'a Sessions> {
+        if active.tab() == id {
+            Some(active)
+        } else {
+            self.hidden_sessions(id)
+        }
+    }
+
+    pub(crate) fn session_mut<'a>(
+        &'a mut self,
+        active: &'a mut Sessions,
+        id: TabId,
+    ) -> Option<&'a mut Sessions> {
+        if active.tab() == id {
+            Some(active)
+        } else {
+            self.hidden_sessions_mut(id)
+        }
+    }
+
+    /// A cancelled window close can leave one addressed save in the background.
+    pub(crate) fn saving_hidden_tab(&self) -> bool {
+        self.hidden.iter().any(|tab| tab.sessions.busy())
+    }
+
+    pub(crate) fn parked_inputs(
+        &self,
+        id: TabId,
+        saved: bool,
+    ) -> Vec<crate::close_window::FormKind> {
+        let mut kinds = Vec::new();
+        if let Some(hidden) = self.hidden(id) {
+            if let Some(draft) = &hidden.draft {
+                kinds.extend(draft.editor.edited_forms(saved));
             }
+            kinds.extend(hidden.sheet.edited_kind(saved));
         }
-    }
-
-    fn quit_id(&self, active: &Sessions) -> Option<QuitId> {
-        active.has_session().then_some(QuitId {
-            tab: active.tab(),
-            generation: self.quitting.as_ref()?.generation,
-        })
-    }
-
-    fn same_model(active: &Sessions, model: &QuitModel) -> bool {
-        active.tab() == model.id.tab
-            && active
-                .export_source()
-                .is_some_and(|base| Arc::ptr_eq(&base, &model.base))
-    }
-
-    pub(crate) fn ask_quit_form(
-        &mut self,
-        active: &Sessions,
-        forms: &mut Editor,
-    ) -> Option<QuitId> {
-        if active.busy()
-            || self.aside.is_some()
-            || self.closing_form()
-            || self.quit_new_question().is_some()
+        if let Some((tab, draft)) = &self.aside
+            && *tab == id
         {
-            return None;
+            kinds.extend(draft.editor.edited_forms(saved));
         }
-        let id = self.quit_id(active)?;
-        let pass = self.quitting.as_mut()?;
-        if pass.forms.iter().any(|form| form.id.tab == id.tab) {
-            return None;
-        }
-        let draft = forms.park(active)?;
-        pass.forms.push(QuitForm {
-            id,
-            draft,
-            confirmed: false,
-        });
-        Some(id)
-    }
-
-    pub(crate) fn quit_form_question(&self, active: &Sessions) -> Option<(QuitId, String)> {
-        let id = self.quit_id(active)?;
-        self.quitting.as_ref()?.forms.iter().find(|form| {
-            form.id == id
-                && !form.confirmed
-                && active
-                    .export_source()
-                    .is_some_and(|base| Arc::ptr_eq(&base, &form.draft.base))
-        })?;
-        Some((id, active.name()?))
-    }
-
-    pub(crate) fn confirm_quit_form(&mut self, active: &Sessions, id: QuitId) -> bool {
-        if active.busy()
-            || self
-                .quit_form_question(active)
-                .is_none_or(|(asked, _)| asked != id)
-        {
-            return false;
-        }
-        self.quitting
-            .as_mut()
-            .expect("address checked")
-            .forms
-            .iter_mut()
-            .find(|form| form.id == id)
-            .expect("address checked")
-            .confirmed = true;
-        true
-    }
-
-    /// Back is once-only too: an old click cannot abort a later attempt.
-    pub(crate) fn back_quit_form(&mut self, active: &Sessions, id: QuitId) -> bool {
-        if active.busy()
-            || self
-                .quit_form_question(active)
-                .is_none_or(|(asked, _)| asked != id)
-        {
-            return false;
-        }
-        self.abort_quit();
-        true
-    }
-
-    /// Reserve the model question's exact accepted snapshot before any dialog or Save.
-    pub(crate) fn ask_quit_model(&mut self, active: &Sessions) -> Option<QuitId> {
-        if active.busy() || self.quit_new_question().is_some() {
-            return None;
-        }
-        let id = self.quit_id(active)?;
-        let base = active.export_source()?;
-        let pass = self.quitting.as_mut()?;
-        if pass.model.is_some()
-            || pass
-                .answered
-                .iter()
-                .any(|model| model.id == id && Self::same_model(active, model))
-            || pass.forms.iter().any(|form| {
-                form.id == id && (!form.confirmed || !Arc::ptr_eq(&base, &form.draft.base))
-            })
-        {
-            return None;
-        }
-        pass.model = Some(QuitModel { id, base });
-        Some(id)
-    }
-
-    /// Only this model answer (or its published Save continuation) may advance.
-    pub(crate) fn decide_quit_model(&mut self, active: &Sessions, id: QuitId) -> bool {
-        if active.busy() || self.quit_id(active) != Some(id) {
-            return false;
-        }
-        let pass = self.quitting.as_mut().expect("address checked");
-        if !pass
-            .model
-            .as_ref()
-            .is_some_and(|model| model.id == id && Self::same_model(active, model))
-            || pass
-                .forms
-                .iter()
-                .any(|form| form.id == id && !form.confirmed)
-        {
-            return false;
-        }
-        pass.answered
-            .push(pass.model.take().expect("address checked"));
-        true
-    }
-
-    /// The next thing the Quit pass does: the shown tab first, then each hidden
-    /// tab that is unsaved or keeps a form (§30P), in the row's order. Saved tabs
-    /// without a form need nothing. `form_open`: the shown tab has a form open.
-    pub(crate) fn quit_step(&self, active: &Sessions, form_open: bool) -> QuitStep {
-        if self.quit_new_question().is_some() {
-            return QuitStep::New;
-        }
-        let answered = |sessions: &Sessions| {
-            self.quitting.as_ref().is_some_and(|pass| {
-                pass.answered
-                    .iter()
-                    .any(|model| Self::same_model(sessions, model))
-            })
-        };
-        let held = self
-            .quitting
-            .as_ref()
-            .and_then(|pass| pass.forms.iter().find(|form| form.id.tab == active.tab()));
-        // §30Q: forms set aside for New are the shown tab's open forms too.
-        if active.has_session()
-            && (form_open || self.aside.is_some() || held.is_some_and(|form| !form.confirmed))
-        {
-            return QuitStep::Form;
-        }
-        let model_pending = self.quitting.as_ref().is_some_and(|pass| {
-            pass.model
-                .as_ref()
-                .is_some_and(|model| model.id.tab == active.tab())
-        });
-        if active.has_session()
-            && (active.dirty() || held.is_some() || model_pending)
-            && !answered(active)
-        {
-            return QuitStep::Ask;
-        }
-        self.order
-            .iter()
-            .find(|tab| {
-                self.hidden(**tab).is_some_and(|h| {
-                    !answered(&h.sessions)
-                        && (h.sessions.dirty()
-                            || h.draft.is_some()
-                            || self.quitting.as_ref().is_some_and(|pass| {
-                                pass.forms.iter().any(|form| form.id.tab == **tab)
-                            }))
-                })
-            })
-            .map_or(QuitStep::Exit, |tab| QuitStep::Show(*tab))
+        kinds
     }
 
     /// §30R: the saved files of the open tabs, in the row's order, each its
@@ -1355,23 +1071,37 @@ impl Tabs {
 
     /// The window ends by the person's decision: every tab's crash copy goes.
     pub(crate) fn decide_exit(&mut self, active: &mut Sessions) {
-        // Final LastTabs success (or the explicitly announced second refusal)
-        // is the first point where all held forms may be destroyed.
-        self.quitting = None;
-        self.aside = None;
-        for hidden in &mut self.hidden {
-            hidden.draft = None;
-        }
         active.decide_exit();
         for hidden in &mut self.hidden {
             hidden.sessions.decide_exit();
         }
     }
 
+    pub(crate) fn shutdown(&mut self, workers: &mut crate::close_window::Workers) {
+        self.retire_switch();
+        for (worker, _) in self.retired.drain(..) {
+            workers.push(Box::new(worker));
+        }
+        for hidden in &mut self.hidden {
+            hidden.sessions.shutdown(workers);
+            if let Some(draft) = &mut hidden.draft {
+                draft.editor.cancel_workers_for_shutdown(workers);
+            }
+        }
+        if let Some((_, draft)) = &mut self.aside {
+            draft.editor.cancel_workers_for_shutdown(workers);
+        }
+        if let Some(recorder) = self.recorder.take()
+            && let Some(worker) = recorder.finish_taking_worker(ferritecad_jobs::Ending::Keep)
+        {
+            workers.push(Box::new(worker));
+        }
+    }
+
     /// Stops and joins everything: the switch, every hidden tab (each ends its own
     /// crash copy as decided), and last the recovery worker once no lane is left.
     pub(crate) fn stop_all(&mut self) {
-        self.quitting = None;
+        self.close = None;
         self.aside = None;
         self.retire_switch();
         for (worker, _lease) in self.retired.drain(..) {
@@ -1390,9 +1120,6 @@ impl Tabs {
         self.hidden(tab).map(|hidden| &hidden.sessions)
     }
 
-    /// A hidden tab's controller, to change it behind the window's back (§30P:
-    /// what no window route can do while a tab is hidden).
-    #[cfg(test)]
     pub(crate) fn hidden_sessions_mut(&mut self, tab: TabId) -> Option<&mut Sessions> {
         self.hidden
             .iter_mut()
@@ -1400,7 +1127,6 @@ impl Tabs {
             .map(|hidden| &mut hidden.sessions)
     }
 
-    #[cfg(test)]
     pub(crate) fn order(&self) -> &[TabId] {
         &self.order
     }

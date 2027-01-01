@@ -58,26 +58,28 @@ and its draft. After a successful close only that tab's form and session are rel
 
 ## Quit
 
-Closing the window or quitting from the system starts one pass. It visits the shown
-tab first and then follows tab order, showing each tab that needs an answer. For an
-unfinished form, **Back to form** stops the whole Quit. **Discard form and continue
-Quit** permits continuing to the separate unsaved-model question. Clean tabs with a
-draft still need the form decision.
+The window close button, Alt+F4, Cmd+Q and Quit from the Dock start the same
+review. If there is nothing to lose, the window closes immediately. Asking again
+brings the same question to the front, even if the window was minimised.
 
-Earlier answers do not discard drafts or crash copies until the whole Quit succeeds.
-If a later tab cannot be shown or saved, or you press Cancel, every held form comes
-back to its own tab. Saves already published stay saved. Successful Quit writes
-the [last window's saved paths](document-tabs.md#reopen-saved-files) and retires
-the recovery records. A crash never supplies this consent.
+One question lists all unsaved documents and any forms with changes, including
+**Drawing…** and a new drawing sheet. Untouched forms close silently. **Save all**
+saves the accepted models in tab order. **Discard all** gives up the listed
+changes. With one document the buttons read **Save** and **Discard**. With only
+form edits, choose **Close** to leave without applying them. **Cancel** keeps all
+tabs and forms. Saving never applies a form.
+
+Each Untitled needs a destination. Cancelling Save As stops Quit. If a file has
+changed, is busy, is read-only or cannot be written, the question shows the
+reason. Earlier saves stay on disk. Cancel to return to the same tab and inputs.
 
 ## Quit with New open
 
-Quit asks about an idle New form first. **Back to New** cancels the entire pass.
-**Discard New and continue Quit** lets the pass visit the tabs. Answering that
-question creates no document. If a later step is cancelled or refused, New and all
-tab drafts return. New reappears above the tab then on screen. That tab’s own form
-is set aside while New is shown; the other tabs retain theirs. A running
-creation or held gesture must finish or be cancelled before Quit can proceed.
+An untouched **New** closes silently. If you have entered values, the review
+lists New alongside the other forms. Cancel keeps New above the current tab
+and preserves any form underneath it. If creation is running, first choose
+whether to [wait for it or stop it](window.md#close-the-window). A completed
+creation adds an unsaved document to the review.
 
 [Document sessions](decisions/0005-document-session.md) defines the order of these
 decisions and who owns unfinished work. [Sketch mode](sketch-mode.md#finish-cancel-and-undo)

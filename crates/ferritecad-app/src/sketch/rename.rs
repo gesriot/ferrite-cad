@@ -50,6 +50,10 @@ impl Editor {
 }
 
 impl Form {
+    pub(super) fn has_input(&self) -> bool {
+        self.name != self.original
+    }
+
     pub(super) fn draw(
         &mut self,
         ui: &mut egui::Ui,

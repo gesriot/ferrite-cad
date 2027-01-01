@@ -30,6 +30,7 @@ struct Draft {
     version: DocumentVersion,
     choice: ChamferChoice,
     typed: Typed,
+    initial: Typed,
     refusal: Option<String>,
 }
 
@@ -61,6 +62,7 @@ struct DistanceDraft {
     inputs: crate::quantity::Inputs,
     choice: ExpressionSlotValue,
     typed: String,
+    initial: String,
     refusal: Option<String>,
 }
 
@@ -140,6 +142,11 @@ impl Editor {
     pub(crate) fn active(&self) -> bool {
         self.draft.is_some() || self.distance.is_some()
     }
+
+    pub(crate) fn has_input(&self) -> bool {
+        self.draft.as_ref().is_some_and(|d| d.typed != d.initial)
+            || self.distance.as_ref().is_some_and(|d| d.typed != d.initial)
+    }
     pub(crate) fn dismiss(&mut self) {
         let availability = self.session();
         let add = self.can_add;
@@ -205,6 +212,7 @@ impl Editor {
             label: source.object_name(feature).to_owned(),
             source: path.to_path_buf(),
             version: source.version,
+            initial: typed.clone(),
             typed,
             inputs: source.inputs(),
             choice: choice.clone(),
@@ -257,6 +265,7 @@ impl Editor {
             version: source.version,
             inputs: source.inputs(),
             choice: choice.clone(),
+            initial: typed.clone(),
             typed,
             refusal: None,
         });

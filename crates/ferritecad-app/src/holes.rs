@@ -76,6 +76,7 @@ struct Form {
     bodies: Vec<(ObjectId, String)>,
     body: Option<ObjectId>,
     profile: Profile,
+    initial: (Option<ObjectId>, Profile),
     diameter: Field,
     depth: Field,
     tip_angle: Field,
@@ -242,6 +243,17 @@ impl Editor {
     pub(crate) fn active(&self) -> bool {
         self.form.is_some()
     }
+    pub(crate) fn has_input(&self) -> bool {
+        self.form.as_ref().is_some_and(|f| {
+            (f.body, f.profile) != f.initial
+                || f.diameter.changed()
+                || f.depth.changed()
+                || f.tip_angle.changed()
+                || f.head_diameter.changed()
+                || f.head_depth.changed()
+                || f.head_angle.changed()
+        })
+    }
     pub(crate) fn set_apply(&mut self, available: bool) {
         self.can_apply = available;
     }
@@ -263,7 +275,9 @@ impl Editor {
         if !targets(source).any(|id| id == body) || !self.begin(path, source, sketch) {
             return false;
         }
-        self.form.as_mut().expect("opened hole").body = Some(body);
+        let form = self.form.as_mut().expect("opened hole");
+        form.body = Some(body);
+        form.initial.0 = Some(body);
         true
     }
 
@@ -340,6 +354,7 @@ impl Editor {
             bodies,
             body,
             profile,
+            initial: (body, profile),
             diameter: field(ExpressionSlot::HoleDiameter, 6.),
             depth: field(ExpressionSlot::HoleDepth, 8.),
             tip_angle: field(ExpressionSlot::HoleTipAngle, 118.),

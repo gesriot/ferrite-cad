@@ -96,6 +96,7 @@ impl View<'_> {
 /// What the person asked for in this frame, and where the picture is.
 #[derive(Debug)]
 pub(crate) struct Answers {
+    pub(crate) close_window: ferritecad_ui::CloseWindowAction,
     pub(crate) translation: Option<(usize, [f32; 3])>,
     pub(crate) ghost: Option<(usize, ferritecad_viewport::SectionPlane)>,
     pub(crate) editing_input: bool,
@@ -111,6 +112,7 @@ pub(crate) struct Answers {
 impl Default for Answers {
     fn default() -> Self {
         Self {
+            close_window: Default::default(),
             chosen: commands::Chosen::default(),
             replace: ReplaceChoice::default(),
             asked: NewChoice::default(),
@@ -229,7 +231,8 @@ pub(crate) fn compose_view(
 ) -> Answers {
     let lang = Language::from_ui(ui);
     let mut answers = Answers::default();
-    let modal = drawing.is_some()
+    let modal = view.sections.close_window.is_some()
+        || drawing.is_some()
         || view.sections.closing_form
         || view.sections.model_confirmation.is_some()
         || view
@@ -364,6 +367,7 @@ pub(crate) fn compose_view(
         .show(ui, |ui| {
             let sections = &mut view.sections;
             if !sections.closing_form
+                && sections.close_window.is_none()
                 && sections.model_confirmation.is_none()
                 && sections.sketch.operation_open()
             {
@@ -468,6 +472,11 @@ pub(crate) fn compose_view(
     }
     ui.ctx()
         .data_mut(|data| data.insert_temp(central_id(), answers.central));
+    if view.sections.close_window.is_some() {
+        answers.close_window =
+            ferritecad_ui::close_window_modal(ui.ctx(), view.sections.close_window);
+        return answers;
+    }
     if let Some(form) = drawing {
         form.show(ui.ctx());
     }
@@ -727,15 +736,14 @@ fn actions(
         answers.chosen.confirm_delete = confirmation.draw(ui);
         return;
     }
+    if sections.close_window.is_some() {
+        return;
+    }
     if sections.closing_form {
         // Only the question. The rest of the window is drawn disabled, and its
         // forms are not drawn at all: they are not what is being asked.
         ui.heading(tr!(lang, "Question"));
-        answers.chosen.close_form = if let Some(losing) = sections.quit_new {
-            ferritecad_ui::quit_new_panel(ui, losing)
-        } else {
-            ferritecad_ui::close_form_panel(ui, sections.close_form)
-        };
+        answers.chosen.close_form = ferritecad_ui::close_form_panel(ui, sections.close_form);
         sections.document_outcome.draw(ui, "");
         if activity.can_cancel_document && ui.button(tr!(lang, "Cancel operation")).clicked() {
             answers.chosen.cancel_document = true;
@@ -990,7 +998,7 @@ pub(crate) fn quiet_layout(
         open_over_new: None,
         closing_form: false,
         close_form: None,
-        quit_new: None,
+        close_window: None,
         created: None,
         reopen: Default::default(),
         recovery: Default::default(),

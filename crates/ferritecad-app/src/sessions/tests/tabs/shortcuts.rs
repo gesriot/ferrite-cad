@@ -139,7 +139,7 @@ fn quit_and_delete_questions_block_document_and_view_commands_together() {
     let mut w = shown();
     for confirming in [true, false] {
         if !confirming {
-            w.tabs.begin_quit();
+            assert!(w.begin_quit());
             assert!(w.tabs.quitting());
         }
         for (text, code, mods) in [
@@ -150,7 +150,7 @@ fn quit_and_delete_questions_block_document_and_view_commands_together() {
             assert_eq!(press(&w, text, code, mods, false, confirming), None);
         }
     }
-    w.tabs.abort_quit();
+    w.stop_quit();
     assert_eq!(
         chord(&w, "o", KeyCode::KeyO),
         Some(Shortcut::Document(DocumentCommand::Open))

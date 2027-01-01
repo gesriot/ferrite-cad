@@ -15,7 +15,7 @@
 //! window publishes a file on exactly these terms and cannot depend on a
 //! binary crate to do it.
 
-use std::ffi::{OsStr, OsString};
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 use ferritecad_types::{CadError, ObjectId, Result};
@@ -147,6 +147,7 @@ impl Temporary {
         builder
             .create(&directory)
             .map_err(|e| CadError::io(format!("reserving {}", directory.display()), e))?;
+        crate::temp_registry::register_partial(directory.clone());
 
         Ok(Self {
             path: directory.join("payload"),
@@ -193,17 +194,8 @@ impl Temporary {
     }
 
     fn clean(&self) {
-        let _ = std::fs::remove_file(&self.path);
-        // SQLite normally removes these itself. Naming them explicitly keeps
-        // a failed open or close from turning a private scratch directory into
-        // a permanent one, without using recursive deletion on a path whose
-        // contents this code did not create knowingly.
-        for suffix in ["-journal", "-wal", "-shm"] {
-            let mut sidecar = self.path.as_os_str().to_owned();
-            sidecar.push(OsStr::new(suffix));
-            let _ = std::fs::remove_file(PathBuf::from(sidecar));
-        }
-        let _ = std::fs::remove_dir(&self.directory);
+        crate::temp_registry::unregister_partial(&self.directory);
+        crate::temp_registry::clean_partial_directory(&self.directory);
     }
 }
 

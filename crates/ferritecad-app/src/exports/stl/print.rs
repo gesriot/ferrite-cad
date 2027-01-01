@@ -11,6 +11,19 @@ pub(super) struct Preview {
     counts: Option<std::result::Result<Counts, String>>,
 }
 
+impl Exports {
+    pub(crate) fn dismiss_settings(&mut self) {
+        if let Some(form) = &mut self.stl_form
+            && let Some((cancel, worker)) = form.preview.work.take()
+        {
+            cancel.cancel();
+            self.cancelled_previews.retain(|job| !job.finished());
+            self.cancelled_previews.push(Box::new(worker));
+        }
+        self.dismiss();
+    }
+}
+
 impl Drop for Preview {
     fn drop(&mut self) {
         if let Some((cancel, worker)) = self.work.take() {

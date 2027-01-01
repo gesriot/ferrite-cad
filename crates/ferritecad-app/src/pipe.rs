@@ -78,15 +78,41 @@ struct Form {
     seed: Option<Ref>,
     reversed: bool,
     rows: Vec<Row>,
+    initial_state: String,
     selected: usize,
     read: Option<Read>,
     problem: Option<String>,
     fit: bool,
 }
 
+impl Form {
+    fn input_state(&self) -> String {
+        format!(
+            "{:?}|{:?}|{:?}|{}|{}|{}|{}|{}|{:?}|{}|{:?}",
+            self.body,
+            self.operation,
+            self.profile,
+            self.diameter,
+            self.wall,
+            self.radius,
+            self.closed,
+            self.edges,
+            self.seed,
+            self.reversed,
+            self.rows
+        )
+    }
+}
+
 impl Editor {
     pub(crate) fn active(&self) -> bool {
         self.form.is_some()
+    }
+
+    pub(crate) fn has_input(&self) -> bool {
+        self.form
+            .as_ref()
+            .is_some_and(|f| f.input_state() != f.initial_state)
     }
     pub(crate) fn sketch_input(&self) -> Option<&History> {
         let f = self.form.as_ref()?;
@@ -148,6 +174,7 @@ impl Editor {
             seed: None,
             reversed: false,
             rows: vec![],
+            initial_state: String::new(),
             selected: 0,
             read: None,
             title: crate::object_names::next(&source.objects, "Pipe"),
@@ -201,6 +228,7 @@ impl Editor {
                 }
             }
         }
+        f.initial_state = f.input_state();
         self.form = Some(Box::new(f));
         true
     }

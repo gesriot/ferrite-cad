@@ -81,6 +81,7 @@ struct Form {
     bodies: Vec<(ObjectId, String)>,
     body: Option<ObjectId>,
     side: RibSide,
+    initial: (Option<ObjectId>, RibSide),
     thickness: Field,
     draft: Field,
     refusal: Option<String>,
@@ -173,6 +174,11 @@ impl Editor {
     pub(crate) fn active(&self) -> bool {
         self.form.is_some()
     }
+    pub(crate) fn has_input(&self) -> bool {
+        self.form.as_ref().is_some_and(|f| {
+            (f.body, f.side) != f.initial || f.thickness.changed() || f.draft.changed()
+        })
+    }
     pub(crate) fn set_apply(&mut self, available: bool) {
         self.can_apply = available;
     }
@@ -243,6 +249,7 @@ impl Editor {
             bodies,
             body,
             side,
+            initial: (body, side),
             thickness: field(ExpressionSlot::RibThickness, 3.),
             draft: field(ExpressionSlot::RibDraft, 0.),
             refusal: None,

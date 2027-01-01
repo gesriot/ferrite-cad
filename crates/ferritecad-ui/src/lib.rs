@@ -73,9 +73,11 @@ pub use tabs::{CLOSE_TAB, TabBlock, TabChoice, TabLabel, TabStrip, tab_title};
 
 mod close_form;
 pub use close_form::{
-    BACK_TO_FORM, CloseFormChoice, CloseFormPanel, DISCARD_FORM_AND_CLOSE, DISCARD_FORM_AND_QUIT,
-    DISCARD_NEW_AND_QUIT, close_form_panel, quit_new_panel,
+    BACK_TO_FORM, CloseFormChoice, CloseFormPanel, DISCARD_FORM_AND_CLOSE, close_form_panel,
 };
+
+mod close_window;
+pub use close_window::{CloseWindowAction, CloseWindowModal, CloseWindowPhase, close_window_modal};
 
 mod model;
 mod scroll_rows;

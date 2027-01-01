@@ -25,9 +25,11 @@ struct Draft {
     version: DocumentVersion,
     object: ObjectId,
     name: String,
+    initial_name: String,
     density: String,
     original: String,
     preset: Option<usize>,
+    initial_preset: Option<usize>,
 }
 
 impl Draft {
@@ -47,11 +49,19 @@ impl Draft {
         Self {
             version,
             object,
+            initial_name: name.clone(),
             name,
             original: density.clone(),
             density,
+            initial_preset: preset,
             preset,
         }
+    }
+
+    fn has_input(&self) -> bool {
+        self.preset != self.initial_preset
+            || self.name != self.initial_name
+            || self.density != self.original
     }
 
     fn fields(
@@ -142,6 +152,10 @@ impl Draft {
 }
 
 impl Editor {
+    pub(crate) fn has_input(&self) -> bool {
+        self.draft.as_ref().is_some_and(Draft::has_input)
+    }
+
     pub fn draw(
         &mut self,
         ui: &mut egui::Ui,

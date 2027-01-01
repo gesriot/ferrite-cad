@@ -27,6 +27,11 @@ closing the last leaves an empty window. [Unfinished work](unfinished-work.md#cl
 describes the separate questions about form input and saving. Each tab releases its
 own private versions and recovery record on close.
 
+Closing the whole window gives you [one review](unfinished-work.md#quit).
+Hidden tabs save in place without changing the picture or the selected tab.
+If a save fails, the remaining documents stay open and unsaved. Cancelling
+the review preserves tab order, each tab’s draft and any open New form.
+
 ## Reopen saved files
 
 After an orderly Quit, the next launch offers **Reopen saved files**. It lists saved

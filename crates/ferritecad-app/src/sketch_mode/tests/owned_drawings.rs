@@ -96,9 +96,15 @@ fn cancelling_close_or_quit_returns_the_same_drawing_and_picked_plate_side() {
     assert!(w.back_from_form_close(id));
     assert_eq!(draft(&w).state, before);
     assert_eq!(draft(&w).tool, Tool::Select);
+    // Selecting a side alone leaves no user input to lose.
     assert!(w.begin_quit());
-    w.park_quit_form();
-    assert!(!w.creates.sketch.viewport.active());
+    assert!(matches!(w.plan(), crate::close_window::Plan::Exit(_)));
+    w.stop_quit();
+    w.creates.sketch.sheet.create(Default::default());
+    w.creates.sketch.sheet.set_title_for_test("Side");
+    assert!(w.begin_quit());
+    assert!(w.creates.sketch.viewport.active());
+    assert!(matches!(w.plan(), crate::close_window::Plan::Review { .. }));
     w.stop_quit();
     assert_eq!(draft(&w).state, before);
     assert_eq!(draft(&w).tool, Tool::Select);

@@ -26,8 +26,11 @@ struct Draft {
     document: DocumentId,
     selected: Option<ObjectId>,
     name: String,
+    initial_name: String,
     text: String,
+    initial_text: String,
     slots: Vec<(ExpressionSlot, String)>,
+    initial_slots: Vec<(ExpressionSlot, String)>,
     add_name: String,
     add_text: String,
     dimension: Dimension,
@@ -57,14 +60,32 @@ impl Editor {
         self.draft.is_some()
     }
 
+    pub(crate) fn has_input(&self) -> bool {
+        self.sizes.has_input()
+            || self.draft.as_ref().is_some_and(|d| {
+                !d.add_name.is_empty()
+                    || !d.add_text.is_empty()
+                    || d.name != d.initial_name
+                    || d.text != d.initial_text
+                    || d.slots != d.initial_slots
+            })
+    }
+
+    pub(crate) fn cancel_and_take_worker(&mut self) -> Option<std::thread::JoinHandle<()>> {
+        self.sizes.files.cancel_and_take_worker()
+    }
+
     pub(crate) fn begin(&mut self, source: &Source) -> bool {
         self.sizes.sync(source);
         self.draft = Some(Draft {
             document: source.version.document_id,
             selected: None,
             name: String::new(),
+            initial_name: String::new(),
             text: String::new(),
+            initial_text: String::new(),
             slots: Vec::new(),
+            initial_slots: Vec::new(),
             add_name: String::new(),
             add_text: String::new(),
             dimension: Dimension::Length,
@@ -193,21 +214,33 @@ impl Draft {
         if self.selected != selected {
             self.selected = selected;
             self.name.clear();
+            self.initial_name.clear();
             self.text.clear();
+            self.initial_text.clear();
             self.slots.clear();
+            self.initial_slots.clear();
             if !matches!(self.refusal, Some((Field::Add | Field::Sizes, _))) {
                 self.refusal = None;
             }
             if let Some(parameter) = selected.and_then(|id| parameter(source, id)) {
                 self.name = parameter.name.clone();
-                self.text = crate::quantity::parameter_text(
+                self.initial_name = parameter.name.clone();
+                let formatted = crate::quantity::parameter_text(
                     &parameter.expression,
                     crate::quantity::unit(source.sketch_units, parameter.dimension),
                 );
+                self.text = formatted.clone();
+                self.initial_text = formatted;
             }
         }
         // Keep drafts for surviving slots, and seed only newly present slots.
         self.slots.retain(|(slot, _)| {
+            source
+                .expression_slots
+                .iter()
+                .any(|saved| Some(saved.object) == selected && saved.slot == *slot)
+        });
+        self.initial_slots.retain(|(slot, _)| {
             source
                 .expression_slots
                 .iter()
@@ -219,13 +252,12 @@ impl Draft {
             .filter(|s| Some(s.object) == selected)
         {
             if !self.slots.iter().any(|(slot, _)| *slot == saved.slot) {
-                self.slots.push((
-                    saved.slot,
-                    crate::quantity::parameter_text(
-                        &saved.expression,
-                        crate::quantity::unit(source.sketch_units, saved.dimension),
-                    ),
-                ));
+                let formatted = crate::quantity::parameter_text(
+                    &saved.expression,
+                    crate::quantity::unit(source.sketch_units, saved.dimension),
+                );
+                self.slots.push((saved.slot, formatted.clone()));
+                self.initial_slots.push((saved.slot, formatted));
             }
         }
     }
@@ -236,10 +268,12 @@ impl Draft {
                 if let Some(id) = self.selected
                     && let Some(p) = parameter(source, id)
                 {
-                    self.text = crate::quantity::parameter_text(
+                    let formatted = crate::quantity::parameter_text(
                         &p.expression,
                         crate::quantity::unit(source.sketch_units, p.dimension),
                     );
+                    self.text = formatted.clone();
+                    self.initial_text = formatted;
                 }
             }
             Field::Add => {
@@ -251,27 +285,36 @@ impl Draft {
                     && let Some(saved) = parameter(source, id)
                 {
                     self.name = saved.name.clone();
+                    self.initial_name = saved.name.clone();
                 }
             }
             Field::Text(id) => {
                 if self.selected == Some(id)
                     && let Some(saved) = parameter(source, id)
                 {
-                    self.text = crate::quantity::parameter_text(
+                    let formatted = crate::quantity::parameter_text(
                         &saved.expression,
                         crate::quantity::unit(source.sketch_units, saved.dimension),
                     );
+                    self.text = formatted.clone();
+                    self.initial_text = formatted;
                 }
             }
             Field::Slot(id, slot) => {
                 if self.selected == Some(id)
                     && let Some(saved) = source.expression_slot(id, slot)
-                    && let Some((_, text)) = self.slots.iter_mut().find(|(s, _)| *s == slot)
                 {
-                    *text = crate::quantity::parameter_text(
+                    let formatted = crate::quantity::parameter_text(
                         &saved.expression,
                         crate::quantity::unit(source.sketch_units, saved.dimension),
                     );
+                    if let Some((_, text)) = self.slots.iter_mut().find(|(s, _)| *s == slot) {
+                        *text = formatted.clone();
+                    }
+                    if let Some((_, text)) = self.initial_slots.iter_mut().find(|(s, _)| *s == slot)
+                    {
+                        *text = formatted;
+                    }
                 }
             }
         }

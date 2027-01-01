@@ -33,6 +33,7 @@ struct Draft {
     version: DocumentVersion,
     choice: FilletChoice,
     typed: Typed,
+    initial: Typed,
     /// The last selection and radius Apply accepted.
     refusal: Option<String>,
 }
@@ -72,7 +73,9 @@ struct RadiusDraft {
     saved: Option<VariableFillet>,
     labels: crate::edge_selection::Labels,
     typed: String,
+    initial_typed: String,
     variable: Variable,
+    initial_variable: Variable,
     refusal: Option<String>,
 }
 
@@ -207,6 +210,22 @@ impl Editor {
     pub(crate) fn active(&self) -> bool {
         self.draft.is_some() || self.radius.is_some()
     }
+
+    pub(crate) fn has_input(&self) -> bool {
+        if let Some(d) = &self.draft {
+            return d.typed != d.initial;
+        }
+        if let Some(r) = &self.radius {
+            return !r
+                .original
+                .iter()
+                .map(|e| e.meaning)
+                .eq(r.edges.iter().map(|e| e.reference.meaning))
+                || r.typed != r.initial_typed
+                || r.variable != r.initial_variable;
+        }
+        false
+    }
     pub(crate) fn dismiss(&mut self) {
         let availability = self.session();
         let add = self.can_add;
@@ -274,6 +293,9 @@ impl Editor {
         else {
             return false;
         };
+        let variable =
+            Variable::from_saved(fillet.variable.as_ref(), source.sketch_units.length_unit());
+        let typed = crate::quantity::text(&choice.expression, source.sketch_units.length_unit());
         self.radius = Some(RadiusDraft {
             picker: crate::edge_selection::Picker::new(
                 source.version,
@@ -291,15 +313,14 @@ impl Editor {
                 })
                 .collect(),
             label: source.object_name(feature).to_owned(),
-            variable: Variable::from_saved(
-                fillet.variable.as_ref(),
-                source.sketch_units.length_unit(),
-            ),
+            initial_variable: variable.clone(),
+            variable,
             saved: fillet.variable.clone(),
             labels: crate::edge_selection::Labels::new(source),
             source: path.to_path_buf(),
             version: source.version,
-            typed: crate::quantity::text(&choice.expression, source.sketch_units.length_unit()),
+            initial_typed: typed.clone(),
+            typed,
             inputs: source.inputs(),
             choice: choice.clone(),
             refusal: None,
@@ -351,6 +372,7 @@ impl Editor {
             version: source.version,
             inputs: source.inputs(),
             choice: choice.clone(),
+            initial: typed.clone(),
             typed,
             refusal: None,
         });

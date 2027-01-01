@@ -74,6 +74,7 @@ struct Draft {
     version: DocumentVersion,
     subject: Subject,
     typed: Numbers,
+    initial: Numbers,
 }
 
 #[derive(Debug, Default)]
@@ -103,6 +104,9 @@ pub(crate) fn edit_note(ui: &mut egui::Ui, source: &ExtrudeEditSource, id: Objec
 impl Editor {
     pub(crate) fn active(&self) -> bool {
         self.draft.is_some()
+    }
+    pub(crate) fn has_input(&self) -> bool {
+        self.draft.as_ref().is_some_and(|d| d.typed != d.initial)
     }
     pub(crate) fn dismiss(&mut self) {
         let availability = (self.can_begin_edit, self.can_apply);
@@ -243,6 +247,7 @@ impl Editor {
                 Subject::Add { .. } => None,
             },
             subject,
+            initial: typed.clone(),
             typed,
         });
         true

@@ -109,7 +109,6 @@ pub(crate) struct Dialogs {
 }
 
 impl Dialogs {
-    #[cfg(test)]
     pub(crate) fn failure(&self) -> Option<&str> {
         self.failure.as_deref()
     }

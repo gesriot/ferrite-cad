@@ -74,6 +74,16 @@ const OPEN_ATTEMPTS: usize = 3;
 /// This process's journal, once the window route has opened one.
 static JOURNAL: OnceLock<Mutex<Journal>> = OnceLock::new();
 
+/// Write the single `exit` record for this process and flush it before exit.
+pub(crate) fn record_exit(message: fmt::Arguments<'_>) {
+    if let Some(journal) = JOURNAL.get() {
+        let line = record("exit", message);
+        let mut guard = hold(journal);
+        guard.append(&line);
+        let _ = guard.current.flush();
+    }
+}
+
 /// Runs the window route under the journal: opened (with the panic hook) before
 /// `window` runs, so a window that cannot be made is written too, and how the
 /// route ended written after it. `window`'s answer is returned as it was. A
@@ -81,12 +91,9 @@ static JOURNAL: OnceLock<Mutex<Journal>> = OnceLock::new();
 pub(crate) fn launch(window: impl FnOnce() -> Result<()>) -> Result<()> {
     open_for_this_process();
     let outcome = window();
-    if let Some(journal) = JOURNAL.get() {
-        let line = match &outcome {
-            Ok(()) => record("exit", format_args!("the event loop ended")),
-            Err(error) => record("exit", format_args!("the window failed: {}", Causes(error))),
-        };
-        hold(journal).append(&line);
+    match &outcome {
+        Ok(()) => record_exit(format_args!("the event loop ended")),
+        Err(error) => record_exit(format_args!("the window failed: {}", Causes(error))),
     }
     outcome
 }

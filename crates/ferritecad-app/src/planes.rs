@@ -81,8 +81,18 @@ struct Form {
     active: usize,
     number: String,
     end: DatumEnd,
+    initial_state: String,
     problem: Option<String>,
     read: Option<Read>,
+}
+
+impl Form {
+    pub(super) fn input_state(&self) -> String {
+        format!(
+            "{}|{:?}|{:?}|{:?}|{}|{:?}",
+            self.name, self.method, self.inputs, self.xyz, self.number, self.end
+        )
+    }
 }
 
 #[derive(Debug)]
@@ -94,6 +104,20 @@ struct Read {
 impl Editor {
     pub(crate) fn active(&self) -> bool {
         self.form.is_some()
+    }
+
+    pub(crate) fn has_input(&self) -> bool {
+        self.form
+            .as_ref()
+            .is_some_and(|f| f.input_state() != f.initial_state)
+    }
+
+    pub(crate) fn form_kind(&self) -> Option<crate::close_window::FormKind> {
+        Some(match self.form.as_ref()?.method.construction_title() {
+            Some("Axis") => crate::close_window::FormKind::Axis,
+            Some(_) => crate::close_window::FormKind::Point,
+            None => crate::close_window::FormKind::Plane,
+        })
     }
 
     pub(crate) fn begin(&mut self, path: &Path, source: &Source, edit: Option<ObjectId>) -> bool {
@@ -125,6 +149,7 @@ impl Editor {
             active: 0,
             number: crate::quantity::shown(30f64.to_radians(), source.sketch_units.angle_unit()),
             end: DatumEnd::Start,
+            initial_state: String::new(),
             problem: None,
             read: None,
         };
@@ -162,6 +187,7 @@ impl Editor {
         if edit.is_some() && form.saved.is_none() && form.original.is_none() {
             return false;
         }
+        form.initial_state = form.input_state();
         self.form = Some(Box::new(form));
         true
     }

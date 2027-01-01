@@ -35,6 +35,7 @@ impl Editor {
         });
         f.xyz = std::array::from_fn(|_| "1".into());
         f.name = crate::object_names::next(&source.objects, "Scale");
+        f.initial_state = f.input_state();
         true
     }
     pub(super) fn read_dimensions(

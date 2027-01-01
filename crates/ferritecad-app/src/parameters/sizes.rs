@@ -11,6 +11,7 @@ pub(crate) use files::Picker;
 #[derive(Default, Debug)]
 pub(super) struct Sizes {
     draft: Option<SizeTable>,
+    saved: Option<SizeTable>,
     version: Option<DocumentVersion>,
     checks: Vec<SizeCheck>,
     pub(super) files: files::Files,
@@ -35,9 +36,14 @@ impl Sizes {
                 self.checks.clear();
             }
             self.draft = source.sizes.clone();
+            self.saved = source.sizes.clone();
             self.version = Some(source.version);
             self.message.clear();
         }
+    }
+
+    pub(super) fn has_input(&self) -> bool {
+        self.version.is_some() && (self.draft != self.saved || self.files.active())
     }
 
     pub(super) fn dirty(&self, source: &Source) -> bool {

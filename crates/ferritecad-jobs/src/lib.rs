@@ -64,6 +64,7 @@ mod publish;
 mod recovery;
 mod save;
 mod session;
+mod temp_registry;
 pub use live::{LiveDocument, LiveEvaluator, PendingRevision};
 mod dxf;
 pub use dxf::{DXF_EXPORT_SOURCE_IS_DESTINATION, DxfExport, DxfSource, export_document_as_dxf};
@@ -103,6 +104,7 @@ pub use import::{
 pub use publish::{
     Existing, Temporary, is_same_entry, path_entry_exists, refuse_source_as_destination,
 };
+pub use temp_registry::remove_owned_temporary_dirs;
 
 pub use stl::{
     BodySelection, STL_SOURCE_IS_DESTINATION, StlBody, StlExport, StlExportRequest,

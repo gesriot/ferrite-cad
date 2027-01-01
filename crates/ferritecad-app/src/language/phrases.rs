@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Whole-phrase translations with numbers, names and window-boundary messages.
 
+use super::tr;
 use ferritecad_ui::{Language, PluralRu, plural_ru};
 use std::borrow::Cow;
 
@@ -575,6 +576,97 @@ pub(crate) fn object_prefix(lang: Language, prefix: &str) -> &str {
         "Keep solids" => "Выбор частей",
         other => other,
     }
+}
+
+pub(crate) fn close_form_will_close(lang: Language, form: &str, document: Option<&str>) -> String {
+    match document {
+        None => {
+            tr!(lang, ui "The {form} form will close without applying.").replace("{form}", form)
+        }
+        Some(doc) => tr!(lang, ui "The {form} form in {doc} will close without applying.")
+            .replace("{form}", form)
+            .replace("{doc}", doc),
+    }
+}
+
+pub(crate) fn close_new_document_will_close(lang: Language) -> String {
+    tr!(lang, ui "The New document form will close without creating a document.").to_owned()
+}
+
+pub(crate) fn close_drawing_window_will_close(lang: Language) -> String {
+    tr!(lang, ui "The Drawing window will close without creating a sheet.").to_owned()
+}
+
+pub(crate) fn close_new_sheet_will_close(lang: Language, document: Option<&str>) -> String {
+    match document {
+        None => tr!(lang, ui "The new drawing sheet will close without saving.").to_owned(),
+        Some(doc) => tr!(lang, ui "The new drawing sheet in {doc} will close without saving.")
+            .replace("{doc}", doc),
+    }
+}
+
+pub(crate) fn close_drawing_sheet_will_close(lang: Language, document: Option<&str>) -> String {
+    match document {
+        None => tr!(lang, ui "Unapplied changes to the drawing sheet will be lost.").to_owned(),
+        Some(doc) => tr!(lang, ui "Unapplied changes to the drawing sheet in {doc} will be lost.")
+            .replace("{doc}", doc),
+    }
+}
+
+pub(crate) fn close_operation_running(lang: Language, operation: &str) -> String {
+    tr!(lang, ui "Operation “{operation}” is running.").replace("{operation}", operation)
+}
+
+pub(crate) fn close_saving_status(
+    lang: Language,
+    document: &str,
+    progress: Option<(usize, usize)>,
+) -> String {
+    match progress {
+        Some((current, total)) if total > 1 => {
+            tr!(lang, ui "Saving {document} ({current} of {total})… closing when done.")
+                .replace("{current}", &current.to_string())
+                .replace("{total}", &total.to_string())
+                .replace("{document}", document)
+        }
+        _ => tr!(lang, ui "Saving {document}… closing when done.").replace("{document}", document),
+    }
+}
+
+pub(crate) fn close_save_failed(
+    lang: Language,
+    document: &str,
+    kind: ferritecad_jobs::SaveFailureKind,
+    detail: &str,
+) -> String {
+    use ferritecad_jobs::SaveFailureKind;
+    let message = match kind {
+        SaveFailureKind::Conflict(_) => {
+            tr!(lang, ui "Could not save {document}: the file changed on disk since it was opened. Use Save As to keep your work.")
+        }
+        SaveFailureKind::Busy => {
+            tr!(lang, ui "Could not save {document}: the file is busy in another process. Try again.")
+        }
+        SaveFailureKind::Occupied => {
+            tr!(lang, ui "Could not save {document}: a file already exists at that path.")
+        }
+        SaveFailureKind::Unwritable => {
+            tr!(lang, ui "Could not save {document}: the file is read-only or cannot be replaced.")
+        }
+        SaveFailureKind::Cancelled => tr!(lang, ui "Saving {document} was cancelled."),
+        SaveFailureKind::Failed => tr!(lang, ui "Could not save {document}:"),
+    };
+    let message = message.replace("{document}", document);
+    if matches!(kind, SaveFailureKind::Failed) {
+        format!("{message} {detail}")
+    } else {
+        message
+    }
+}
+
+pub(crate) fn close_last_tabs_failed(lang: Language, detail: &str) -> String {
+    tr!(lang, ui "Could not save the list of open tabs. Confirm again to exit anyway. {detail}")
+        .replace("{detail}", detail)
 }
 
 #[cfg(test)]

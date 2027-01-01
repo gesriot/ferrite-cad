@@ -48,6 +48,7 @@ struct Form {
     saved: Option<(Ref, Side)>,
     plane: Option<Ref>,
     side: Side,
+    initial: (Option<Ref>, Side),
     problem: Option<String>,
     read: Option<Read>,
     index: Option<usize>,
@@ -62,6 +63,12 @@ struct Read {
 impl Editor {
     pub(crate) fn active(&self) -> bool {
         self.form.is_some()
+    }
+
+    pub(crate) fn has_input(&self) -> bool {
+        self.form
+            .as_ref()
+            .is_some_and(|f| (f.plane, f.side) != f.initial)
     }
     pub(crate) fn target(&self) -> Option<Target> {
         self.form.as_ref()?.target
@@ -89,6 +96,7 @@ impl Editor {
             saved: None,
             plane: None,
             side: Side::Both,
+            initial: (None, Side::Both),
             problem: None,
             read: None,
             index: None,
@@ -119,6 +127,7 @@ impl Editor {
         f.saved = Some((split.plane, split.side));
         f.plane = Some(split.plane);
         f.side = split.side;
+        f.initial = (f.plane, f.side);
         true
     }
 

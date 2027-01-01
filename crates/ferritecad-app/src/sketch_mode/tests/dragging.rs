@@ -345,17 +345,6 @@ fn choose_file(w: &mut Window, file: &std::path::Path) -> Option<std::path::Path
     )
 }
 
-fn quit(w: &mut Window) -> bool {
-    crate::begin_window_quit(
-        &mut w.tabs,
-        &mut w.sessions,
-        &w.creates,
-        &crate::Loads::default(),
-        &crate::exports::Exports::default(),
-        &w.input,
-    )
-}
-
 #[test]
 fn open_waits_for_the_viewport_sketch_handle() {
     let (root, mut w, mut ui) = new_line_for_transition();
@@ -390,21 +379,19 @@ fn open_waits_for_the_viewport_sketch_handle() {
 }
 
 #[test]
-fn quit_waits_for_the_viewport_sketch_handle() {
+fn quit_releases_the_viewport_sketch_handle() {
     let (_root, mut w, _ui) = new_line_for_transition();
     w.creates.sketch.viewport.snapping.grid = Snap::Off;
     press(&mut w, point(10., 0.));
-    assert!(!quit(&mut w));
+    assert!(w.creates.sketch.gesturing());
     let moved = movement(&mut w, point(14., 3.));
     frame(&mut w);
     let SketchGeometry::Line { end, .. } = d(&w).state.curves[0].geometry else {
         panic!("line");
     };
     near(end, moved);
-    assert!(!quit(&mut w));
-    assert!(!w.tabs.quitting());
-    release(&mut w);
-    assert!(quit(&mut w));
+    assert!(w.begin_quit());
+    assert!(!w.creates.sketch.gesturing());
     assert!(w.tabs.quitting());
 }
 

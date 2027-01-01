@@ -131,11 +131,17 @@ pub(super) struct Owner {
     pub(crate) probe: Option<super::test_open::counting::SharedProbe>,
 }
 
-impl Drop for Owner {
-    fn drop(&mut self) {
+impl Owner {
+    pub(super) fn stop(&mut self) -> Option<JoinHandle<()>> {
         self.measurements.cancel();
         let _ = self.port.0.send(Command::Stop);
-        if let Some(thread) = self.thread.take() {
+        self.thread.take()
+    }
+}
+
+impl Drop for Owner {
+    fn drop(&mut self) {
+        if let Some(thread) = self.stop() {
             let _ = thread.join();
         }
     }

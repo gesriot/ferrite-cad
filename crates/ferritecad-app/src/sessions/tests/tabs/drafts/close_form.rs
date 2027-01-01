@@ -336,14 +336,6 @@ fn close_decisions_are_once_only_and_address_the_tab_attempt_and_snapshot() {
             ))
             .is_err()
     );
-    assert!(!crate::begin_window_quit(
-        &mut w.tabs,
-        &mut w.sessions,
-        &w.creates,
-        &Loads::default(),
-        &Exports::default(),
-        &w.input,
-    ));
     let mut other = Sessions::default();
     other.adopt(
         crate::sessions::test_open::open_in(w.private.path(), &file, HistoryLimits::default())
@@ -525,15 +517,16 @@ pub(super) fn form_families(quit: bool) {
         let editor = format!("{:?}", w.creates.sketch);
         let height = w.distance_draft().map(|(id, text)| (id, text.to_owned()));
         if quit {
-            w.tabs.begin_quit();
-            let id = w
-                .tabs
-                .ask_quit_form(&w.sessions, &mut w.creates.sketch)
-                .expect("form");
-            assert!(w.tabs.confirm_quit_form(&w.sessions, id));
-            assert!(!w.creates.sketch.active(), "{kind} not parked");
-            w.tabs.abort_quit();
-            w.tabs.bring_back(&mut w.sessions, &mut w.creates.sketch);
+            assert!(w.begin_quit());
+            if kind.ends_with("-add") {
+                assert!(matches!(w.plan(), Plan::Exit(_)), "{kind}");
+            } else {
+                assert!(
+                    matches!(w.plan(), Plan::Review { forms, .. } if !forms.is_empty()),
+                    "{kind}"
+                );
+            }
+            w.stop_quit();
         } else {
             let id = w.ask_form_close();
             assert!(!w.creates.sketch.active(), "{kind} not parked");
@@ -559,12 +552,7 @@ pub(super) fn form_frame(
     let question = w
         .tabs
         .form_close_question(&w.sessions)
-        .map(|(_, name)| (name, false))
-        .or_else(|| {
-            w.tabs
-                .quit_form_question(&w.sessions)
-                .map(|(_, name)| (name, true))
-        });
+        .map(|(_, name)| name);
     let mut output = ctx.run_ui(
         egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
@@ -575,15 +563,12 @@ pub(super) fn form_frame(
             ..Default::default()
         },
         |ui| {
-            if w.tabs.closing_form() || w.tabs.quitting() {
+            if w.tabs.closing_form() {
                 choice = ferritecad_ui::close_form_panel(
                     ui,
                     question
                         .as_ref()
-                        .map(|(name, quitting)| ferritecad_ui::CloseFormPanel {
-                            document: name,
-                            quitting: *quitting,
-                        }),
+                        .map(|name| ferritecad_ui::CloseFormPanel { document: name }),
                 );
                 return;
             }

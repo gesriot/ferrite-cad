@@ -203,7 +203,19 @@ impl Recoveries {
         }
     }
 
+    pub(crate) fn abandon(&mut self) {
+        self.cancel();
+        self.current = None;
+        self.outcome = None;
+    }
+
+    pub(crate) fn take_workers(&mut self) -> Vec<JoinHandle<()>> {
+        self.abandon();
+        std::mem::take(&mut self.workers)
+    }
+
     /// Joins every worker. Their answers change nothing any more.
+    #[cfg(test)]
     pub(crate) fn stop_all(&mut self) {
         self.cancel.cancel();
         self.current = None;

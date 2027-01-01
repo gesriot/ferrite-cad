@@ -19,6 +19,7 @@ impl Editor {
         }
         let f = self.form.as_mut().expect("opened");
         f.start(usize::from(!axis) + 1);
+        f.initial_state = f.input_state();
         true
     }
 }

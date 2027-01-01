@@ -640,15 +640,13 @@ fn cancelling_close_or_quit_restores_the_same_dimension_text_and_both_draft_hist
     restored(&mut w, &mut ui);
 
     assert!(w.begin_quit());
-    let previous = w.park_quit_form();
-    assert!(!w.creates.sketch.viewport.active());
+    assert!(w.creates.sketch.viewport.active());
+    assert!(matches!(w.plan(), crate::close_window::Plan::Review { .. }));
     w.stop_quit();
     restored(&mut w, &mut ui);
     assert!(w.begin_quit());
-    let current = w.park_quit_form();
-    assert_ne!(previous, current);
-    assert!(!w.tabs.confirm_quit_form(&w.sessions, previous));
-    assert!(!w.creates.sketch.viewport.active());
+    assert!(w.creates.sketch.viewport.active());
+    assert!(matches!(w.plan(), crate::close_window::Plan::Review { .. }));
     w.stop_quit();
     restored(&mut w, &mut ui);
     assert_eq!(std::fs::read(path).expect("source"), source);

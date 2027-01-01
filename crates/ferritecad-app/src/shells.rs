@@ -135,6 +135,7 @@ struct Form {
     faces: Vec<PickedEntity>,
     dimension: String,
     settings: Settings,
+    initial_state: String,
     stock: Option<fitting::Stock>,
     picker: edge_selection::Picker,
     labels: edge_selection::Labels,
@@ -340,6 +341,11 @@ impl Form {
     fn same_dimension(&self, saved: &SavedNumber) -> bool {
         saved.matches(&self.dimension, self.unit())
     }
+    fn input_state(&self) -> String {
+        let faces: Vec<_> = self.faces.iter().map(|f| f.reference.meaning).collect();
+        format!("{faces:?}|{}|{:?}", self.dimension, self.settings)
+    }
+
     fn unchanged(&self) -> bool {
         matches!(&self.target, Target::Edit { faces, dimension, .. }
             if self.same_faces(faces) && self.same_dimension(dimension) && self.settings.unchanged())
@@ -451,6 +457,30 @@ impl Editor {
 
     pub(crate) fn active(&self) -> bool {
         self.form.is_some()
+    }
+
+    pub(crate) fn has_input(&self) -> bool {
+        self.form
+            .as_ref()
+            .is_some_and(|f| f.input_state() != f.initial_state)
+    }
+
+    pub(crate) fn form_kind(&self) -> Option<crate::close_window::FormKind> {
+        use crate::close_window::FormKind;
+        Some(match &self.form.as_ref()?.settings {
+            Settings::Shell { .. } => FormKind::Shell,
+            Settings::Draft(_) => FormKind::Draft,
+            Settings::Move => FormKind::MoveFaces,
+            Settings::Delete => FormKind::DeleteFaces,
+            Settings::Thread(_) => FormKind::Thread,
+            Settings::Lip(_) => FormKind::Lip,
+            Settings::Groove(_) => FormKind::Groove,
+            Settings::Snap(_) => FormKind::Snap,
+            Settings::Catch(_) => FormKind::Catch,
+            Settings::Joint(_) => FormKind::Joint,
+            Settings::Sockets(_) => FormKind::Sockets,
+            Settings::Grid(_) => FormKind::Grid,
+        })
     }
     pub(crate) fn set_apply(&mut self, available: bool) {
         self.can_apply = available;
@@ -621,7 +651,7 @@ impl Editor {
             Target::Add(target) => target.body,
             Target::Edit { .. } => source.body_of(id).unwrap_or(id),
         };
-        self.form = Some(Form {
+        let mut form = Form {
             inputs: source.inputs(),
             page: 0,
             picker: edge_selection::Picker::new(source.version, body, Kind::Face)
@@ -646,9 +676,12 @@ impl Editor {
             faces,
             dimension,
             settings,
+            initial_state: String::new(),
             stock: None,
             refusal: None,
-        });
+        };
+        form.initial_state = form.input_state();
+        self.form = Some(form);
         true
     }
 

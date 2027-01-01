@@ -37,6 +37,7 @@
 mod basic_shapes;
 mod chamfers;
 mod checkpoints;
+mod close_window;
 mod creates;
 mod cuts;
 mod dates;
@@ -277,7 +278,6 @@ fn document_argument(arguments: impl Iterator<Item = OsString>) -> Result<Option
 /// A wake-up requested from outside winit's event-loop thread.
 #[derive(Debug)]
 enum AppEvent {
-    #[cfg(target_os = "macos")]
     QuitRequested,
     #[cfg(target_os = "macos")]
     OpenFiles(Vec<PathBuf>),
@@ -920,6 +920,7 @@ impl Loads {
     /// The one place that blocks, and the last thing that happens: a worker
     /// owns a kernel session, and leaving it to be cut short by process exit
     /// would make the one path that releases geometry the one nobody takes.
+    #[cfg(test)]
     fn stop_all(&mut self) {
         self.current = None;
         for loading in &self.running {
@@ -1330,7 +1331,7 @@ struct Sections<'a> {
     /// §30U: the one form Close question, or its Save status.
     closing_form: bool,
     close_form: Option<ferritecad_ui::CloseFormPanel<'a>>,
-    quit_new: Option<&'a str>,
+    close_window: Option<ferritecad_ui::CloseWindowModal<'a>>,
     /// What the last New did.
     created: Option<&'a str>,
     /// §30R: the offer to reopen the last window's saved files.
@@ -1704,156 +1705,6 @@ fn close_shown<P>(
     input.section = None;
     checkpoint_name.clear();
     Ok(next)
-}
-
-/// Starts the window's Quit pass. Kept outside the event-loop adapter so the
-/// operation/form boundary is exercised with the window's real owners.
-fn begin_window_quit(
-    tabs: &mut tabs::Tabs,
-    sessions: &mut sessions::Sessions,
-    creates: &creates::Creates,
-    loads: &Loads,
-    exports: &exports::Exports,
-    input: &ViewportInput,
-) -> bool {
-    // The accepted model may be clean while a form or a worker holds newer
-    // intent. Check before Quit's clean-document fast path, and before resetting
-    // an existing Quit pass whose Save may still be running.
-    if tabs.closing_form()
-        || tabs.quitting()
-        || !can_quit_window(creates, loads, exports, sessions, input)
-    {
-        sessions.status = "Wait for the current operation to finish, or close the open form, \
-                           before quitting."
-            .to_owned();
-        return false;
-    }
-    if let Some(new) = creates.idle_new() {
-        tabs.begin_quit_with_new(Some(new));
-    } else {
-        tabs.begin_quit();
-    }
-    tabs.quitting()
-}
-
-/// §30W drops only idle New's exclusion, retaining every operation/gesture hold.
-fn can_quit_window(
-    creates: &creates::Creates,
-    loads: &Loads,
-    exports: &exports::Exports,
-    sessions: &sessions::Sessions,
-    input: &ViewportInput,
-) -> bool {
-    creates.quit_idle()
-        && creates.asking().is_none()
-        && idle_but_for_new(creates, sessions, input).is_ok()
-        && document_io_idle(loads, exports)
-}
-
-/// The addressed New decision shares Tabs' one pass. Checks precede any move.
-#[allow(clippy::too_many_arguments)]
-fn answer_window_quit_new(
-    tabs: &mut tabs::Tabs,
-    sessions: &mut sessions::Sessions,
-    creates: &mut creates::Creates,
-    loads: &Loads,
-    exports: &exports::Exports,
-    input: &mut ViewportInput,
-    id: tabs::QuitNewId,
-    choice: ferritecad_ui::CloseFormChoice,
-) -> bool {
-    if tabs.quit_new_question() != Some(id)
-        || creates.quit_new_loss(id).is_none()
-        || !can_quit_window(creates, loads, exports, sessions, input)
-    {
-        return false;
-    }
-    match choice {
-        ferritecad_ui::CloseFormChoice::Back => {
-            tabs.abort_quit();
-            input.request_redraw();
-            true
-        }
-        ferritecad_ui::CloseFormChoice::Discard => {
-            if !creates.hold_new_for_quit(id) {
-                return false;
-            }
-            assert!(
-                tabs.confirm_quit_new(id),
-                "New transition checked before move"
-            );
-            end_new(tabs, sessions, creates);
-            input.request_redraw();
-            true
-        }
-        _ => false,
-    }
-}
-
-/// Return all tab forms first; place the window New over the now-shown tab.
-/// The tab's forms are set aside again before New's form returns.
-fn restore_window_quit(
-    tabs: &mut tabs::Tabs,
-    sessions: &mut sessions::Sessions,
-    creates: &mut creates::Creates,
-) {
-    // A pending question or a newer New still owns the window. Its underlying
-    // tab form must stay aside, including on an unrelated late switch answer.
-    if creates.making_new() {
-        return;
-    }
-    tabs.bring_back(sessions, &mut creates.sketch);
-    if !tabs.quitting() && creates.has_held_new() {
-        tabs.set_aside(sessions, &mut creates.sketch);
-        creates.return_quit_new();
-    }
-}
-
-/// What the end of a Quit pass came to.
-#[derive(Debug, Clone, PartialEq, Eq)]
-enum QuitEnd {
-    /// The window ends: every tab was decided and the list of its saved files was
-    /// published (or could not be twice, or no folder is known).
-    Exit,
-    /// Not the end of a pass: nothing was published and nothing decided.
-    NotEnded,
-    /// The list could not be published: the pass stopped once, nothing closed.
-    Stay(String),
-}
-
-/// §30R: ends the window's Quit pass, only when it is at its end (`Tabs::quit_step`
-/// is `Exit`: every unsaved tab saved or answered Discard, no form): the saved
-/// files of the open tabs are published as the last window's list, whole, then
-/// every tab's end is decided. Anything else — no pass, a pass stopped by Cancel,
-/// a late continuation — publishes nothing. A list that cannot be published stops
-/// the pass once, in words; the next Quit tries again and ends the window anyway.
-fn end_window_quit(
-    tabs: &mut tabs::Tabs,
-    sessions: &mut sessions::Sessions,
-    form_open: bool,
-    restores: &mut restores::Restores,
-) -> QuitEnd {
-    if !tabs.quitting() || tabs.quit_step(sessions, form_open) != tabs::QuitStep::Exit {
-        return QuitEnd::NotEnded;
-    }
-    if let Some(folder) = restores.folder()
-        && let Err(error) = folder.publish(&tabs.saved_set(sessions))
-    {
-        if restores.publication_failed() {
-            tabs.abort_quit();
-            return QuitEnd::Stay(format!(
-                "The list of open files for the next start could not be kept: {error}. \
-                 Nothing was closed. Quit again to end the window anyway; the list is tried \
-                 once more."
-            ));
-        }
-        // Said, not hidden: the window is ending and has nowhere else to say it.
-        journal::report(format_args!(
-            "ferritecad: the list of open files was not kept: {error}"
-        ));
-    }
-    tabs.decide_exit(sessions);
-    QuitEnd::Exit
 }
 
 /// What asking about a tab that is about to close led to.
@@ -2834,7 +2685,7 @@ impl ApplicationHandler<AppEvent> for App {
     /// before it marks the window maximized, and macOS sends every step of the
     /// zoom animation, so an event alone can pass a growing window off as normal.
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
-        if !self.desktop.is_empty() && !event_loop.exiting() {
+        if !self.desktop.is_empty() && !event_loop.exiting() && !self.tabs.quitting() {
             self.next_desktop_file();
             if self.input.take_redraw() {
                 self.request_frame_now(event_loop);
@@ -2854,29 +2705,11 @@ impl ApplicationHandler<AppEvent> for App {
     /// one place a load in flight can be stopped without listing the ways a
     /// window can end.
     fn exiting(&mut self, _event_loop: &ActiveEventLoop) {
-        // Signal creation before waiting for any older kernel worker: waiting
-        // first could let a new document publish after the window was closed.
-        self.drawing = None;
-        self.creates.stop_all();
-        self.loads.stop_all();
-        self.exports.stop_all();
-        self.recoveries.stop_all();
-        // Last: they join the sessions' workers and remove their private files;
-        // the tab list ends the recovery worker once no tab's lane is left.
-        if let Some(live) = &mut self.live {
-            live.normal_bounds.observe(&live.window);
-            live.normal_bounds.remember(
-                &live.egui,
-                self.tabs.saved_views(&self.sessions, &self.input),
-            );
-        }
-        self.sessions.stop_all();
-        self.tabs.stop_all();
+        self.shutdown();
     }
 
     fn user_event(&mut self, event_loop: &ActiveEventLoop, event: AppEvent) {
         match event {
-            #[cfg(target_os = "macos")]
             AppEvent::QuitRequested => self.request_quit(event_loop),
             #[cfg(target_os = "macos")]
             AppEvent::OpenFiles(paths) => {
@@ -2977,23 +2810,7 @@ impl ApplicationHandler<AppEvent> for App {
                 self.request_frame_now(event_loop);
             }
             AppEvent::Saved { generation, result } => {
-                if let Some(report) = self.sessions.finish_save(generation, *result) {
-                    if report.published {
-                        self.recent.remember(self.sessions.logical_path());
-                        self.refresh_title();
-                    }
-                    match report.continuation {
-                        Some(next) => self.continue_with(next, event_loop),
-                        // A save that was not published continues nothing: a Quit
-                        // it was part of stops, and every tab stays open.
-                        None => {
-                            self.abort_quit();
-                            if let Some(id) = self.tabs.form_close_id() {
-                                self.return_close_form(id);
-                            }
-                        }
-                    }
-                }
+                self.finish_window_save(generation, *result);
                 self.input.request_redraw();
                 self.request_frame_now(event_loop);
             }
@@ -3012,12 +2829,11 @@ impl ApplicationHandler<AppEvent> for App {
                         .tabs
                         .end_switch(&mut self.sessions, generation, &outcome)
                     {
-                        Some(tabs::After::Quit) => self.continue_quit(event_loop),
                         Some(tabs::After::Close) => {
                             let tab = self.sessions.tab();
                             self.close_tab(tab);
                         }
-                        None => self.restore_quit_form(),
+                        None => {}
                     }
                 }
                 self.input.request_redraw();
@@ -3229,14 +3045,29 @@ impl ApplicationHandler<AppEvent> for App {
                 }
             }
         }
+        if self.tabs.quitting() && !event_loop.exiting() {
+            self.advance_close(event_loop);
+        }
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
+        if let Some(request) = close_window::window_request(&event) {
+            self.user_event(event_loop, request);
+            return;
+        }
+        let close = if matches!(event, WindowEvent::RedrawRequested) && self.tabs.quitting() {
+            self.advance_close(event_loop)
+        } else {
+            None
+        };
+        if event_loop.exiting() {
+            return;
+        }
         let Some(live) = self.live.as_mut() else {
             return;
         };
 
-        // The interface gets first refusal on every event, and says whether it
+        // The interface gets first refusal on input, and says whether it
         // wanted it. What that answer means is the reducer's business.
         let response = live.egui_state.on_window_event(&live.window, &event);
         request_interface_redraw(&mut self.input, &event, response.repaint);
@@ -3254,18 +3085,17 @@ impl ApplicationHandler<AppEvent> for App {
         {
             operation::leave_field(&live.egui);
         }
-        if (self.dialogs.active() || self.drawing.is_some())
+        if (self.tabs.quitting() || self.dialogs.active() || self.drawing.is_some())
             && matches!(
                 event,
                 WindowEvent::KeyboardInput { .. }
                     | WindowEvent::MouseInput { .. }
                     | WindowEvent::MouseWheel { .. }
                     | WindowEvent::CursorMoved { .. }
-                    | WindowEvent::CloseRequested
                     | WindowEvent::DroppedFile(_)
             )
         {
-            if self.drawing.is_some() && self.input.take_redraw() {
+            if self.input.take_redraw() {
                 self.request_frame_now(event_loop);
             }
             return;
@@ -3274,10 +3104,6 @@ impl ApplicationHandler<AppEvent> for App {
         match event {
             WindowEvent::DroppedFile(path) => {
                 self.desktop.extend(desktop::File::from_path(path));
-            }
-            WindowEvent::CloseRequested => {
-                self.request_quit(event_loop);
-                return;
             }
             WindowEvent::ModifiersChanged(modifiers) => {
                 self.modifiers = modifiers.state();
@@ -3389,7 +3215,8 @@ impl ApplicationHandler<AppEvent> for App {
                 // Read from the fields rather than through `self`, which `live`
                 // holds: the same two questions `settled` and `document_idle` ask.
                 let settled = can_begin_new(&self.creates, &self.loads, &self.exports)
-                    && !self.sessions.busy();
+                    && !self.sessions.busy()
+                    && !self.tabs.saving_hidden_tab();
                 let idle = settled && !form_open(&self.creates.sketch);
                 // §30P: a form held as made on another version is over once closed.
                 if !self.tabs.closing_form()
@@ -3682,10 +3509,8 @@ impl ApplicationHandler<AppEvent> for App {
                 let can_discard =
                     can_open(&self.creates, &self.sessions, &self.input, &self.restores);
                 let close_question = self.tabs.form_close_question(&self.sessions);
-                let quit_question = self.tabs.quit_form_question(&self.sessions);
-                let quit_new_question = self.tabs.quit_new_question();
-                let quit_new_loss = quit_new_question.and_then(|id| self.creates.quit_new_loss(id));
-                let closing_form = self.tabs.closing_form() || self.tabs.quitting();
+                let closing_form = self.tabs.closing_form();
+                let close_window = close.as_ref().and_then(close_window::Plan::modal);
                 let model = self.sessions.has_session().then(|| {
                     (
                         self.sessions.tab().key(),
@@ -3703,7 +3528,7 @@ impl ApplicationHandler<AppEvent> for App {
                 );
                 sketch.preview.feedback = feedback.clone();
                 match live.draw(
-                    self.drawing.as_mut(),
+                    self.drawing.as_mut().filter(|_| close.is_none()),
                     &mut self.input,
                     &feedback,
                     activity,
@@ -3729,21 +3554,10 @@ impl ApplicationHandler<AppEvent> for App {
                             }
                         }),
                         closing_form,
-                        quit_new: quit_new_loss,
+                        close_window,
                         close_form: close_question
                             .as_ref()
-                            .map(|(_, name)| ferritecad_ui::CloseFormPanel {
-                                document: name,
-                                quitting: false,
-                            })
-                            .or_else(|| {
-                                quit_question.as_ref().map(|(_, name)| {
-                                    ferritecad_ui::CloseFormPanel {
-                                        document: name,
-                                        quitting: true,
-                                    }
-                                })
-                            }),
+                            .map(|(_, name)| ferritecad_ui::CloseFormPanel { document: name }),
                         sketch,
                         creating,
                         created,
@@ -3789,6 +3603,10 @@ impl ApplicationHandler<AppEvent> for App {
                     // the same way a keystroke does, through the reducer.
                     Ok(None) => {}
                     Ok(Some((answers, interface_has_pointer))) => {
+                        if let Some(plan) = &close {
+                            self.close_frame(event_loop, plan, answers.close_window);
+                            return;
+                        }
                         clear_previous_status(
                             &mut self.sessions.status,
                             was_editing,
@@ -3836,29 +3654,10 @@ impl ApplicationHandler<AppEvent> for App {
                         if self.path_frame() {
                             return;
                         }
-                        if let Some(id) = quit_new_question
-                            && answer_window_quit_new(
-                                &mut self.tabs,
-                                &mut self.sessions,
-                                &mut self.creates,
-                                &self.loads,
-                                &self.exports,
-                                &mut self.input,
-                                id,
-                                chosen.close_form,
-                            )
-                        {
-                            self.continue_quit(event_loop);
-                        }
                         if let Some((id, _)) = close_question
                             && chosen.close_form != ferritecad_ui::CloseFormChoice::Waiting
                         {
                             self.answer_form_close(id, chosen.close_form);
-                        }
-                        if let Some((id, _)) = quit_question
-                            && chosen.close_form != ferritecad_ui::CloseFormChoice::Waiting
-                        {
-                            self.answer_quit_form(id, chosen.close_form, event_loop);
                         }
                         if let Some(view) = chosen.view {
                             self.input.handle(ViewportEvent::Look(view), false);
@@ -4651,7 +4450,9 @@ impl App {
     /// The condition under which Save may start, and the one an Apply meets: a save
     /// that overlapped an Open could be recorded against the wrong session.
     fn settled(&self) -> bool {
-        can_begin_new(&self.creates, &self.loads, &self.exports) && !self.sessions.busy()
+        can_begin_new(&self.creates, &self.loads, &self.exports)
+            && !self.sessions.busy()
+            && !self.tabs.saving_hidden_tab()
     }
 
     /// As [`Self::settled`], and no form is open over the picture it describes.
@@ -4662,133 +4463,8 @@ impl App {
             && !form_open(&self.creates.sketch)
     }
 
-    /// Native Quit and window close share the same guarded exit (§30O: over every
-    /// tab with unsaved changes, the shown one first, each shown before it is asked).
-    fn request_quit(&mut self, event_loop: &ActiveEventLoop) {
-        if !self.restores.running()
-            && !self.recoveries.running()
-            && begin_window_quit(
-                &mut self.tabs,
-                &mut self.sessions,
-                &self.creates,
-                &self.loads,
-                &self.exports,
-                &self.input,
-            )
-        {
-            self.continue_quit(event_loop);
-        } else {
-            self.request_frame_now(event_loop);
-        }
-    }
-
-    /// The next step of the Quit pass. Discard lets the pass go on to the next
-    /// unsaved tab (the tab stays open until the window ends); Save goes on once it
-    /// is published; Cancel, a failed or cancelled save, a question that could not
-    /// be asked or a tab that could not be shown stops it, closing nothing.
-    fn continue_quit(&mut self, event_loop: &ActiveEventLoop) {
-        while self.tabs.quitting() {
-            let form = form_open(&self.creates.sketch);
-            match self.tabs.quit_step(&self.sessions, form) {
-                tabs::QuitStep::New => break,
-                tabs::QuitStep::Form => {
-                    if self.tabs.quit_form_question(&self.sessions).is_none()
-                        && self
-                            .tabs
-                            .ask_quit_form(&self.sessions, &mut self.creates.sketch)
-                            .is_none()
-                    {
-                        self.abort_quit();
-                    }
-                    break;
-                }
-                tabs::QuitStep::Ask => {
-                    let Some(id) = self.tabs.ask_quit_model(&self.sessions) else {
-                        self.abort_quit();
-                        break;
-                    };
-                    match self.ask_to_close(sessions::Continuation::Quit(id)) {
-                        Asked::Go => {
-                            if !self.tabs.decide_quit_model(&self.sessions, id) {
-                                self.abort_quit();
-                            }
-                        }
-                        Asked::Saving => break,
-                        Asked::Stay => self.abort_quit(),
-                    }
-                }
-                tabs::QuitStep::Show(tab) => {
-                    if !self.switch_to(tab, Some(tabs::After::Quit)) {
-                        self.abort_quit();
-                    }
-                    break;
-                }
-                tabs::QuitStep::Exit => {
-                    // Every unsaved document was saved or answered Discard: the
-                    // list of saved files is kept for the next start (§30R), and
-                    // every tab's crash copy goes with the window.
-                    match end_window_quit(
-                        &mut self.tabs,
-                        &mut self.sessions,
-                        form,
-                        &mut self.restores,
-                    ) {
-                        QuitEnd::Exit => {
-                            self.creates.finish_quit_new();
-                            event_loop.exit();
-                            return;
-                        }
-                        QuitEnd::Stay(reason) => {
-                            self.restore_quit_form();
-                            self.sessions.status = reason;
-                        }
-                        QuitEnd::NotEnded => self.abort_quit(),
-                    }
-                }
-            }
-        }
-        self.request_frame_now(event_loop);
-    }
-
-    fn restore_quit_form(&mut self) {
-        restore_window_quit(&mut self.tabs, &mut self.sessions, &mut self.creates);
-    }
-
-    fn abort_quit(&mut self) {
-        self.tabs.abort_quit();
-        self.restore_quit_form();
-    }
-
-    fn answer_quit_form(
-        &mut self,
-        id: tabs::QuitId,
-        choice: ferritecad_ui::CloseFormChoice,
-        event_loop: &ActiveEventLoop,
-    ) {
-        match choice {
-            ferritecad_ui::CloseFormChoice::Back
-                if self.tabs.back_quit_form(&self.sessions, id) =>
-            {
-                self.restore_quit_form();
-            }
-            ferritecad_ui::CloseFormChoice::Discard
-                if can_leave_tab(
-                    &self.creates,
-                    &self.loads,
-                    &self.exports,
-                    &self.sessions,
-                    &self.input,
-                ) && self.tabs.confirm_quit_form(&self.sessions, id) =>
-            {
-                self.continue_quit(event_loop);
-            }
-            _ => {}
-        }
-        self.input.request_redraw();
-    }
-
     /// Asks Save / Discard / Cancel about the shown tab, which is about to be closed
-    /// (`next`: by itself, or with the window). `Go` means nothing is lost or the
+    /// (`next` identifies this attempt). `Go` means nothing is lost or the
     /// person chose Discard; `Saving` means a Save the person chose has started and
     /// `next` follows once it is published; `Stay` is Cancel, a question that could
     /// not be asked, or something still running.
@@ -4807,10 +4483,6 @@ impl App {
             return Asked::Stay;
         }
         let request = match (next, self.sessions.untitled()) {
-            (sessions::Continuation::Quit(_), false) => "Closing the window would lose them.",
-            (sessions::Continuation::Quit(_), true) => {
-                "It has never been saved. Closing the window would lose it."
-            }
             (sessions::Continuation::Close | sessions::Continuation::CloseForm(_), false) => {
                 "Closing its tab would lose them."
             }
@@ -4864,17 +4536,7 @@ impl App {
     /// reason in the status line, while anything else is running. An idle form of
     /// the shown tab stays with it (§30P).
     fn switch_to(&mut self, tab: tabs::TabId, after: Option<tabs::After>) -> bool {
-        if !(if after == Some(tabs::After::Quit) {
-            can_leave_tab(
-                &self.creates,
-                &self.loads,
-                &self.exports,
-                &self.sessions,
-                &self.input,
-            )
-        } else {
-            self.can_leave_tab()
-        }) {
+        if !self.can_leave_tab() {
             self.sessions.status = LEAVE_WAIT.to_owned();
             self.input.request_redraw();
             return false;
@@ -5031,13 +4693,8 @@ impl App {
 
     /// What the user was on their way to when they chose Save: now that the file is
     /// written, go on.
-    fn continue_with(&mut self, next: sessions::Continuation, event_loop: &ActiveEventLoop) {
+    fn continue_with(&mut self, next: sessions::Continuation) {
         match next {
-            sessions::Continuation::Quit(id) => {
-                if !self.sessions.dirty() && self.tabs.decide_quit_model(&self.sessions, id) {
-                    self.continue_quit(event_loop);
-                }
-            }
             sessions::Continuation::CloseForm(id) => {
                 if !self.sessions.dirty() && self.tabs.decide_form_close(&self.sessions, id) {
                     self.close_now(id.tab());
@@ -5056,31 +4713,7 @@ impl App {
         target: ferritecad_jobs::SaveTarget,
         after: Option<sessions::Continuation>,
     ) -> bool {
-        // §30O: one file, one writer. Another tab's file (by any name, existing or
-        // not) is not a Save As destination; the existing no-clobber and version
-        // guards still apply to everything else.
-        if let ferritecad_jobs::SaveTarget::As(path) | ferritecad_jobs::SaveTarget::Replace(path) =
-            &target
-            && let Some(refusal) = self.tabs.save_as_refusal(&self.sessions, path)
-        {
-            self.sessions.status = refusal;
-            self.input.request_redraw();
-            return false;
-        }
-        let proxy = self.proxy.clone();
-        let started = self
-            .sessions
-            .begin_save(target, after, |plan, generation, cancel| {
-                sessions::spawn_save(plan, cancel.clone(), move |result| {
-                    let _ = proxy.send_event(AppEvent::Saved {
-                        generation,
-                        result: Box::new(result),
-                    });
-                })
-            })
-            .is_some();
-        self.input.request_redraw();
-        started
+        self.start_save_for(self.save_tab(), target, after)
     }
 
     /// Writes the accepted changes to the document's own file, when there are any.
@@ -5115,16 +4748,19 @@ impl App {
 
     /// Keep the close continuation while an untitled document waits for a path.
     fn choose_save_as_path(&mut self, after: Option<sessions::Continuation>) -> bool {
-        let Some(suggestion) = self.sessions.suggestion() else {
+        let Some(tab) = self.tabs.session(&self.sessions, self.save_tab()) else {
             return false;
         };
-        let name = if self.sessions.untitled() {
+        let Some(suggestion) = tab.suggestion() else {
+            return false;
+        };
+        let name = if tab.untitled() {
             format!(
                 "{}.{DOCUMENT_EXTENSION}",
                 suggestion.file_name().unwrap_or_default().to_string_lossy()
             )
         } else {
-            self.sessions.name().unwrap_or_default()
+            tab.name().unwrap_or_default()
         };
         let dir = suggestion
             .parent()

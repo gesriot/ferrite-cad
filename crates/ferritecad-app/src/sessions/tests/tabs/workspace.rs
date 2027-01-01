@@ -179,9 +179,8 @@ pub(in crate::sessions::tests::tabs) fn frame(
         closing_form: content.modal,
         close_form: content.modal.then_some(ferritecad_ui::CloseFormPanel {
             document: "plate.fcad",
-            quitting: false,
         }),
-        quit_new: None,
+        close_window: None,
         created: (content.loud || content.outcomes).then_some(token.as_str()),
         reopen: Default::default(),
         recovery: Default::default(),

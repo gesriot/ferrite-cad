@@ -67,6 +67,7 @@ struct Form {
     to_face: bool,
     limits: Vec<LimitSource>,
     limit_body: Option<ObjectId>,
+    initial: (Option<ObjectId>, Profile, bool, Option<ObjectId>),
     labels: Labels,
     refusal: Option<String>,
     dismissed: Option<String>,
@@ -272,6 +273,16 @@ impl Editor {
     pub(crate) fn active(&self) -> bool {
         self.form.is_some()
     }
+    pub(crate) fn has_input(&self) -> bool {
+        self.form.as_ref().is_some_and(|f| {
+            (f.body, f.profile, f.to_face, f.limit_body) != f.initial
+                || f.diameter.changed()
+                || f.bore.changed()
+                || f.height.changed()
+                || f.draft.changed()
+                || f.fillet.changed()
+        })
+    }
     pub(crate) fn set_apply(&mut self, available: bool) {
         self.can_apply = available;
     }
@@ -395,6 +406,7 @@ impl Editor {
             to_face: profile.face.is_some(),
             limits,
             limit_body,
+            initial: (body, profile, profile.face.is_some(), limit_body),
             labels: Labels::new(source),
             refusal: None,
             dismissed: None,

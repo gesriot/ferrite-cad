@@ -116,6 +116,13 @@ impl Files {
         self.panel.is_some() || self.busy()
     }
 
+    pub(in crate::parameters) fn cancel_and_take_worker(&mut self) -> Option<JoinHandle<()>> {
+        self.pending = None;
+        let mut worker = self.worker.take()?;
+        worker.cancel.cancel();
+        worker.handle.take()
+    }
+
     fn busy(&self) -> bool {
         self.pending.is_some() || self.worker.is_some()
     }

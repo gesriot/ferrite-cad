@@ -13,10 +13,15 @@ original file. The original stays untouched.
 asks you to confirm its removal. Cancelling removes nothing. A failed recovery, an unavailable
 tab slot or a refused picture leaves the record available. When a recovered tab
 is accepted, it takes ownership of the existing record. Each tab has its own
-record. A published Save or Undo back to the saved model clears its copy; closing
-a tab after a decision retires its record. An aborted Quit keeps the copies for
-tabs that remain unsaved. The [reopen offer](document-tabs.md#reopen-saved-files)
-instead reads previously saved files from their paths.
+record. A published Save or Undo back to the saved model clears its copy.
+Closing a tab after a decision retires its record. **Discard all** retires the
+records when the window accepts the decision. Cancelling Quit or failing to
+save leaves recovery available for the documents that remain unsaved.
+
+**Close without waiting** leaves the last published recovery copies in place.
+On the next launch check which files finished saving before you recover a copy.
+The separate [reopen offer](document-tabs.md#reopen-saved-files) reads saved
+files from their paths.
 
 ## Publication and integrity
 

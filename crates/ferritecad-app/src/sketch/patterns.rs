@@ -106,7 +106,38 @@ struct Form {
     previous: ObjectId,
     angle: Number,
     plane: Option<ObjectId>,
+    initial_state: String,
     refusal: Option<String>,
+}
+
+impl Form {
+    fn input_state(&self) -> String {
+        format!(
+            "{:?}|{}|{:?}|{:?}|{:?}|{:?}|{}|{:?}|{:?}|{}|{:?}|{}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{}|{:?}",
+            self.kind,
+            self.whole,
+            self.features,
+            self.direction,
+            self.edge.as_ref().map(|e| e.reference.meaning),
+            self.origin,
+            self.reversed,
+            self.count,
+            self.spacing,
+            self.rows,
+            self.row_axis,
+            self.row_reversed,
+            self.row_count,
+            self.row_spacing,
+            self.angle,
+            self.plane,
+            self.axis,
+            self.guide,
+            self.mode,
+            self.offset,
+            self.tangent,
+            self.skipped,
+        )
+    }
 }
 
 impl Form {
@@ -355,6 +386,16 @@ impl Editor {
         self.form.is_some()
     }
 
+    pub(crate) fn has_input(&self) -> bool {
+        self.form
+            .as_ref()
+            .is_some_and(|f| f.input_state() != f.initial_state)
+    }
+
+    pub(crate) fn is_mirror(&self) -> bool {
+        self.form.as_ref().is_some_and(|f| f.kind == Kind::Mirror)
+    }
+
     pub(crate) fn set_apply(&mut self, available: bool) {
         self.can_apply = available;
     }
@@ -568,7 +609,7 @@ impl Editor {
         };
         let unit = source.sketch_units.length_unit();
         let new_feature = editing.unwrap_or_else(ObjectId::new);
-        self.form = Some(Box::new(Form {
+        let mut form = Form {
             previous,
             rows: saved_rows.is_some(),
             row_axis: saved_rows.as_ref().map_or(Vec3::Y, |r| r.direction),
@@ -614,8 +655,11 @@ impl Editor {
             spacing,
             angle,
             plane,
+            initial_state: String::new(),
             refusal: None,
-        }));
+        };
+        form.initial_state = form.input_state();
+        self.form = Some(Box::new(form));
         true
     }
 }

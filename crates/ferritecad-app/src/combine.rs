@@ -51,6 +51,7 @@ struct Form {
     tools: Vec<ObjectId>,
     operation: SolidOperation,
     keep_tools: bool,
+    initial: (Option<ObjectId>, Vec<ObjectId>, SolidOperation, bool),
     picking_target: bool,
     problem: Option<String>,
     hot: Option<ObjectId>,
@@ -59,6 +60,15 @@ struct Form {
 impl Editor {
     pub(crate) fn active(&self) -> bool {
         self.form.is_some()
+    }
+
+    pub(crate) fn has_input(&self) -> bool {
+        self.form.as_ref().is_some_and(|f| {
+            f.body != f.initial.0
+                || f.tools != f.initial.1
+                || f.operation != f.initial.2
+                || f.keep_tools != f.initial.3
+        })
     }
     pub(crate) fn target(&self) -> Option<Target> {
         Some(self.form.as_ref()?.saved.as_ref()?.0)
@@ -102,6 +112,7 @@ impl Editor {
             tools: vec![],
             operation: SolidOperation::Add,
             keep_tools: false,
+            initial: (body, vec![], SolidOperation::Add, false),
             picking_target: body.is_none(),
             problem: None,
             hot: None,
@@ -131,6 +142,12 @@ impl Editor {
         form.tools.clone_from(&c.tools);
         form.operation = c.operation;
         form.keep_tools = c.keep_tools;
+        form.initial = (
+            form.body,
+            form.tools.clone(),
+            form.operation,
+            form.keep_tools,
+        );
         self.blocked = Some("Preparing the model before this feature…".into());
         true
     }
