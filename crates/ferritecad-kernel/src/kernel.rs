@@ -258,6 +258,18 @@ pub trait GeometryKernel {
         }
     }
 
+    /// Exact model-space extrema for the placed solid, independent of its mesh.
+    fn measurement_bounds(&mut self, _part: crate::DrawingPart) -> Result<[[f64; 3]; 2]> {
+        Err(ferritecad_types::CadError::unsupported(
+            "body bounds are unavailable",
+        ))
+    }
+
+    /// A fast lower bound on this body's diagonal for display only.
+    fn view_diagonal(&mut self, _shape: ShapeHandle) -> Option<f64> {
+        None
+    }
+
     /// Tight bounds of the shape projected on a model-space unit direction.
     fn projected_bounds(
         &mut self,

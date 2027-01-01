@@ -776,6 +776,8 @@ impl Selection {
 /// definition by its name would sometimes find the wrong one.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CatalogueEntry {
+    /// Effective display quality, including any adjustment for this definition.
+    pub view_params: TessellationParams,
     /// What this is, in terms a document could store.
     pub item: SceneItem,
     /// What the document or the file called it. Empty names are dropped
@@ -900,6 +902,7 @@ pub fn snapshot_from_rebuild<K: GeometryKernel + ?Sized>(
 struct Picture<'a> {
     occurrences: BTreeMap<usize, ferritecad_types::OccurrenceId>,
     params: TessellationParams,
+    view_params: BTreeMap<usize, TessellationParams>,
     body_results: BTreeMap<ObjectId, ContentHash>,
     source_hashes: BTreeMap<ferritecad_types::ImportedSourceId, ContentHash>,
     meshes: Option<(&'a BodyMeshes, &'a mut BodyMeshes)>,
@@ -938,6 +941,7 @@ impl Picture<'_> {
     fn new(params: TessellationParams) -> Self {
         Self {
             params,
+            view_params: BTreeMap::new(),
             body_results: BTreeMap::new(),
             source_hashes: BTreeMap::new(),
             occurrences: BTreeMap::new(),
@@ -1447,18 +1451,21 @@ impl prepare::LoadSink for Picture<'_> {
     ) -> Result<()> {
         let drawing = match mesh {
             prepare::BodyMesh::Reused(drawing) => drawing,
-            prepare::BodyMesh::New(mesh) => {
+            prepare::BodyMesh::New(mesh, params) => {
                 if self.meshes.is_none() || key.is_none() {
+                    self.view_params.insert(definition, params);
                     return self.pack(definition, &mesh);
                 }
                 Arc::new(BodyDrawing {
+                    params,
                     names: self.local_names(&mesh),
-                    mesh,
+                    mesh: *mesh,
                     solids,
                     key: key.expect("available body key"),
                 })
             }
         };
+        self.view_params.insert(definition, drawing.params);
         self.pack_named(definition, &drawing.mesh, drawing.names.clone())?;
         if let Some((_, next)) = &mut self.meshes {
             next.entries.insert(id, drawing);
@@ -1514,13 +1521,14 @@ impl prepare::LoadSink for Picture<'_> {
         ))?;
         let snapshot = self.builder.build();
         let mut catalogue = Vec::with_capacity(self.drawn.len());
-        for prepared in &self.drawn {
-            let prepared = definitions.get(*prepared).ok_or_else(|| {
+        for index in &self.drawn {
+            let prepared = definitions.get(*index).ok_or_else(|| {
                 CadError::topology(format!(
-                    "the picture packed definition {prepared}, which this load never settled"
+                    "the picture packed definition {index}, which this load never settled"
                 ))
             })?;
             catalogue.push(CatalogueEntry {
+                view_params: self.view_params.get(index).copied().unwrap_or(self.params),
                 item: prepared.item.clone(),
                 name: prepared.name.clone(),
                 source_file: prepared.source_file.clone(),
@@ -1556,7 +1564,7 @@ impl prepare::LoadSink for Picture<'_> {
                     return None;
                 }
                 let mut hash = CanonicalHasher::new("viewport.definition.mesh");
-                self.params.feed(&mut hash);
+                entry.view_params.feed(&mut hash);
                 match &entry.item {
                     SceneItem::Body(body) => {
                         hash.field("body")

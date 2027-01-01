@@ -13,12 +13,18 @@ use std::{
     sync::{Arc, mpsc},
 };
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Reading {
+    Selection(MeasureTarget),
+    Part,
+}
+
 #[derive(Debug, Default)]
 pub(super) struct Cache {
     pair: pair::Tool,
     version: Option<DocumentVersion>,
-    pending: Option<(MeasureTarget, mpsc::Receiver<Arc<str>>)>,
-    answers: BTreeMap<MeasureTarget, Arc<str>>,
+    pending: Option<(Reading, mpsc::Receiver<Arc<str>>)>,
+    answers: BTreeMap<Reading, Arc<str>>,
 }
 
 impl Cache {
@@ -32,6 +38,50 @@ impl Cache {
         version: DocumentVersion,
         target: MeasureTarget,
         ctx: &egui::Context,
+    ) -> Arc<str> {
+        self.request(version, Reading::Selection(target), ctx, |reply| {
+            port.measure(version, target, move |result| {
+                reply(result.map(|m| lines(&m)))
+            });
+        })
+    }
+
+    fn part(
+        &mut self,
+        port: &Port,
+        source: &crate::sketch_facts::Source,
+        catalogue: &[ferritecad_scene::CatalogueEntry],
+        ctx: &egui::Context,
+    ) -> Arc<str> {
+        self.request(source.version, Reading::Part, ctx, |reply| {
+            let claimed = source
+                .assembly
+                .as_ref()
+                .map(ferritecad_document::Assembly::claimed_bodies)
+                .unwrap_or_default();
+            let bodies: Vec<_> = catalogue
+                .iter()
+                .filter(|entry| entry.geometry_omission.is_none())
+                .filter_map(|entry| match entry.item {
+                    SceneItem::Body(id) if !claimed.contains(&id) => Some(id),
+                    _ => None,
+                })
+                .collect();
+            let unit = source.sketch_units.length_unit();
+            port.inspect(
+                source.version,
+                move |model, kernel| part_size(model, kernel, &bodies, unit),
+                reply,
+            );
+        })
+    }
+
+    fn request(
+        &mut self,
+        version: DocumentVersion,
+        target: Reading,
+        ctx: &egui::Context,
+        start: impl FnOnce(Box<dyn FnOnce(ferritecad_types::Result<String>) + Send>),
     ) -> Arc<str> {
         if self.version != Some(version) {
             self.answers.clear();
@@ -52,16 +102,16 @@ impl Cache {
             let (tx, rx) = mpsc::channel();
             self.pending = Some((target, rx));
             let wake = ctx.clone();
-            port.measure(version, target, move |result| {
+            start(Box::new(move |result| {
                 let message = match result {
-                    Ok(m) => lines(&m),
+                    Ok(message) => message,
                     Err(CadError::Input { message, .. }) => format!("Cannot measure: {message}"),
                     Err(reason) => format!("Cannot measure: {reason}"),
                 };
                 if tx.send(message.into()).is_ok() {
                     wake.request_repaint();
                 }
-            });
+            }));
         }
         "Measuring…".into()
     }
@@ -102,15 +152,36 @@ impl Sessions {
         {
             return;
         }
-        let target = if nav.selected.is_none()
-            && matches!(scene.selection, Selection::Nothing)
-            && let [only] = source.mass.bodies.as_slice()
-        {
-            // Read the lone body's dimensions in Part without manufacturing
-            // a selection for a later modelling or measurement command.
-            MeasureTarget {
-                body: only.body,
-                entity: None,
+        let target = if nav.selected.is_none() && matches!(scene.selection, Selection::Nothing) {
+            // STEP definitions have no retained native body. Part marks
+            // their combined mesh extent as approximate.
+            if scene
+                .catalogue
+                .iter()
+                .any(|e| matches!(e.item, SceneItem::Imported(_)))
+            {
+                return;
+            }
+            if let [only] = source.mass.bodies.as_slice()
+                && source.assembly.is_none()
+            {
+                // The existing readout includes the exact dimensions.
+                MeasureTarget {
+                    body: only.body,
+                    entity: None,
+                }
+            } else {
+                if let Some(owner) = &mut self.owner
+                    && source.bounds.is_some()
+                {
+                    nav.readout = Some(owner.measurements.part(
+                        &owner.port,
+                        source,
+                        &scene.catalogue,
+                        ctx,
+                    ));
+                }
+                return;
             }
         } else if !nav.picture
             && let Some((id, _, _)) = nav.selected
@@ -169,6 +240,51 @@ impl Sessions {
     }
 }
 
+/// Measure each placed solid in world axes. Rotating a local bounding
+/// box would include empty corners. Run on the owner after publication
+/// so even an expensive trimmed surface never holds up the first frame.
+fn part_size(
+    model: &ferritecad_eval::RebuildResult,
+    kernel: &mut dyn ferritecad_kernel::GeometryKernel,
+    bodies: &[ferritecad_types::ObjectId],
+    unit: ferritecad_types::Unit,
+) -> ferritecad_types::Result<String> {
+    let mut low = [f64::INFINITY; 3];
+    let mut high = [f64::NEG_INFINITY; 3];
+    let mut include = |shape, placement| -> ferritecad_types::Result<()> {
+        let [lo, hi] =
+            kernel.measurement_bounds(ferritecad_kernel::DrawingPart { shape, placement })?;
+        for i in 0..3 {
+            low[i] = low[i].min(lo[i]);
+            high[i] = high[i].max(hi[i]);
+        }
+        Ok(())
+    };
+    for &id in bodies {
+        if let Some(shape) = model.shape(id) {
+            include(shape, ferritecad_types::Transform::IDENTITY)?;
+        }
+    }
+    if let Some(assembly) = model.assembly() {
+        for instance in assembly.instances.values().filter(|i| i.visible) {
+            if let Some(shape) = assembly.component(instance.component).and_then(|c| c.shape) {
+                include(shape, instance.world)?;
+            }
+        }
+    }
+    if !low[0].is_finite() {
+        return Err(CadError::input("no body to measure"));
+    }
+    let dimensions = [0, 1, 2].map(|i| (high[i] - low[i]) / unit.per_base_unit());
+    Ok(size_line(dimensions, unit))
+}
+
+fn size_line(dimensions: [f64; 3], unit: ferritecad_types::Unit) -> String {
+    let places = (6. + unit.per_base_unit().log10()).round() as usize;
+    let [x, y, z] = dimensions.map(|v| trimmed(format!("{v:.places$}")));
+    format!("Size (X × Y × Z)\n{x} × {y} × {z} {unit}")
+}
+
 fn trimmed(text: String) -> String {
     if !text.contains('.') {
         return text;
@@ -205,9 +321,9 @@ fn lines(measured: &Measured) -> String {
             cavity_volume,
             ..
         } => {
-            let [x, y, z] = dimensions.map(number);
+            let size = size_line(*dimensions, measured.unit);
             format!(
-                "Size (X × Y × Z)\n{x} × {y} × {z} {unit}\n\
+                "{size}\n\
                  Volume  {} {unit}³\nArea  {} {unit}²\n\
                  Solids  {solids}\nCavities  {cavities}\nCavity volume  {} {unit}³",
                 amount(*volume),

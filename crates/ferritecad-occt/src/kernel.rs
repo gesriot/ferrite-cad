@@ -1668,6 +1668,38 @@ impl GeometryKernel for OcctKernel {
         self.project_drawing(shapes, views, scale, true, &[], context)
     }
 
+    fn measurement_bounds(
+        &mut self,
+        part: ferritecad_kernel::DrawingPart,
+    ) -> Result<[[f64; 3]; 2]> {
+        self.session.body_bounds(
+            &ffi::DrawingPart {
+                shape: self.raw(part.shape)?,
+                rows: *part.placement.rows(),
+            },
+            false,
+        )
+    }
+
+    fn view_diagonal(&mut self, shape: ShapeHandle) -> Option<f64> {
+        let [low, high] = self
+            .session
+            .body_bounds(
+                &ffi::DrawingPart {
+                    shape: self.raw(shape).ok()?,
+                    rows: *Transform::IDENTITY.rows(),
+                },
+                true,
+            )
+            .ok()?;
+        Some(
+            (0..3)
+                .map(|i| (high[i] - low[i]).powi(2))
+                .sum::<f64>()
+                .sqrt(),
+        )
+    }
+
     fn projected_bounds(
         &mut self,
         shape: ShapeHandle,

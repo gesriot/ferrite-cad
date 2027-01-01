@@ -6532,6 +6532,7 @@ mod tests {
     /// One catalogue entry naming a body nobody else names.
     fn a_body() -> CatalogueEntry {
         CatalogueEntry {
+            view_params: Default::default(),
             item: SceneItem::Body(ferritecad_types::ObjectId::new()),
             name: Some("Plate".to_owned()),
             source_file: None,
@@ -15070,6 +15071,7 @@ mod tests {
         // What the scene crate hands over for a pattern: one entry, whatever
         // the picture does with it.
         let entry = CatalogueEntry {
+            view_params: Default::default(),
             item: SceneItem::Imported(
                 ferritecad_document::ImportedDefinitionRef::new(
                     ferritecad_types::ImportedSourceId::new(),
@@ -15131,6 +15133,7 @@ mod tests {
     fn describe_carries_an_imported_geometry_omission_into_the_ui_model() {
         let source = ferritecad_types::ImportedSourceId::new();
         let entry = CatalogueEntry {
+            view_params: Default::default(),
             item: SceneItem::Imported(
                 ferritecad_document::ImportedDefinitionRef::new(
                     source,
@@ -15667,6 +15670,7 @@ mod tests {
         assert_eq!(picture.draws().len(), 4);
 
         let entry = CatalogueEntry {
+            view_params: Default::default(),
             item: SceneItem::Imported(
                 ferritecad_document::ImportedDefinitionRef::new(
                     ferritecad_types::ImportedSourceId::new(),

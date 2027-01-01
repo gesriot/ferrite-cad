@@ -621,5 +621,10 @@ fn preview_drill_updates_both_rims_then_finishes_the_last_request() -> Result<()
     check(before, 3.);
     assert!(!w.sessions.dirty());
     assert!(interim::picture(&w.scene, before, &change(12.)).is_none());
+    // Reusing exactly the same chords for 7 mm would violate a finer
+    // tolerance. Consult the accepted definition, even during a preview.
+    w.scene.catalogue[0].view_params =
+        ferritecad_kernel::TessellationParams::new(0.001, 0.2, false)?;
+    assert!(interim::picture(&w.scene, before, &change(7.)).is_none());
     Ok(())
 }

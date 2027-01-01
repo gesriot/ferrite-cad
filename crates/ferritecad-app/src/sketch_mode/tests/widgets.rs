@@ -59,6 +59,14 @@ impl Ui {
         let tab = w.sessions.tab().key();
         let creating = w.creates.running() || w.sessions.busy();
         let (form, sketch) = w.creates.forms();
+        let identities: Vec<_> = w.scene.catalogue.iter().map(crate::identity_of).collect();
+        let definitions: Vec<_> = w
+            .scene
+            .catalogue
+            .iter()
+            .zip(&identities)
+            .map(|(entry, id)| crate::describe(entry, id))
+            .collect();
         let mut view = crate::workspace::View {
             activity: ferritecad_ui::Activity::default(),
             sections: crate::Sections {
@@ -102,7 +110,7 @@ impl Ui {
                     })
                     .unwrap_or_default(),
                 edit_source: w.scene.edit_source.as_ref(),
-                definitions: &[],
+                definitions: &definitions,
                 chosen_row: None,
                 offers: &[],
                 selection_names: &[],

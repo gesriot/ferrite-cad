@@ -1280,6 +1280,7 @@ void put_validation_diagnostic(std::vector<uint8_t> &out, uint32_t &count,
 
 #include "between.hpp"
 #include "perforated.hpp"
+#include "round_mesh.hpp"
 #include "thread.hpp"
 #include "lip.hpp"
 #include "print_detail.hpp"
@@ -3736,6 +3737,27 @@ FcOcctStatus fc_occt_drawing(FcOcctSession *session, const FcOcctDrawingPart *pa
         !(scale > 0) || !std::isfinite(scale))
       return FC_OCCT_INVALID_INPUT;
     return drawing_lines(session, parts, count, omitted, walls, wall_count, views, view_count, scale, sheet, progress, emit, output, cancel, token, error);
+  });
+}
+
+FcOcctStatus fc_occt_body_bounds(FcOcctSession *session, const FcOcctDrawingPart *part,
+    uint8_t quick, double *out, FcOcctError *out_error) noexcept {
+  return guarded(out_error, [&]() -> FcOcctStatus {
+    if (!session || !part || !out || quick > 1) return FC_OCCT_INVALID_INPUT;
+    const auto found = session->shapes.find(part->shape);
+    if (found == session->shapes.end()) return FC_OCCT_UNKNOWN_HANDLE;
+    const auto *m = part->rows;
+    gp_Trsf world;
+    world.SetValues(m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7],
+                    m[8], m[9], m[10], m[11]);
+    const auto placed = found->second.shape.Moved(TopLoc_Location(world));
+    const auto box = quick ? view_bounds(placed) : measurement_bounds(placed);
+    if (box.IsVoid() || box.IsOpen()) {
+      write_error(out_error, "the body has no finite bounds");
+      return FC_OCCT_KERNEL;
+    }
+    box.Get(out[0], out[1], out[2], out[3], out[4], out[5]);
+    return FC_OCCT_OK;
   });
 }
 
@@ -6755,7 +6777,12 @@ FcOcctStatus fc_occt_tessellate(
     bool batch = false;
     for (TopExp_Explorer it(record.shape, TopAbs_FACE); viewport && !batch && it.More(); it.Next())
       batch = perforated_plane(TopoDS::Face(it.Current()));
-    auto mesh_status = perform(batch);
+    const bool grid = viewport && !relative && linear_deflection > 0.01 &&
+                      angular_deflection <= 0.2 &&
+                      round_view(record.shape, linear_deflection, angular_deflection,
+                                 cancel, cancel_context);
+    if (cancelled(cancel, cancel_context)) return FC_OCCT_CANCELLED;
+    auto mesh_status = grid ? 0 : perform(batch);
     if ((mesh_status & IMeshData_UserBreak) || cancelled(cancel, cancel_context))
       return FC_OCCT_CANCELLED;
     if (batch && session->after_batch_mesh) session->after_batch_mesh(record.shape);
