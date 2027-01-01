@@ -35,6 +35,8 @@
 //! is written: an export is a cold read of the stored document, so the file is
 //! a function of what was saved rather than of what a viewer happens to hold.
 
+pub mod assembly;
+pub use assembly::{prepare_external_part, update_external_part};
 pub mod basic_shapes;
 mod checkpoint;
 pub mod drawing;

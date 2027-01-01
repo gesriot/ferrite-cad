@@ -16,6 +16,8 @@ pub struct ExtrudeEditSource {
         std::collections::BTreeMap<ObjectId, (ferritecad_types::Point3, ferritecad_types::Vec3)>,
     pub points: std::collections::BTreeMap<ObjectId, ferritecad_types::Point3>,
 
+    pub assembly: Option<crate::Assembly>,
+    pub assembly_source_statuses: std::collections::BTreeMap<ObjectId, crate::ExternalSourceStatus>,
     pub sizes: Option<crate::SizeTable>,
     pub drawing: Option<crate::DrawingSheet>,
     /// Exact analytic input for sizing a thread on the accepted picture.
@@ -48,7 +50,30 @@ pub struct ParameterConsumer {
 impl ExtrudeEditSource {
     pub fn read(document: &Document) -> Result<Self> {
         let objects = document.objects()?;
+        let assembly = document.assembly()?;
+        let mut assembly_source_statuses = std::collections::BTreeMap::new();
+        if let Some(asm) = &assembly {
+            for comp in &asm.components {
+                if let crate::ComponentSource::ExternalPart {
+                    source_name,
+                    source_hash,
+                    ..
+                } = &comp.source
+                {
+                    assembly_source_statuses.insert(
+                        comp.id,
+                        document.external_source_status(source_name.as_deref(), *source_hash),
+                    );
+                }
+            }
+        }
+        let mut model_tree = crate::ModelTree::from_dependencies(&objects, document.dependencies());
+        if let Some(asm) = &assembly {
+            model_tree.append_assembly(asm, &assembly_source_statuses);
+        }
         Ok(Self {
+            assembly,
+            assembly_source_statuses,
             sizes: document.sizes()?,
             drawing: document.drawing_sheet()?,
             axes: Default::default(),
@@ -60,7 +85,7 @@ impl ExtrudeEditSource {
                 .and_then(|edges| crate::parameters::consumers(&objects, &edges))
                 .map_err(|error| error.to_string()),
             unbuilt_statuses: Vec::new(),
-            model_tree: crate::ModelTree::from_dependencies(&objects, document.dependencies()),
+            model_tree,
             objects: objects.clone(),
             version: DocumentVersion {
                 document_id: document.meta().document_id,
