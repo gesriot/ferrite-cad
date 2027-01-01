@@ -75,6 +75,20 @@ fn drawing_tab_places_drags_deletes_undoes_and_tracks_model_changes() {
     lesson.click(lesson.rect("Save sheet"));
     lesson.sheet_ready();
     assert!(lesson.plan().dimensions.is_empty());
+    lesson.click(lesson.rect("3 to check"));
+    lesson.settle();
+    if std::env::var_os("FCAD_DRAWING_EVIDENCE").is_some() {
+        lesson.settle();
+        lesson.capture("drawing-omissions");
+        lesson.settle();
+    }
+    lesson.click(lesson.rect("Front – height 10"));
+    lesson.settle();
+    if std::env::var_os("FCAD_DRAWING_EVIDENCE").is_some() {
+        lesson.capture("drawing-support");
+        lesson.settle();
+    }
+    assert!(lesson.plan().dimensions.is_empty());
     let [x, y] = lesson
         .plan()
         .views
@@ -119,7 +133,18 @@ fn drawing_tab_places_drags_deletes_undoes_and_tracks_model_changes() {
     );
     lesson.click(lesson.rect("Auto"));
     lesson.sheet_ready();
-    assert_eq!(lesson.plan().dimensions.len(), 5);
+    // Both manual 60 mm marks survive. Auto recognises their span
+    // across views and supplies only the other two directions.
+    assert_eq!(lesson.plan().dimensions.len(), 4);
+    assert_eq!(
+        lesson
+            .plan()
+            .dimensions
+            .iter()
+            .filter(|d| !d.automatic)
+            .count(),
+        2
+    );
     for _ in 0..4 {
         lesson.undo_sheet();
     }
@@ -127,6 +152,12 @@ fn drawing_tab_places_drags_deletes_undoes_and_tracks_model_changes() {
     lesson.click(lesson.rect("Auto"));
     lesson.sheet_ready();
     assert_eq!(lesson.plan().dimensions.len(), 3);
+    assert!(
+        !lesson
+            .visible()
+            .iter()
+            .any(|(s, _)| s.ends_with("to check"))
+    );
     lesson.rect("60");
     if std::env::var_os("FCAD_DRAWING_EVIDENCE").is_some() {
         lesson.capture("drawing-original");

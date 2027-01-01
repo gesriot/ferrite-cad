@@ -4,8 +4,8 @@
 use super::*;
 use crate::drawing::supports::Support;
 
-const EPS: f64 = 1e-6;
-fn axes(view: View) -> Option<[usize; 2]> {
+pub(super) const EPS: f64 = 1e-6;
+pub(super) fn axes(view: View) -> Option<[usize; 2]> {
     match view {
         View::Front => Some([0, 2]),
         View::Top => Some([0, 1]),
@@ -14,7 +14,7 @@ fn axes(view: View) -> Option<[usize; 2]> {
     }
 }
 
-fn span(view: View, i: usize, l: DrawingTarget, r: DrawingTarget) -> SheetDimension {
+pub(super) fn span(view: View, i: usize, l: DrawingTarget, r: DrawingTarget) -> SheetDimension {
     SheetDimension {
         kind: if i == 0 { Kind::OffsetX } else { Kind::OffsetY },
         targets: vec![l, r],
@@ -30,37 +30,29 @@ impl Sheet {
         if a.kind == d.kind && a.view == d.view && a.targets == d.targets {
             return true;
         }
-        if a.targets[0].body != d.targets[0].body
-            || !matches!(a.kind, Kind::Length | Kind::Distance)
-            || !matches!(
-                d.kind,
-                Kind::Width | Kind::Height | Kind::OffsetX | Kind::OffsetY
+        if a.kind == Kind::Hole
+            && d.kind == Kind::Hole
+            && a.targets.len() == d.targets.len()
+            && d.targets.iter().all(|t| a.targets.contains(t))
+        {
+            return true;
+        }
+        if a.kind == d.kind
+            && matches!(d.kind, Kind::Radius | Kind::Diameter)
+            && a.targets[0].body == d.targets[0].body
+            && let (Some(l), Some(r)) = (
+                self.model.members.get(&a.targets[0]),
+                self.model.members.get(&d.targets[0]),
             )
         {
-            return false;
+            return l
+                .relation(r)
+                .is_some_and(|(angle, offset)| angle < EPS && offset < EPS)
+                && l.radius
+                    .zip(r.radius)
+                    .is_some_and(|(x, y)| (x - y).abs() < EPS);
         }
-        let (Some(m), Some(n)) = (self.measure(a), self.measure(d)) else {
-            return false;
-        };
-        let axis = usize::from(matches!(d.kind, Kind::Height | Kind::OffsetY));
-        if axes(a.view).is_none()
-            || axes(a.view) != axes(d.view)
-            || (m.value.unwrap_or_default() - n.value.unwrap_or_default()).abs() > EPS
-        {
-            return false;
-        }
-        let ends = |ann: &Annotation| {
-            let mut values: Vec<_> = ann
-                .lines
-                .iter()
-                .filter(|l| l.fill)
-                .map(|l| l.points[0][axis])
-                .collect();
-            values.sort_by(f64::total_cmp);
-            values
-        };
-        let (x, y) = (ends(&m), ends(&n));
-        x.len() == 2 && y.len() == 2 && x.iter().zip(y).all(|(l, r)| (l - r).abs() < EPS)
+        false
     }
 
     fn seam(&self, p: &Pick, walls: &[(&Support, f64)]) -> bool {
@@ -76,7 +68,7 @@ impl Sheet {
         })
     }
 
-    fn levels(
+    pub(super) fn levels(
         &self,
         body: ObjectId,
         view: View,
@@ -90,10 +82,15 @@ impl Sheet {
                 p.view == view
                     && p.target.body == body
                     && !self.model.grids.contains(&p.target.name.producer)
-                    && p.straight
+                    && !self.model.threads.contains(&p.target.name.producer)
+                    && !self.model.fillets.contains(&p.target.name.producer)
+                    && !self.model.chamfers.contains(&p.target.name.producer)
+                    && !self.model.bore_floors.contains(&p.target)
+                    && (p.straight
+                        || p.plane_direction.is_some() && p.target.name.kind == EntityKind::Face)
                     && (p.path[0][i] - p.path[1][i]).abs() < EPS
                     && norm(sub(p.path[0], p.path[1])) > EPS
-                    && !self.seam(p, walls)
+                    && (!p.straight || !self.seam(p, walls))
             })
             .collect();
         lines.sort_by(|p, q| {
@@ -160,7 +157,10 @@ impl Sheet {
                     } else if let Some(circle) = circular {
                         // A keyway on a round end is located from the shaft axis.
                         let first = lines[0];
-                        if (first.path[0][i] - circle.center.expect("axis")[i]).abs() > EPS {
+                        let axis = circle.center.expect("axis")[i];
+                        let centred = lines.len() == 2
+                            && (first.path[0][i] + lines[1].path[0][i] - 2. * axis).abs() < EPS;
+                        if !centred && (first.path[0][i] - axis).abs() > EPS {
                             dims.push(span(view, i, circle.target, first.target));
                         }
                         for pair in lines.windows(2) {
@@ -179,123 +179,68 @@ impl Sheet {
                     result.extend(dims);
                 }
             }
-            // Locate each bore from the same left and lower datum. Aligned
-            // centres share an ordinate and the centreline through the row.
-            for v in &self.plan.views {
-                let Some(axes) = axes(v.view) else { continue };
-                for (i, axis) in axes.into_iter().enumerate() {
-                    let lines = self.levels(body, v.view, i, walls);
-                    let Some(datum) = (if i == 0 { lines.first() } else { lines.last() }) else {
-                        continue;
-                    };
-                    let mut seen: Vec<f64> = vec![];
-                    let mut holes: Vec<_> = self
-                        .picks
-                        .values()
-                        .filter(|p| {
-                            p.view == v.view
-                                && p.target.body == body
-                                && !self.model.grids.contains(&p.target.name.producer)
-                                && p.callout
-                                && p.radius.is_some()
-                        })
-                        .collect();
-                    holes.sort_by(|p, q| p.center.partial_cmp(&q.center).expect("finite centres"));
-                    for p in holes {
-                        let s = &self.model.members[&p.target];
-                        if s.radius.is_some_and(|r| 2. * r >= size[axis] - EPS) {
-                            continue;
-                        }
-                        let c = p.center.expect("bore centre")[i];
-                        if (c - datum.path[0][i]).abs() < EPS
-                            || seen.iter().any(|&a| (a - c).abs() < EPS)
-                        {
-                            continue;
-                        }
-                        seen.push(c);
-                        result.push(span(v.view, i, datum.target, p.target));
-                    }
-                }
-            }
         }
         result
     }
+}
 
-    pub(super) fn coverage(&self) -> Vec<&'static str> {
-        let mut issues = BTreeSet::new();
-        let dims = &self.plan.dimensions;
-        if self.model.sizes.is_empty() || self.plan.bodies.len() > self.model.sizes.len() {
-            issues.insert("Convert STEP parts to dimension them");
+// Stations on one body axis form a forest. A manual distance may already
+// connect two stations through a third one, even in another projection.
+type Station = (ObjectId, usize, i64);
+#[derive(Default)]
+pub(super) struct Chains(BTreeMap<Station, Station>);
+
+impl Chains {
+    fn root(&self, mut x: Station) -> Station {
+        while let Some(&parent) = self.0.get(&x) {
+            x = parent;
         }
-        for (&body, size) in &self.model.sizes {
-            let mut covered = [false; 3];
-            for d in dims.iter().filter(|d| d.targets[0].body == body) {
-                let Some(ax) = axes(d.view) else { continue };
-                match d.kind {
-                    Kind::Distance | Kind::Length => {
-                        if let Some(a) = self.measure(d) {
-                            for (i, &axis) in ax.iter().enumerate() {
-                                if let Some(v) = self.plan.views.iter().find(|v| v.view == d.view) {
-                                    let b = Bounds::of(
-                                        a.lines.iter().filter(|l| l.fill).map(|l| l.points[0]),
-                                    );
-                                    covered[axis] |=
-                                        (b.1[i] - b.0[i] - size[axis] * v.scale).abs() < EPS;
-                                }
-                            }
-                        }
-                    }
-                    Kind::Width => covered[ax[0]] = true,
-                    Kind::Height => covered[ax[1]] = true,
-                    Kind::Diameter => {
-                        if let Some(r) =
-                            self.model.members.get(&d.targets[0]).and_then(|s| s.radius)
-                        {
-                            for i in ax {
-                                covered[i] |= (2. * r - size[i]).abs() < EPS;
-                            }
-                        }
-                    }
-                    _ => {}
-                }
-            }
-            if covered.contains(&false) {
-                issues.insert("Check overall sizes");
-            }
-        }
-        for (t, s) in &self.model.members {
-            if self.model.grids.contains(&t.name.producer) {
-                continue;
-            }
-            if s.callout.is_some() {
-                if !dims
-                    .iter()
-                    .any(|d| d.kind == Kind::Hole && d.targets.contains(t))
-                {
-                    issues.insert("Add bore or thread callouts");
-                }
-                if !self
-                    .picks
-                    .values()
-                    .any(|p| p.target == *t && p.radius.is_some())
-                {
-                    issues.insert("Add an end view for bore locations");
-                }
-            } else if s.length.is_some()
-                && !s.straight
-                && !s.full
-                && !self.model.threads.contains(&t.name.producer)
-            {
-                issues.insert("Check curves and radii");
-            }
-        }
-        if self
-            .details()
-            .iter()
-            .any(|d| !dims.iter().any(|a| self.equivalent(a, d)))
+        x
+    }
+
+    /// Return true only when the requested span is already determined.
+    pub(super) fn covered(&mut self, sheet: &Sheet, d: &SheetDimension) -> bool {
+        if !matches!(
+            d.kind,
+            Kind::Length
+                | Kind::Distance
+                | Kind::Width
+                | Kind::Height
+                | Kind::OffsetX
+                | Kind::OffsetY
+        ) || d.targets.iter().any(|t| t.body != d.targets[0].body)
         {
-            issues.insert("Check wall thicknesses and locations");
+            return false;
         }
-        issues.into_iter().collect()
+        let (Some(ax), Some(mark)) = (axes(d.view), sheet.measure(d)) else {
+            return false;
+        };
+        let Some(location) = sheet.plan.views.iter().find(|v| v.view == d.view) else {
+            return false;
+        };
+        let Some(projection) = sheet.drawing.views.iter().find(|v| v.view == d.view) else {
+            return false;
+        };
+        let mut tips = mark.lines.iter().filter(|l| l.fill).map(|l| l.points[0]);
+        let (Some(l), Some(r)) = (tips.next(), tips.next()) else {
+            return false;
+        };
+        let Some(i) = (0..2).find(|&i| {
+            (l[1 - i] - r[1 - i]).abs() < EPS
+                && ((l[i] - r[i]).abs() / location.scale - mark.value.unwrap_or_default()).abs()
+                    < EPS
+        }) else {
+            return false;
+        };
+        let [a, b] = [l, r].map(|p| {
+            let world = projection.midpoint[i]
+                + (p[i] - location.center[i]) * [1., -1.][i] / location.scale;
+            self.root((d.targets[0].body, ax[i], (world / EPS).round() as i64))
+        });
+        if a == b {
+            return true;
+        }
+        self.0.insert(a, b);
+        false
     }
 }

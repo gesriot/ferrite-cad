@@ -322,9 +322,11 @@ of display zoom and mesh quality.
 Run `ferritecad drawing create part.fcad -o sheet.fcad --auto --title Plate`
 to add a sheet to a new copy. Options include `--sheet A4`, `--scale 1:1`,
 `--view front,top,right,isometric` and repeated `--body ID`. Auto adds
-overall sizes, walls, steps, bore locations, depths and thread lengths.
-It groups matching holes. Omit it for an empty set of dimensions.
-Read any warnings beside the title block before releasing the drawing.
+overall sizes, walls, steps, diameters, corner radii, 45° chamfers,
+bore locations, depths and thread lengths. It groups matching holes
+by pitch or bolt circle when possible. Omit it for an empty set of
+dimensions. Read any fit changes and review messages in the command
+output before releasing the drawing.
 
 New metric sheets use first angle. Use `--projection A` for third angle
 (the inch default) or `--projection E` for first angle. The paper and

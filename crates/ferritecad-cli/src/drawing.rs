@@ -303,7 +303,20 @@ pub fn run(args: Args) -> Result<ExitCode> {
                 )?;
             }
             if auto {
+                let before = (sheet.plan.size, sheet.plan.views[0].scale);
                 sheet.auto()?;
+                let plan = &sheet.plan;
+                if before != (plan.size, plan.views[0].scale) {
+                    println!(
+                        "Auto fitted {:.0} × {:.0} mm at {}.",
+                        plan.size[0],
+                        plan.size[1],
+                        ferritecad_jobs::drawing::ratio(plan.views[0].scale)
+                    );
+                }
+                for issue in sheet.omissions() {
+                    eprintln!("{}", issue.text);
+                }
             }
         }
         Action::Add {

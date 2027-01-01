@@ -5,14 +5,14 @@ use ferritecad_types::{CadError, Result};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Drawing {
     pub omissions: Vec<super::Omission>,
     pub size: [f64; 2],
     pub scale: f64,
     pub views: Vec<Projection>,
 }
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Projection {
     pub view: View,
     pub(super) midpoint: [f64; 2],
@@ -20,7 +20,7 @@ pub struct Projection {
     pub caption: [f64; 2],
     pub strokes: Vec<Stroke>,
 }
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Stroke {
     pub kind: LineKind,
     /// Sheet mm, with the origin at top left.

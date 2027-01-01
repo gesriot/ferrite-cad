@@ -179,6 +179,9 @@ pub(super) struct Model {
     pub pipes: Vec<Pipe>,
     pub threads: BTreeSet<ObjectId>,
     pub grids: BTreeSet<ObjectId>,
+    pub chamfers: BTreeSet<ObjectId>,
+    pub fillets: BTreeSet<ObjectId>,
+    pub bore_floors: BTreeSet<DrawingTarget>,
     pub cut: Option<ferritecad_document::SectionView>,
     pub profiles: Vec<ferritecad_kernel::DrawingSection>,
     pub members: BTreeMap<DrawingTarget, Support>,
@@ -222,6 +225,17 @@ impl Model {
                 .filter(|o| matches!(o.payload, ObjectPayload::Grid(_)))
                 .map(|o| o.id),
         );
+        for o in objects {
+            match o.payload {
+                ObjectPayload::Chamfer(_) => {
+                    self.chamfers.insert(o.id);
+                }
+                ObjectPayload::Fillet(_) => {
+                    self.fillets.insert(o.id);
+                }
+                _ => {}
+            }
+        }
         self.threads.extend(
             objects
                 .iter()
@@ -259,6 +273,7 @@ impl Model {
         };
         self.results.insert(body, result);
         let mut planes = BTreeMap::new();
+        let mut internal_walls = BTreeSet::new();
         let mut edges = BTreeMap::new();
         for (handle, name) in &named.entities {
             context.check_cancelled()?;
@@ -312,6 +327,9 @@ impl Model {
                         Callout::Blind(wall.length)
                     }
                 });
+                if wall.internal {
+                    internal_walls.insert(*handle);
+                }
                 Support::wall(wall, callout)
             } else {
                 edges.insert(*handle, target);
@@ -353,6 +371,7 @@ impl Model {
         }
         // Only the hit area comes from the boundary. The support itself
         // is the kernel plane of this exact named face.
+        let mut rims = BTreeMap::new();
         for (edge, faces) in &named.topology.adjacent_faces {
             if edge.kind() != SubShapeKind::Edge || !faces.iter().any(|f| planes.contains_key(f)) {
                 continue;
@@ -368,12 +387,20 @@ impl Model {
                 continue;
             };
             for face in faces {
-                if let Some((_, _, boundary)) = planes.get_mut(face) {
+                if let Some((target, _, boundary)) = planes.get_mut(face) {
+                    let count = rims.entry(*target).or_insert((0, false));
+                    count.0 += 1;
+                    count.1 = faces.iter().any(|other| internal_walls.contains(other));
                     boundary.extend_from_slice(points);
                 }
             }
         }
+        // A single circular boundary on the end of an internal wall is
+        // already measured by its depth callout. Shoulders have two rims.
         for (target, plane, points) in planes.into_values() {
+            if rims.get(&target) == Some(&(1, true)) {
+                self.bore_floors.insert(target);
+            }
             if points.len() >= 2 {
                 self.members.insert(
                     target,

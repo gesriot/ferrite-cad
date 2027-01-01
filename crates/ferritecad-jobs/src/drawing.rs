@@ -11,7 +11,7 @@ mod lettering;
 mod print;
 mod sheet;
 mod supports;
-pub use dimensions::{Annotation, Ink, Label, Page, Sheet, ratio};
+pub use dimensions::{Annotation, DimensionOmission, Ink, Label, Page, Sheet, ratio};
 pub use sheet::{Drawing, Projection, Stroke};
 pub use supports::Pick;
 

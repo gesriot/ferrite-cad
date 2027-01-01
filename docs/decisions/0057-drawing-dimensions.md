@@ -38,8 +38,9 @@ Auto chooses the outside supports and cylindrical walls once. Keep the
 chosen names as the part changes and check the overall spans against the
 solid. Lay out automatic labels again around current view bounds and
 captions. Manual anchors remain fixed. Explicit Auto replaces only the
-automatic set. Refuse an overcrowded sheet. Missing material leaves mass
-unreported.
+automatic set. If the labels crowd an arranged sheet, try larger paper
+at the same scale, then smaller standard scales. Refuse the change if
+none fit. Missing material leaves mass unreported.
 
 ## Paper
 
@@ -121,10 +122,25 @@ the axis 2.5 mm on paper. Draw both axes of an end view.
 Auto uses named supports for the coordinates of holes, steps, walls
 and slots. Count coincident levels once. With an overall span, omit
 the longest interval between levels. Use the two outside datums for
-hole locations and the shaft axis for a slot on a round end. Recheck
-coverage after edits and list omissions on the sheet. This check is
-limited to the recognised supports. Review curves, oblique features,
-interrupted walls and compound bores separately.
+hole locations and the shaft axis for a slot on a round end. Prefer
+the end planes over the seam of a cylinder for axial spans. Keep the
+diameters of the other steps. Group matching arc radii and equal 45°
+chamfers in their true view. A chamfer leader gives the setback
+measured along the adjoining face.
+
+A hole group retains its named walls. At read time, test the centres
+against a pitch circle or a complete rectangular lattice. Draw the
+pitch circle as a chain line. Print absolute angles from the positive
+horizontal direction for unequal spacings, or the initial angle for a
+rotated regular group. A row uses a datum offset and a first-to-last
+offset printed as the number of intervals times their pitch. Check
+each cell before using the abbreviated reading. No pattern dimensions
+or values are added to the file format.
+
+Recheck coverage after edits and list omissions beside Auto. Keep
+review messages out of the print area. This check is limited to the
+recognised supports. Review curves, oblique features, interrupted walls
+and compound bores separately.
 
 Store a symmetric deviation, two signed deviations or a fit and a
 text suffix separately from the nominal measurement. Deviations use
