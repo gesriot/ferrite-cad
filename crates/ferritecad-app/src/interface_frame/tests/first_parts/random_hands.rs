@@ -221,6 +221,32 @@ fn exercise(seed: u64, count: usize, replay: Option<Vec<Step>>) {
 }
 
 #[test]
+fn assembly_insert_move_mate_undo_save_reopen() {
+    let Some(lesson) = Lesson::new() else { return };
+    let mut d = Driver::new(lesson);
+    d.settle();
+    let (_, init, steps) = routes::FEATURES
+        .iter()
+        .find(|(name, ..)| *name == "assembly")
+        .expect("assembly");
+    play(&mut d, init);
+    play(&mut d, steps);
+    let a = d
+        .lesson
+        .frame
+        .window
+        .scene
+        .edit_source
+        .as_ref()
+        .expect("reopened")
+        .assembly
+        .as_ref()
+        .expect("assembly");
+    assert_eq!((a.instances.len(), a.mates.len()), (2, 1));
+    assert_eq!(a.instances[1].placement.rows()[0][3], 80.);
+}
+
+#[test]
 fn interrupted_edits() {
     for seed in [0, 1, 2] {
         exercise(seed, 14, None)

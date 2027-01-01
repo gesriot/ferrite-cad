@@ -81,8 +81,8 @@ impl Driver {
         let snapshot = &f.snapshot;
         let r = &mut self.lesson.renderer;
         let model = r.prepare(snapshot.clone()).expect("prepare pick");
-        let hit = r
-            .pointer_hit(
+        let (hit, draw) = r
+            .placed_hit(
                 &model,
                 w.input.camera(),
                 &w.scene.visibility,
@@ -130,6 +130,12 @@ impl Driver {
             &w.scene.vertices,
         );
         let nav = w.tabs.model_navigation(w.sessions.tab());
+        if sketch
+            .assembly
+            .pick(&w.scene, draw, &w.scene.selection, snapshot, nav, &f.ctx)
+        {
+            return;
+        }
         nav.picture = true;
         if let Some(target) = &mut sketch.target {
             target.picture();
@@ -199,13 +205,12 @@ impl Driver {
                     .filter(|r| r.interact_rect.is_positive())
                     .map(|r| r.interact_rect.center());
             }
-            let label = op.trim_start_matches('+');
+            if let Some((_, rect)) = items.iter().rev().find(|(t, _)| *t == op) {
+                return Some(rect.center());
+            }
+            let label = op.strip_prefix('+')?;
             let at = items.iter().rev().find(|(t, _)| *t == label)?.1;
-            return Some(if op.starts_with('+') {
-                at.right_center() + vec2(18., 0.)
-            } else {
-                at.center()
-            });
+            return Some(at.right_center() + vec2(18., 0.));
         };
         w.input.region().contains(at).then_some(pos2(at.0, at.1))
     }

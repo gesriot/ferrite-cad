@@ -95,6 +95,11 @@ impl Lesson {
         confirmation: Option<&commands::Confirmation>,
     ) -> workspace::Answers {
         let w = &mut self.frame.window;
+        let assembly = &mut w.creates.sketch.assembly;
+        let view = assembly
+            .view(&w.scene, &self.frame.snapshot)
+            .expect("edit view");
+        assembly.camera(&mut w.input, view).expect("edit camera");
         w.scene.sketches.visibility(
             w.scene.visibility.hidden_in(&self.frame.snapshot),
             &w.scene.catalogue,
@@ -121,7 +126,12 @@ impl Lesson {
             w.creates
                 .sketch
                 .viewport
-                .face_extent(w.scene.selection.bounds(&self.frame.snapshot));
+                .face_extent(match &w.scene.selection {
+                    ferritecad_scene::Selection::Face(face) => {
+                        self.frame.snapshot.local_face_bounds(face.face())
+                    }
+                    other => other.bounds(&self.frame.snapshot),
+                });
         }
         w.creates
             .sketch

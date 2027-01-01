@@ -1540,6 +1540,64 @@ fn assembly_2_shaft_two_bearings_revolute_dof_and_cycle_refusal() {
         built.release_all(&mut kernel);
     }
 
+    // Turn the shaft in its own history. The same named rim must still
+    // meet the same end of the bearing, and the tip must stay on the +Z side.
+    let line = ferritecad_types::StableEntityId::new();
+    let guide = ObjectId::new();
+    doc.write_changes(&[
+        EditChange::AddSketch {
+            object: guide,
+            name: None,
+            sketch: Sketch {
+                plane: shaft.plane,
+                curves: vec![SketchCurve {
+                    id: line,
+                    construction: true,
+                    projection: None,
+                    geometry: SketchGeometry::Line {
+                        start: Point2::new(0., 0.).expect("start"),
+                        end: Point2::new(10., 0.).expect("end"),
+                    },
+                }],
+                constraints: vec![],
+            },
+        },
+        EditChange::AddFeature {
+            object: ObjectId::new(),
+            body: shaft.body,
+            name: None,
+            feature: FeatureAddition::MoveBody {
+                motion: Motion::Rotate {
+                    axis: ferritecad_document::DatumReference::Curve {
+                        sketch: guide,
+                        curve: line,
+                    },
+                    angle: Expression::constant(std::f64::consts::PI).expect("half turn"),
+                },
+            },
+        },
+    ])
+    .expect("turn shaft in history");
+    let turned = rebuild_cold(&doc, &mut kernel, &ctx).expect("turned shaft");
+    let solved = turned.assembly().expect("assembly");
+    let mate = &solved.mates[&m_b1_shaft];
+    assert!(mate.error.is_none(), "{:?}", mate.error);
+    let world = solved.instances[&i_shaft].world;
+    assert!(
+        max_point_error(
+            world.apply_to_point(Point3::ORIGIN).expect("seat"),
+            Point3::ORIGIN
+        ) < 1e-9
+    );
+    let tip = world
+        .apply_to_point(Point3::new(0., 0., -80.).expect("local tip"))
+        .expect("tip");
+    assert!(
+        max_point_error(tip, Point3::new(0., 0., 80.).expect("world tip")) < 1e-9,
+        "{tip:?}"
+    );
+    turned.release_all(&mut kernel);
+
     // Closing mate between Shaft and Bearing 2 MUST be refused with participant names!
     let cycle_err = doc
         .write_changes(&[EditChange::Assembly(Box::new(AssemblyEdit::AddMate {

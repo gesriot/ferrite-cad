@@ -51,7 +51,9 @@ pub(crate) const CATALOG: &[(&str, &str)] = &[
         "Нужен открытый документ с несохранёнными изменениями.",
     ),
     ("Angle", "Угол"),
+    ("Angle (°)", "Угол (°)"),
     ("Angle bracket", "Уголок"),
+    ("Angular limits (°)", "Пределы угла (°)"),
     (
         "Answer the open question first.",
         "Сначала ответьте на открытый вопрос.",
@@ -67,6 +69,7 @@ pub(crate) const CATALOG: &[(&str, &str)] = &[
         "Примените или отмените открытую форму перед новым действием.",
     ),
     ("Arc method", "Способ построения дуги"),
+    ("Assembly", "Сборка"),
     ("Axis…", "Ось…"),
     ("Back", "Сзади"),
     (
@@ -122,8 +125,16 @@ pub(crate) const CATALOG: &[(&str, &str)] = &[
     ),
     ("Choose a plane to sketch", "Выберите плоскость для эскиза"),
     (
+        "Choose a replacement snapshot of the same body.",
+        "Выбрать новую версию того же тела.",
+    ),
+    (
         "Choose a theme or follow the system setting.",
         "Выберите тему оформления или следуйте системной.",
+    ),
+    (
+        "Choose one named face, edge or vertex on an instance.",
+        "Выберите одну именованную грань, ребро или вершину экземпляра.",
     ),
     (
         "Choose the interface language or follow the system setting.",
@@ -211,6 +222,7 @@ pub(crate) const CATALOG: &[(&str, &str)] = &[
     ("Collinear", "Коллинеарно"),
     ("Combine…", "Булева…"),
     ("Commands", "Команды"),
+    ("Component", "Компонент"),
     ("Cone…", "Конус…"),
     (
         "Construct a point for paths and reference geometry.",
@@ -235,6 +247,10 @@ pub(crate) const CATALOG: &[(&str, &str)] = &[
         "Copy a chain at a given distance.",
         "Сместить цепочку на заданное расстояние.",
     ),
+    (
+        "Copy the second instance onto another anchor.",
+        "Установить копию второго экземпляра на другую опору.",
+    ),
     ("Copy…", "Копия…"),
     ("Create", "Создать"),
     ("Create a document.", "Создать документ."),
@@ -253,6 +269,7 @@ pub(crate) const CATALOG: &[(&str, &str)] = &[
     ),
     ("Cut…", "Вырез…"),
     ("Cylinder…", "Цилиндр…"),
+    ("Cylindrical", "Цилиндрическое"),
     ("Dark", "Тёмная"),
     ("Data", "Данные"),
     ("Delete", "Удалить"),
@@ -276,6 +293,10 @@ pub(crate) const CATALOG: &[(&str, &str)] = &[
     ),
     ("Distance", "Расстояние"),
     ("Divide a body with a plane.", "Разрезать тело плоскостью."),
+    (
+        "Drag an arrow or click it to move by one step.",
+        "Потяните за стрелку или щёлкните по ней для перемещения на один шаг.",
+    ),
     ("Draw", "Рисовать"),
     (
         "Draw a circle through three points.",
@@ -316,6 +337,7 @@ pub(crate) const CATALOG: &[(&str, &str)] = &[
         "Driving dimensions need a sketch solver.",
         "Для управляющих размеров нужен решатель эскизов.",
     ),
+    ("Duplicate", "Размножить"),
     (
         "Each body needs a material and a valid result.",
         "Для каждого тела нужны материал и построенная геометрия.",
@@ -327,9 +349,14 @@ pub(crate) const CATALOG: &[(&str, &str)] = &[
     ("Edge", "Ребро"),
     ("Edges only", "Только рёбра"),
     ("Edit", "Правка"),
+    ("Edit in place", "Править"),
     (
         "Edit the geometry and dimensions of a sketch.",
         "Изменить геометрию и размеры эскиза.",
+    ),
+    (
+        "Edit the source part, then choose Update in Assembly.",
+        "Измените исходную деталь и нажмите «Обновить» на вкладке «Сборка».",
     ),
     ("Ellipse", "Эллипс"),
     (
@@ -418,12 +445,23 @@ pub(crate) const CATALOG: &[(&str, &str)] = &[
         "Вписать выбранный элемент в окно.",
     ),
     ("Fix", "Фиксация"),
+    (
+        "Fix or release the selected instance at its current position.",
+        "Закрепить выбранный экземпляр в текущем положении или освободить его.",
+    ),
+    ("Flip", "Перевернуть"),
+    (
+        "Focus on this component at its assembled position.",
+        "Открыть деталь на месте в сборке.",
+    ),
     ("Frame", "Кадр"),
+    ("From file…", "Из файла…"),
     ("Front", "Спереди"),
     (
         "Give two segments equal lengths.",
         "Сделать два отрезка равной длины.",
     ),
+    ("Ground", "Закрепить"),
     ("Hide", "Скрыть"),
     ("Hide an item first.", "Сначала скройте элемент."),
     ("Hide axis", "Скрыть ось"),
@@ -448,16 +486,30 @@ pub(crate) const CATALOG: &[(&str, &str)] = &[
         "Создать оболочку с заданной толщиной стенок.",
     ),
     ("Horizontal", "Горизонтально"),
+    (
+        "Hover to preview, then click the second anchor.",
+        "Наведите указатель на вторую опору для предпросмотра и щёлкните по ней.",
+    ),
     ("Icons", "Значки"),
     ("Identifiers", "Идентификаторы"),
     ("Import STEP…", "Импорт STEP…"),
+    ("Insert", "Вставить"),
     (
         "Insert a point halfway through the span.",
         "Вставить точку посередине пролёта.",
     ),
     ("Insert after", "Вставить после"),
+    (
+        "Insert an embedded .fcad part. You can also drop it here.",
+        "Вставить деталь из файла .fcad. Можно перетащить файл сюда.",
+    ),
     ("Insert before", "Вставить до"),
+    (
+        "Insert two instances first.",
+        "Сначала вставьте два экземпляра.",
+    ),
     ("Inspect", "Проверка"),
+    ("Instances", "Экземпляры"),
     ("Interrupt the current solve.", "Прервать текущий расчёт."),
     ("Iso", "Изо"),
     ("Isolate", "Изолировать"),
@@ -498,6 +550,7 @@ pub(crate) const CATALOG: &[(&str, &str)] = &[
     ("Light", "Светлая"),
     ("Line", "Отрезок"),
     ("Line method", "Способ построения отрезка"),
+    ("Linear limits (mm)", "Пределы хода (мм)"),
     (
         "Lock a point at its current position.",
         "Зафиксировать точку на месте.",
@@ -530,6 +583,10 @@ pub(crate) const CATALOG: &[(&str, &str)] = &[
         "Сначала создайте тело из детали STEP, затем продолжите операцию.",
     ),
     (
+        "Make a body from the STEP part before editing it.",
+        "Перед правкой создайте тело из детали STEP.",
+    ),
+    (
         "Make a reinforcing web from an open sketch between walls.",
         "Построить ребро жёсткости по открытому эскизу между стенками.",
     ),
@@ -554,7 +611,9 @@ pub(crate) const CATALOG: &[(&str, &str)] = &[
         "Mass unavailable for this result.",
         "Масса для этого результата недоступна.",
     ),
+    ("Mate", "Сопряжение"),
     ("Material", "Материал"),
+    ("Mates", "Сопряжения"),
     ("Measure", "Измерить"),
     (
         "Measure without constraining the sketch.",
@@ -567,6 +626,7 @@ pub(crate) const CATALOG: &[(&str, &str)] = &[
     ("Model", "Модель"),
     ("Model details", "Сведения о модели"),
     ("Modify", "Изменить"),
+    ("Move", "Перенести"),
     ("Move…", "Сдвиг…"),
     ("Name", "Название"),
     ("New", "Новый"),
@@ -576,6 +636,7 @@ pub(crate) const CATALOG: &[(&str, &str)] = &[
     ("No matching commands.", "Подходящих команд нет."),
     ("No matching geometry.", "Подходящей геометрии нет."),
     ("Offset", "Смещение"),
+    ("Offset (mm)", "Зазор (мм)"),
     (
         "Offset needs a sketch solver.",
         "Для смещения нужен решатель эскизов.",
@@ -625,10 +686,12 @@ pub(crate) const CATALOG: &[(&str, &str)] = &[
     ("Patterns", "Массивы"),
     ("Perpendicular", "Перпендикулярно"),
     ("Perspective", "Перспектива"),
+    ("Pick a different instance.", "Выберите другой экземпляр."),
     (
         "Pick a side and the perpendicular height.",
         "Укажите сторону и перпендикулярную высоту.",
     ),
+    ("Pick again", "Выбрать заново"),
     (
         "Pick opposite ends of a diameter.",
         "Укажите противоположные концы диаметра.",
@@ -641,19 +704,29 @@ pub(crate) const CATALOG: &[(&str, &str)] = &[
         "Pick the center, then a corner.",
         "Укажите центр, затем угол.",
     ),
+    ("Pick the first anchor.", "Выберите первую опору."),
     (
         "Pick the midpoint and an end.",
         "Укажите середину и край отрезка.",
     ),
+    ("Pick the next seat.", "Выберите следующую опору."),
     (
         "Pick three lines or circles near the contacts.",
         "Укажите три отрезка или окружности рядом с точками касания.",
+    ),
+    (
+        "Pick two named anchors. Hover over the second to preview.",
+        "Выберите две именованные опоры. Для предпросмотра наведите указатель на вторую.",
     ),
     (
         "Pick two supports and a point on the new circle.",
         "Укажите две опоры и точку на новой окружности.",
     ),
     ("Pipe…", "Труба…"),
+    (
+        "Place a body or a STEP part from this document.",
+        "Вставить тело или деталь STEP из этого документа.",
+    ),
     (
         "Place a copy of a body or feature.",
         "Создать копию тела или операции.",
@@ -663,6 +736,11 @@ pub(crate) const CATALOG: &[(&str, &str)] = &[
         "Поместить точку посередине отрезка.",
     ),
     ("Place a sketch point.", "Поставить точку эскиза."),
+    (
+        "Place another instance of the selected component.",
+        "Вставить ещё один экземпляр выбранного компонента.",
+    ),
+    ("Planar", "Плоское"),
     ("Plane…", "Плоскость…"),
     ("Plate", "Пластина"),
     ("Point", "Точка"),
@@ -713,12 +791,21 @@ pub(crate) const CATALOG: &[(&str, &str)] = &[
         "Отразить выбранные кривые относительно отрезка.",
     ),
     (
+        "Release the ground or remove the mate before moving this instance.",
+        "Сначала открепите экземпляр или удалите сопряжение.",
+    ),
+    (
         "Release the sketch handle first.",
         "Сначала отпустите маркер эскиза.",
     ),
+    ("Remove", "Удалить"),
     (
         "Remove a hole, a pocket or a round and close the gap.",
         "Удалить отверстие, карман или скругление и закрыть разрыв.",
+    ),
+    (
+        "Remove a mate or a free instance.",
+        "Удалить сопряжение или свободный экземпляр.",
     ),
     (
         "Remove material with a circular cut.",
@@ -738,6 +825,7 @@ pub(crate) const CATALOG: &[(&str, &str)] = &[
         "Repeat a feature or body in a pattern.",
         "Повторить операцию или тело массивом.",
     ),
+    ("Repeat mate", "Повторить"),
     (
         "Repeat model command on current selection",
         "Повторить последнюю команду модели",
@@ -761,16 +849,23 @@ pub(crate) const CATALOG: &[(&str, &str)] = &[
         "Restore the last sketch edit you undid.",
         "Вернуть последнюю отменённую правку эскиза.",
     ),
+    ("Return to assembly", "Вернуться к сборке"),
     (
         "Reveal every hidden item.",
         "Показать все скрытые элементы.",
     ),
+    (
+        "Reverse the seating direction.",
+        "Перевернуть направление сопряжения.",
+    ),
+    ("Revolute", "Вращение"),
     (
         "Rib needs a body with supporting walls.",
         "Для ребра нужно тело с опорными стенками.",
     ),
     ("Rib…", "Ребро…"),
     ("Right", "Справа"),
+    ("Rigid", "Жёсткое"),
     ("Roll back to here", "Откатить сюда"),
     ("Roll to end", "Вернуть в конец"),
     (
@@ -843,6 +938,14 @@ pub(crate) const CATALOG: &[(&str, &str)] = &[
         "Выберите отрезок и окружность или дугу, две круглые кривые либо два конца разных кривых.",
     ),
     (
+        "Select a mate or its second instance.",
+        "Выберите сопряжение или его второй экземпляр.",
+    ),
+    (
+        "Select a mate or start a new one.",
+        "Выберите сопряжение или создайте новое.",
+    ),
+    (
         "Select a planar face for a sketch.",
         "Выберите плоскую грань для эскиза.",
     ),
@@ -871,6 +974,14 @@ pub(crate) const CATALOG: &[(&str, &str)] = &[
         "Выберите эскиз с отрезком или разомкнутой ломаной.",
     ),
     ("Select a visible item.", "Выберите видимый элемент."),
+    (
+        "Select an external .fcad instance.",
+        "Выберите экземпляр из файла .fcad.",
+    ),
+    (
+        "Select an instance in the tree or the view.",
+        "Выберите экземпляр в дереве или в окне.",
+    ),
     (
         "Select an item, then Shift+click a second item to measure between them.",
         "Выберите первый элемент, затем Shift+щелчок по второму для измерения.",
@@ -988,6 +1099,7 @@ pub(crate) const CATALOG: &[(&str, &str)] = &[
     ("Sketch on XZ", "Эскиз на XZ"),
     ("Sketch on YZ", "Эскиз на YZ"),
     ("Sketches", "Эскизы"),
+    ("Slider", "Сдвиг"),
     ("Slot", "Паз"),
     ("Sphere…", "Сфера…"),
     ("Spline", "Сплайн"),
@@ -997,6 +1109,7 @@ pub(crate) const CATALOG: &[(&str, &str)] = &[
         "Начать эскиз на плоскости или выбранной плоской грани.",
     ),
     ("Steel", "Сталь"),
+    ("Step (mm)", "Шаг (мм)"),
     ("Stop", "Стоп"),
     ("Stop calculation", "Остановить расчёт"),
     ("Stopping…", "Остановка…"),
@@ -1033,6 +1146,10 @@ pub(crate) const CATALOG: &[(&str, &str)] = &[
     (
         "The Body already shows this feature.",
         "Тело уже показывает эту операцию.",
+    ),
+    (
+        "The first instance is grounded. Drop a .fcad file or choose a part below.",
+        "Первый экземпляр закрепляется автоматически. Перетащите файл .fcad или выберите деталь ниже.",
     ),
     (
         "The following operations need it:",
@@ -1117,6 +1234,7 @@ pub(crate) const CATALOG: &[(&str, &str)] = &[
     ),
     ("Unknown date", "Дата неизвестна"),
     ("Unsuppress", "Включить"),
+    ("Update…", "Обновить…"),
     (
         "Use an edge or vertex of the model in this sketch.",
         "Спроецировать ребро или вершину модели в эскиз.",

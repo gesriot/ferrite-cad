@@ -578,6 +578,10 @@ fn model(ui: &mut egui::Ui, view: &mut View<'_>, answers: &mut Answers) {
             solid_count: row.solid_count,
         })
         .collect();
+    let double = ui.input(|i| {
+        i.pointer
+            .button_double_clicked(egui::PointerButton::Primary)
+    });
     answers.chosen.model = ferritecad_ui::model_panel(
         ui,
         *tab,
@@ -585,6 +589,14 @@ fn model(ui: &mut egui::Ui, view: &mut View<'_>, answers: &mut Answers) {
         navigation,
         |row| {
             if !view.sections.creating {
+                if let Some(source) = source
+                    && !view.sections.sketch.active()
+                {
+                    view.sections
+                        .sketch
+                        .assembly
+                        .select_row(source, row, double);
+                }
                 view.sections.sketch.region = None;
                 if let Some(target) = &mut view.sections.sketch.target {
                     target.row(row);
@@ -693,6 +705,14 @@ fn editors(
             .sketch
             .draw_choices(ui, sections.can_edit, scene.document, scene.edit_source);
         let running = sections.creating;
+        if let (Some(source), Some(path)) = (scene.edit_source, scene.document)
+            && (!sections.sketch.active() || sections.sketch.assembly.active())
+        {
+            sections
+                .sketch
+                .assembly
+                .panel(ui, source, path, &mut sections.sketch.preview);
+        }
         sections.sketch.draw_with_strip(ui, strip, running, outcome);
         answers.editing_input =
             sections.sketch.input_target().is_some() || sections.sketch.step.repair().is_some();

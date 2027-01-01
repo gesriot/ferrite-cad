@@ -10,6 +10,7 @@ const OFFER: &str = "No file chosen. If no file chooser appeared, type a path in
 #[derive(Debug)]
 pub(crate) enum Task {
     Open,
+    Assembly,
     Step,
     Outline,
     SaveAs(Option<sessions::Continuation>),
@@ -22,7 +23,7 @@ pub(crate) enum Task {
 impl Task {
     fn action(&self) -> Action {
         match self {
-            Self::Open => Action::Open,
+            Self::Open | Self::Assembly => Action::Open,
             Self::Step => Action::Step,
             Self::Outline => Action::Outline,
             Self::SaveAs(_) => Action::SaveAs,
@@ -259,6 +260,7 @@ impl App {
     fn start_file(&mut self, task: Task, path: PathBuf, asked: bool) -> bool {
         match task {
             Task::Open => self.open_chosen(path),
+            Task::Assembly => self.creates.sketch.assembly.chosen(path),
             Task::Sizes(picker) => {
                 self.creates
                     .sketch

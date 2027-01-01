@@ -34,6 +34,7 @@
     windows_subsystem = "windows"
 )]
 
+mod assembly;
 mod basic_shapes;
 mod chamfers;
 mod checkpoints;
@@ -1648,6 +1649,9 @@ fn present<P>(
                 false,
             );
             prepare_load(&fresh, document, loaded, prepare)
+        }
+        sessions::Bind::Staged if forms.assembly.focused() => {
+            prepare_view(input.clone(), document, loaded, prepare)
         }
         sessions::Bind::Staged => prepare_load(input, document, loaded, prepare),
     };
@@ -3273,7 +3277,20 @@ impl ApplicationHandler<AppEvent> for App {
 
         match event {
             WindowEvent::DroppedFile(path) => {
-                self.desktop.extend(desktop::File::from_path(path));
+                if self.creates.sketch.assembly.tab
+                    && self.sessions.has_session()
+                    && matches!(
+                        desktop::File::from_path(path.clone()),
+                        Some(desktop::File::Document(_))
+                    )
+                    && (!self.creates.sketch.active() || self.creates.sketch.assembly.inserting())
+                    && self.creates.sketch.assembly.can_apply
+                {
+                    self.creates.sketch.assembly.drop_part(path);
+                    self.input.request_redraw();
+                } else {
+                    self.desktop.extend(desktop::File::from_path(path));
+                }
             }
             WindowEvent::CloseRequested => {
                 self.request_quit(event_loop);
@@ -3929,6 +3946,10 @@ impl ApplicationHandler<AppEvent> for App {
                         // Opening the form replaces nothing; the question about
                         // unsaved changes is asked when the document is made.
                         self.step_frame();
+                        if std::mem::take(&mut self.creates.sketch.assembly.browse) {
+                            self.ask_file(dialogs::Task::Assembly, Path::new(""), None);
+                            self.input.request_redraw();
+                        }
                         if let Some(picker) = self.creates.sketch.parameters.take_picker() {
                             let dir = self.sessions.suggested_directory();
                             let name = (picker.action == dialogs::Action::SaveCsv)
@@ -5652,6 +5673,7 @@ impl App {
             return;
         }
         if live.preview.is_some()
+            && !self.creates.sketch.assembly.mating()
             && !self.creates.sketch.combine.active()
             && !self.creates.sketch.placement.active()
             && !self.creates.sketch.split.active()
@@ -5701,8 +5723,25 @@ impl App {
                 if round.is_some() {
                     round
                 } else {
-                    match Self::hit_at(live, &self.input, x, y) {
-                        Ok(hit) => Some(self.creates.sketch.other.hover(hit)),
+                    match Self::sample_at(live, &self.input, x, y) {
+                        Ok((hit, draw)) => {
+                            if self.creates.sketch.assembly.mating() {
+                                let scene = &live.scene;
+                                let snapshot = scene.prepared.snapshot();
+                                let selection = selection_at(
+                                    hit,
+                                    snapshot,
+                                    &scene.faces,
+                                    &scene.edges,
+                                    &scene.vertices,
+                                );
+                                let id = draw.and_then(|d| scene.faces.occurrence(d, snapshot));
+                                if self.creates.sketch.assembly.hover(id, &selection) {
+                                    self.input.request_redraw();
+                                }
+                            }
+                            Some(self.creates.sketch.other.hover(hit))
+                        }
                         Err(error) => {
                             journal::report(format_args!("ferritecad: {error}"));
                             return;
@@ -6026,6 +6065,13 @@ impl Live {
             ..
         } = self;
 
+        sections.sketch.assembly.sync(
+            input,
+            renderer,
+            scene,
+            feature_input,
+            preview.as_mut().map(|(p, _)| p),
+        )?;
         sketch_mode::sync(
             renderer,
             &mut scene.prepared,
@@ -6036,10 +6082,16 @@ impl Live {
             scene.edit_source.as_ref(),
         )?;
         if sections.sketch.viewport.needs_face_extent() {
+            let snapshot = scene.prepared.snapshot();
             sections
                 .sketch
                 .viewport
-                .face_extent(scene.selection.bounds(scene.prepared.snapshot()));
+                .face_extent(match &scene.selection {
+                    ferritecad_scene::Selection::Face(face) => {
+                        snapshot.local_face_bounds(face.face())
+                    }
+                    other => other.bounds(snapshot),
+                });
         }
         sections.sketch.viewport.look(input);
         sections.sketch.shapes.initial_view(input)?;

@@ -1081,7 +1081,7 @@ pub struct DrawItem {
 /// Everything needed to draw one view of a model, and nothing that can change.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RenderSnapshot {
-    meshes: Vec<PackedMesh>,
+    meshes: std::sync::Arc<Vec<PackedMesh>>,
     items: Vec<DrawItem>,
     /// Which definition each face belongs to, indexed by identity minus one.
     face_owner: Vec<usize>,
@@ -1102,6 +1102,30 @@ pub struct RenderSnapshot {
 }
 
 impl RenderSnapshot {
+    /// The same picture seen in a component's editing coordinates. No
+    /// change of document, topology, draw order or pick domain. The GPU
+    /// keeps the original vertex buffers as well.
+    pub fn editing_view(&self, to_local: &Transform, active: usize) -> Result<Self> {
+        let mut view = self.clone();
+        let mut extent = Extent::default();
+        for (index, item) in view.items.iter_mut().enumerate() {
+            let placement = Transform::from_rows(std::array::from_fn(|i| {
+                std::array::from_fn(|j| f64::from(item.transform[j * 4 + i]))
+            }))?;
+            item.transform = column_major(&placement.then(to_local)?)?;
+            if index != active {
+                item.colour = [0.82, 0.86, 0.91, 1.];
+            }
+            ensure_placeable(&item.transform, &view.meshes[item.mesh])?;
+            extent.include(&view.meshes[item.mesh], item);
+        }
+        if let Some((min, max)) = extent.bounds() {
+            view.min = min;
+            view.max = max;
+        }
+        Ok(view)
+    }
+
     pub fn meshes(&self) -> &[PackedMesh] {
         &self.meshes
     }
@@ -1217,6 +1241,17 @@ impl RenderSnapshot {
             .sum::<usize>();
         mesh.indices
             .get(first..first + mesh.face_index_counts[ordinal] as usize)
+    }
+
+    /// Bounds for a feature in the coordinate system of its own body.
+    /// Multiple instances of a face must not enlarge a sketch on that face.
+    pub fn local_face_bounds(&self, face: FacePickId) -> Option<([f32; 3], [f32; 3])> {
+        let definition = self.definition_of_face(face)?;
+        let mut local = *self.items.iter().find(|item| item.mesh == definition)?;
+        local.transform = column_major(&Transform::IDENTITY).ok()?;
+        let mut extent = Extent::default();
+        extent.include_face(&self.meshes[definition], &local, face.raw);
+        extent.bounds()
     }
 
     /// Where one face of one definition is, in every placement of it.
@@ -1802,7 +1837,7 @@ impl SnapshotBuilder {
         }
 
         RenderSnapshot {
-            meshes: self.meshes,
+            meshes: self.meshes.into(),
             items: self.items,
             face_owner: self.face_owner,
             edge_owner: self.edge_owner,

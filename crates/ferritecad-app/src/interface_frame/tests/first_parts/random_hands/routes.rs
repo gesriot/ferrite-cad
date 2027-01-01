@@ -361,4 +361,9 @@ pub(super) const FEATURES: &[(&str, &str, &str)] = &[
         "!Grid…;5v;a;#30,20,10;Square;Circle;Triangle;Through;Apply;undo;redo",
     ),
     ("lip", "", "!Lip…;5v;a;#0,-18.5,0;Apply;undo;redo"),
+    (
+        "assembly",
+        "Plate",
+        "Assembly;!Insert;Plate;!Duplicate;!Move;+X;!Mate;#30,20,10;#110,20,10;undo;redo;save;close;reopen",
+    ),
 ];
